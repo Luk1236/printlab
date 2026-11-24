@@ -544,6 +544,15 @@ export function MaintenanceProgramsCard({ canControl }: MaintenanceProgramsCardP
               />
               {t('maintenance.programs.autoConfirmClear')}
             </label>
+            <label className="flex items-center gap-2 text-xs text-bambu-gray">
+              <input
+                type="checkbox"
+                checked={Boolean(autoPlateChange?.use_plate_station)}
+                disabled={!canControl || autoMutation.isPending}
+                onChange={(event) => autoMutation.mutate({ use_plate_station: event.target.checked })}
+              />
+              {t('maintenance.programs.autoUsePlateStation')}
+            </label>
             <Button
               size="sm"
               variant="ghost"

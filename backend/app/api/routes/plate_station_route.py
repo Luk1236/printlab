@@ -14,7 +14,7 @@ sagen ehrlich, ob nur simuliert wurde (``driver.simulated``).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -59,6 +59,26 @@ class SlotUpdateRequest(BaseModel):
     status: PlateSlotStatus = Field(..., description="Neuer Status: ready, dirty, empty, printing, washing")
     plate_type: PlateType | None = Field(default=None, description="Plattentyp")
     label: str | None = Field(default=None, description="Anzeigename")
+
+
+class DriverConfigRequest(BaseModel):
+    mode: Literal["simulated", "hardware"] | None = Field(default=None, description="simulated oder hardware")
+    kinematics: Literal["scara", "telescopic"] | None = Field(default=None, description="scara oder telescopic")
+    stepper_port: str | None = Field(default=None, max_length=120, description="USB-Port des Stepper-Boards")
+    stepper_baud: int | None = Field(default=None, ge=9600, le=2_000_000)
+    servo_port: str | None = Field(default=None, max_length=120, description="USB-Port des STS3215-Adapters")
+    servo_baud: int | None = Field(default=None, ge=9600, le=2_000_000)
+    use_gpio_mechanik: bool | None = None
+    calibrated: bool | None = Field(default=None, description="Mechanische Einmessung abgeschlossen")
+    hook_steps_per_mm: float | None = Field(default=None, gt=0.0, le=2000.0)
+    x_feedrate_mm_min: int | None = Field(default=None, ge=60, le=30_000)
+    y_feedrate_mm_min: int | None = Field(default=None, ge=60, le=30_000)
+    z_feedrate_mm_min: int | None = Field(default=None, ge=60, le=10_000)
+    magnet_hold_pwm: int | None = Field(default=None, ge=1, le=255)
+    verify_hook_position: bool | None = None
+    servo_ids: dict[str, int] | None = None
+    zero_offsets: dict[str, int] | None = None
+    servo_directions: dict[str, int] | None = None
 
 
 def _bed_temp(state: Any) -> float | None:
@@ -188,13 +208,18 @@ async def execute_plate_wash(
 
 
 @router.post("/slots/{slot_id}/unload-parts")
-def unload_parts(
+async def unload_parts(
     slot_id: int,
+    auto_wash: bool = Query(False, description="Optional sofort im Anschluss IPA-Waschgang starten (V6)"),
     user=Depends(get_current_user_optional),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> dict[str, Any]:
     """Meldet, dass die fertigen Teile von der Platte in diesem Fach entnommen wurden (full -> dirty)."""
-    res = plate_station_service.unload_parts(slot_id)
+    if auto_wash:
+        _resolved, problems = blockers(None, check_printer=False)
+        res = await plate_station_service.unload_parts_and_wash(slot_id, blocked_by=problems)
+    else:
+        res = plate_station_service.unload_parts(slot_id)
     ok = res.get("status") != "error"
     audit_log.record(
         "plate_station_unload_parts",
@@ -202,7 +227,7 @@ def unload_parts(
         str(res.get("message", "")),
         None,
         getattr(user, "username", None),
-        {"slot": slot_id},
+        {"slot": slot_id, "auto_wash": auto_wash},
     )
     if not ok:
         raise HTTPException(status_code=404 if "nicht gefunden" in res["message"] else 400, detail=res["message"])
@@ -222,3 +247,45 @@ def update_magazine_slot(
     if res.get("status") == "error":
         raise HTTPException(status_code=404, detail=res.get("message"))
     return res
+
+
+@router.get("/driver")
+def get_driver_config(
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+) -> dict[str, Any]:
+    """Liefert Treiber-Modus, serielle Ports, Kalibrierung und Homing-Status."""
+    return plate_station_service.get_driver_config()
+
+
+@router.post("/driver")
+def update_driver_config(
+    req: DriverConfigRequest,
+    user=Depends(get_current_user_optional),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+) -> dict[str, Any]:
+    """Konfiguriert den Hardware-Treiber (Simulations- oder echter SCARA-Hardwaremodus)."""
+    try:
+        cfg = plate_station_service.update_driver_config(req.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit_log.record(
+        "plate_station_driver_config",
+        True,
+        f"Treiber-Modus: {cfg['mode']} (calibrated={cfg['calibrated']})",
+        None,
+        getattr(user, "username", None),
+        {"mode": cfg["mode"], "calibrated": cfg["calibrated"]},
+    )
+    return cfg
+
+
+@router.post("/home")
+async def home_plate_station(
+    printer_id: int | None = Query(None, description="Drucker der Station (Standard: der einzige bekannte)"),
+    user=Depends(get_current_user_optional),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+) -> dict[str, Any]:
+    """Fährt die Referenzpunkte des SCARA-Plattenwechslers an (Z → Y → Parkstellung)."""
+    resolved, problems = blockers(printer_id, check_printer=True)
+    res = await plate_station_service.home_station(blocked_by=problems)
+    return _finish("plate_station_home", res, resolved, user)

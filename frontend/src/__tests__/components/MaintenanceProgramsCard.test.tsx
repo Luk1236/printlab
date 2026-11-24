@@ -57,6 +57,16 @@ describe('MaintenanceProgramsCard hardware section', () => {
     expect(screen.getByTitle(/storage 4 · empty/)).toBeInTheDocument();
   });
 
+  it('toggles use_plate_station with autoMutation', async () => {
+    const calls: string[] = [];
+    useHardware(hardware(), calls);
+    render(<MaintenanceProgramsCard canControl />);
+    const checkbox = await screen.findByRole('checkbox', { name: /Use telescopic cabinet|Schrank-Teleskop/i });
+    expect(checkbox).not.toBeChecked();
+    await userEvent.click(checkbox);
+    await waitFor(() => expect(calls).toContain('auto:{"use_plate_station":true}'));
+  });
+
   it('turns the automation on with enabled=true', async () => {
     const calls: string[] = [];
     useHardware(hardware(), calls);

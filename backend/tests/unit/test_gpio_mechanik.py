@@ -160,6 +160,25 @@ def test_swap_is_refused(tmp_path, capsys):
     assert "nicht umgesetzt" in capsys.readouterr().err
 
 
+def test_swap_with_station(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from backend.app.services import plate_station_service as pss
+
+    mech, _ = make(tmp_path)
+    called = []
+
+    class DummyStation:
+        async def swap_plate(self):
+            called.append(True)
+            return {"status": "ok"}
+
+    monkeypatch.setattr(pss, "get_plate_station", lambda: DummyStation())
+    assert mech.swap(use_station=True) is True
+    assert called == [True]
+    assert "SWAP:OK ok" in capsys.readouterr().out
+
+
 def test_selftest_reads_the_inputs(tmp_path):
     mech, _ = make(tmp_path, {PINS["plate_sensor"]: True})
     assert mech.selftest() == {"endstop_open": False, "endstop_closed": False, "plate_sensor": True}

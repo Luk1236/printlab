@@ -10,6 +10,7 @@ Steuert das automatisierte Gesamtsystem für:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 from collections.abc import Sequence
@@ -21,8 +22,16 @@ from typing import Any
 
 from backend.app.core.config import settings
 from backend.app.services import plate_changer
+from backend.app.services.plate_changer_driver import (
+    DEFAULT_DRIVER_CONFIG,
+    ScaraHardwareDriver,
+    TelescopicCabinetDriver,
+    load_driver_config,
+    save_driver_config,
+)
 
 logger = logging.getLogger(__name__)
+_PROGRESS_TASKS: set[asyncio.Task[Any]] = set()
 
 STATION_CONFIG_PATH = settings.base_dir / "plate_station_config.json"
 STATION_STATE_PATH = settings.base_dir / "plate_station_state.json"
@@ -140,11 +149,125 @@ def _blocked(blocked_by: Sequence[str]) -> dict[str, Any] | None:
 class PlateStationService:
     """Zentraler Orchestrierungsdienst für Tür-, Magazin-, Wechsler- und Waschstation."""
 
-    def __init__(self, state_file: Path = STATION_STATE_PATH, driver: SimulatedDriver | None = None) -> None:
+    def __init__(
+        self,
+        state_file: Path = STATION_STATE_PATH,
+        driver: Any = None,
+        config_file: Path | None = None,
+    ) -> None:
         self.state_file = state_file
-        self.driver = driver or SimulatedDriver()
+        self.config_file = config_file or (
+            STATION_CONFIG_PATH
+            if state_file == STATION_STATE_PATH
+            else state_file.with_name("plate_station_config.json")
+        )
+        self.driver = driver if driver is not None else self._build_driver()
         self._lock = asyncio.Lock()
         self.state = self._load_state()
+
+    def _build_driver(self) -> Any:
+        cfg = load_driver_config(self.config_file)
+        if cfg.get("mode") == "hardware":
+            if cfg.get("kinematics") == "telescopic":
+                return TelescopicCabinetDriver(self.config_file)
+            return ScaraHardwareDriver(self.config_file)
+        return SimulatedDriver()
+
+    def get_driver_config(self) -> dict[str, Any]:
+        cfg = load_driver_config(self.config_file)
+        return {
+            **cfg,
+            "simulated": self.driver.simulated,
+            "is_homed": getattr(self.driver, "is_homed", self.driver.simulated),
+        }
+
+    def update_driver_config(self, updates: dict[str, Any]) -> dict[str, Any]:
+        cfg = load_driver_config(self.config_file)
+        mode = updates.get("mode")
+        if mode is not None:
+            if mode not in ("simulated", "hardware"):
+                raise ValueError("Modus muss 'simulated' oder 'hardware' sein.")
+            cfg["mode"] = mode
+        kinematics = updates.get("kinematics")
+        if kinematics is not None:
+            if kinematics not in ("scara", "telescopic"):
+                raise ValueError("Kinematik muss 'scara' oder 'telescopic' sein.")
+            cfg["kinematics"] = kinematics
+        for key in ("stepper_port", "servo_port"):
+            if key in updates and updates[key] is not None:
+                cfg[key] = str(updates[key]).strip()
+        for key in (
+            "stepper_baud",
+            "servo_baud",
+            "x_feedrate_mm_min",
+            "y_feedrate_mm_min",
+            "z_feedrate_mm_min",
+            "servo_speed",
+            "servo_acc",
+        ):
+            if key in updates and updates[key] is not None:
+                cfg[key] = int(updates[key])
+        if "magnet_hold_pwm" in updates:
+            raw_pwm = updates["magnet_hold_pwm"]
+            cfg["magnet_hold_pwm"] = None if raw_pwm is None else max(1, min(255, int(raw_pwm)))
+        for key in ("use_gpio_mechanik", "calibrated", "verify_hook_position"):
+            if key in updates and updates[key] is not None:
+                cfg[key] = bool(updates[key])
+        if "hook_steps_per_mm" in updates and updates["hook_steps_per_mm"] is not None:
+            cfg["hook_steps_per_mm"] = float(updates["hook_steps_per_mm"])
+        for dict_key in ("servo_ids", "zero_offsets", "servo_directions"):
+            if isinstance(updates.get(dict_key), dict):
+                for sub_k, sub_v in updates[dict_key].items():
+                    if sub_k in DEFAULT_DRIVER_CONFIG[dict_key]:
+                        cfg[dict_key][sub_k] = int(sub_v)
+        save_driver_config(self.config_file, cfg)
+        self.driver = self._build_driver()
+        return self.get_driver_config()
+
+    def _broadcast_progress(self, event: str, **data: Any) -> None:
+        """Sendet Live-Fortschritt einer Plattenstation nicht-blockierend per WebSocket (V10)."""
+        try:
+            from backend.app.main import ws_manager
+
+            loop = asyncio.get_running_loop()
+            payload = {
+                "type": "plate_station_progress",
+                "event": event,
+                "phase": self.state.current_phase,
+                "door_state": self.state.door_state.value,
+                "door_angle_deg": self.state.door_angle_deg,
+                **data,
+            }
+            task = loop.create_task(ws_manager.broadcast(payload))
+            _PROGRESS_TASKS.add(task)
+            task.add_done_callback(_PROGRESS_TASKS.discard)
+        except Exception as exc:
+            logger.debug("Live-WebSocket-Fortschritt nicht gesendet: %s", exc)
+
+    async def home_station(self, blocked_by: Sequence[str] = ()) -> dict[str, Any]:
+        """Fährt die Referenzpunkte der Plattenstation (Z → Y → SCARA-Park) an."""
+        if (blocked := _blocked(blocked_by)) is not None:
+            return blocked
+        async with self._lock:
+            if self.state.is_swapping or self.state.is_washing:
+                return {"status": "error", "message": "Station ist beschäftigt (Wechsel oder Wäsche läuft)."}
+            if self.driver.simulated or not hasattr(self.driver, "home"):
+                return {
+                    "status": "ok",
+                    "message": "Referenzfahrt im Simulationsmodus bestätigt.",
+                    "simulated": True,
+                    "is_homed": True,
+                }
+            try:
+                res = await self.driver.home()
+                self.state.error_message = None
+                self._save_state()
+                return {**res, "simulated": False}
+            except Exception as exc:
+                self.state.error_message = f"Referenzfahrt fehlgeschlagen: {exc}"
+                self._save_state()
+                logger.error("Fehler bei der Referenzfahrt der Plattenstation: %s", exc)
+                return {"status": "error", "message": self.state.error_message, "simulated": False}
 
     def _load_state(self) -> PlateStationState:
         if not self.state_file.exists():
@@ -285,7 +408,11 @@ class PlateStationService:
             "bed_plate": {**asdict(self.state.bed_plate), "name": self.state.bed_plate.name}
             if self.state.bed_plate
             else None,
-            "driver": {"simulated": self.driver.simulated},
+            "driver": {
+                "simulated": self.driver.simulated,
+                "mode": "simulated" if self.driver.simulated else "hardware",
+                "is_homed": getattr(self.driver, "is_homed", self.driver.simulated),
+            },
             "geometry": {
                 "slot_z": list(plate_changer.SLOT_Z),
                 "z_swap": plate_changer.Z_SWAP,
@@ -305,7 +432,16 @@ class PlateStationService:
 
             self.state.door_state = DoorState.OPENING
             logger.info("Tür-Aktuator: Öffnungsvorgang gestartet (0° -> 115°)")
-            await asyncio.sleep(0.1)  # Simulierte oder reale Motorfahrt
+            try:
+                if not self.driver.simulated and hasattr(self.driver, "open_door"):
+                    await self.driver.open_door()
+                else:
+                    await asyncio.sleep(0.1)  # Simulierte Motorfahrt
+            except Exception as exc:
+                self.state.door_state = DoorState.ERROR
+                self.state.error_message = f"Türöffnung fehlgeschlagen: {exc}"
+                self._save_state()
+                return {"status": "error", "message": self.state.error_message}
 
             self.state.door_angle_deg = 115.0
             self.state.door_state = DoorState.OPEN
@@ -322,7 +458,16 @@ class PlateStationService:
 
             self.state.door_state = DoorState.CLOSING
             logger.info("Tür-Aktuator: Schließvorgang gestartet (115° -> 0°)")
-            await asyncio.sleep(0.1)
+            try:
+                if not self.driver.simulated and hasattr(self.driver, "close_door"):
+                    await self.driver.close_door()
+                else:
+                    await asyncio.sleep(0.1)
+            except Exception as exc:
+                self.state.door_state = DoorState.ERROR
+                self.state.error_message = f"Türschließen fehlgeschlagen: {exc}"
+                self._save_state()
+                return {"status": "error", "message": self.state.error_message}
 
             self.state.door_angle_deg = 0.0
             self.state.door_state = DoorState.CLOSED
@@ -398,13 +543,21 @@ class PlateStationService:
                 if bed is not None:
                     bed.has_parts = with_parts
 
+                run_params = inspect.signature(self.driver.run_phase).parameters
+                run_kwargs: dict[str, int] = {}
+                if "empty_slot" in run_params:
+                    run_kwargs["empty_slot"] = stored_slot.slot_id - 1 if stored_slot is not None else 0
+                if "fresh_slot" in run_params:
+                    run_kwargs["fresh_slot"] = fresh_slot.slot_id - 1
+
                 for phase in plate_changer.PHASES:
                     self.state.current_phase = phase.id
                     if phase.id == "door_open":
                         self.state.door_state = DoorState.OPENING
                     elif phase.id == "park_close":
                         self.state.door_state = DoorState.CLOSING
-                    await self.driver.run_phase(phase)
+                    self._broadcast_progress("swap_phase_start", phase_label=phase.label)
+                    await self.driver.run_phase(phase, **run_kwargs)
                     completed.append(phase.id)
                     if phase.id == "door_open":
                         self.state.door_angle_deg = plate_changer.DOOR_OPEN_DEG
@@ -416,6 +569,7 @@ class PlateStationService:
                     elif phase.id == "park_close":
                         self.state.door_angle_deg = 0.0
                         self.state.door_state = DoorState.CLOSED
+                    self._broadcast_progress("swap_phase_done", phase_label=phase.label)
 
                 self.state.last_swap_timestamp = datetime.now(timezone.utc).isoformat()
                 self._save_state()
@@ -436,6 +590,7 @@ class PlateStationService:
                 await self.driver.abort()
                 self.state.error_message = f"{exc} (Phase {phase_id})" if phase_id else str(exc)
                 logger.error("Fehler beim automatischen Plattenwechsel in Phase %s: %s", phase_id, exc)
+                self._broadcast_progress("swap_error", error=self.state.error_message)
                 return {"status": "error", "message": self.state.error_message, "phases": completed}
             finally:
                 self.state.is_swapping = False
@@ -456,6 +611,26 @@ class PlateStationService:
             "status": "ok",
             "message": f"Teile aus Fach #{slot_id} entnommen, die Platte kann gewaschen werden.",
             "slot": asdict(slot),
+        }
+
+    async def unload_parts_and_wash(self, slot_id: int, blocked_by: Sequence[str] = ()) -> dict[str, Any]:
+        """Entnimmt Teile (``full -> dirty``) und startet direkt im Anschluss die IPA-Wäsche (V6)."""
+        if (blocked := _blocked(blocked_by)) is not None:
+            return blocked
+        unloaded = self.unload_parts(slot_id)
+        if unloaded.get("status") != "ok":
+            return unloaded
+        if self.state.ipa_level_pct < 5.0:
+            return {
+                **unloaded,
+                "washed": False,
+                "wash_skipped_reason": "IPA-Füllstand zu niedrig (<5%).",
+            }
+        wash_res = await self.wash_plate(slot_id=slot_id, blocked_by=blocked_by)
+        return {
+            **wash_res,
+            "unloaded": True,
+            "washed": wash_res.get("status") == "ok",
         }
 
     async def wash_plate(self, slot_id: int | None = None, blocked_by: Sequence[str] = ()) -> dict[str, Any]:
@@ -495,22 +670,28 @@ class PlateStationService:
             target_slot.status = PlateSlotStatus.WASHING
             target_slot.last_action = "washing_in_progress"
             self._save_state()
+            self._broadcast_progress("wash_start", slot_id=target_slot.slot_id)
 
             try:
-                # 1. IPA Dosierung & Walzenlauf
-                logger.info("Waschstation: Starte IPA-Auftrag und Walzenbürsten für Slot #%d", target_slot.slot_id)
-                await asyncio.sleep(0.15)
+                if not self.driver.simulated and hasattr(self.driver, "wash_plate"):
+                    await self.driver.wash_plate(target_slot.slot_id)
+                else:
+                    # 1. IPA Dosierung & Walzenlauf (Simulation)
+                    logger.info("Waschstation: Starte IPA-Auftrag und Walzenbürsten für Slot #%d", target_slot.slot_id)
+                    await asyncio.sleep(0.15)
+                    # 2. Trocknungsphase (Simulation)
+                    logger.info("Waschstation: Trocknungsgebläse aktiv")
+                    await asyncio.sleep(0.1)
                 self.state.ipa_level_pct = max(0.0, self.state.ipa_level_pct - 1.2)
-
-                # 2. Trocknungsphase
-                logger.info("Waschstation: Trocknungsgebläse aktiv")
-                await asyncio.sleep(0.1)
 
                 # 3. Abschluss & Statusaktualisierung
                 target_slot.status = PlateSlotStatus.READY
                 target_slot.wash_cycles += 1
                 target_slot.last_action = f"washed_{datetime.now(timezone.utc).strftime('%H:%M')}"
                 self.state.last_wash_timestamp = datetime.now(timezone.utc).isoformat()
+                self._broadcast_progress(
+                    "wash_done", slot_id=target_slot.slot_id, ipa_level_pct=round(self.state.ipa_level_pct, 1)
+                )
 
                 return {
                     "status": "ok",
@@ -523,6 +704,7 @@ class PlateStationService:
             except Exception as exc:
                 target_slot.status = PlateSlotStatus.DIRTY
                 self.state.error_message = f"Waschfehler: {exc}"
+                self._broadcast_progress("wash_error", slot_id=target_slot.slot_id, error=self.state.error_message)
                 return {"status": "error", "message": str(exc)}
             finally:
                 self.state.is_washing = False
@@ -546,5 +728,19 @@ class PlateStationService:
         return {"status": "ok", "slot": asdict(slot)}
 
 
-# Singleton-Instanz
+# Singleton-Instanz & Multi-Printer-Registry (V8)
 plate_station_service = PlateStationService()
+_STATION_REGISTRY: dict[int, PlateStationService] = {}
+
+
+def get_plate_station(printer_id: int | None = None) -> PlateStationService:
+    """Liefert die Plattenstation eines Druckers (oder den globalen Dienst ohne ``printer_id``)."""
+    if printer_id is None:
+        return plate_station_service
+    pid = int(printer_id)
+    if pid not in _STATION_REGISTRY:
+        _STATION_REGISTRY[pid] = PlateStationService(
+            state_file=STATION_STATE_PATH.with_name(f"plate_station_state_{pid}.json"),
+            config_file=STATION_CONFIG_PATH.with_name(f"plate_station_config_{pid}.json"),
+        )
+    return _STATION_REGISTRY[pid]

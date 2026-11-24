@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-from backend.app.services import plate_changer as pc
+from backend.app.services import plate_changer as pc, plate_changer_arm as arm
 
 G = 9.81  # m/s²
 STEPS_PER_REV = 200  # 1,8°-Motor
@@ -308,3 +308,180 @@ def axis_checks() -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+# --- SCARA-Auslegung (aktueller Bauplan Baugruppe 3: 2× NEMA17 + 4× Feetech STS3215) --------------------------------------
+SCARA_Z_DRAG_NM = 0.009  # Reibbremse an der einzelnen Säulenspindel (2 × 0,0039 N·m Rückdrehmoment)
+
+Y_RAIL_AXIS = Axis(
+    "y_rail",
+    "Y Tischschiene",
+    "belt",
+    arm.WORK_Y - arm.HOME_Y,
+    40.0,
+    200.0,
+    600.0,
+    2.8,
+    1,
+    0.15,
+)
+Z_COLUMN_AXIS = Axis(
+    "z_col",
+    "Z Säule (1 Spindel)",
+    "spindle",
+    arm.z_travel(),
+    arm.Z_LEAD,
+    15.0,
+    60.0,
+    arm.M_PLATE_WITH_PARTS + arm.M_FORK + arm.M_LINKS + 0.5,
+    1,
+    0.15,
+    7.0,
+    0.15,
+    0.25,
+    SCARA_Z_DRAG_NM,
+)
+SCARA_AXES = (Y_RAIL_AXIS, Z_COLUMN_AXIS)
+
+SCARA_SERVOS: tuple[dict[str, Any], ...] = (
+    {
+        "bus_id": 1,
+        "id": "shoulder",
+        "name": "Schulter-Servo",
+        "joint": "Z-Wagen ↔ oberes Glied (L1 = 180 mm)",
+        "model": "STS3215 (12 V, 30 kg·cm)",
+        "rated_nm": arm.SERVO_RATED_NM,
+        "stall_nm": arm.SERVO_STALL_NM,
+        "steps_per_rev": 4096,
+    },
+    {
+        "bus_id": 2,
+        "id": "elbow",
+        "name": "Ellbogen-Servo",
+        "joint": "oberes ↔ unteres Glied (L2 = 180 mm)",
+        "model": "STS3215 (12 V, 30 kg·cm)",
+        "rated_nm": arm.SERVO_RATED_NM,
+        "stall_nm": arm.SERVO_STALL_NM,
+        "steps_per_rev": 4096,
+    },
+    {
+        "bus_id": 3,
+        "id": "wrist",
+        "name": "Handgelenk-Servo",
+        "joint": "unteres Glied ↔ Gabelträger",
+        "model": "STS3215 (12 V, 30 kg·cm)",
+        "rated_nm": arm.SERVO_RATED_NM,
+        "stall_nm": arm.SERVO_STALL_NM,
+        "steps_per_rev": 4096,
+    },
+    {
+        "bus_id": 4,
+        "id": "hook",
+        "name": "Hakenschlitten-Servo",
+        "joint": "Gabel-Riemen GT2 20T (Hub 263 mm)",
+        "model": "STS3215 (12 V, 30 kg·cm)",
+        "rated_nm": arm.SERVO_RATED_NM,
+        "stall_nm": arm.SERVO_STALL_NM,
+        "steps_per_rev": 4096,
+    },
+)
+
+SCARA_SWING_S = 1.4  # Schwenkdauer eines 90°-Schwenks inkl. Beruhigung
+SCARA_HOOK_S = 1.6  # Hakenhub 263 mm über GT2 20T
+
+SCARA_LOADS: tuple[tuple[str, float, str], ...] = (
+    ("2× NEMA17 fahrend (Y-Schiene + Z-Spindel, je 0,8 A)", 1.6, "move"),
+    ("2× NEMA17 haltend (je 0,35 A)", 0.7, "hold"),
+    ("4× STS3215 aktiv beim Schwenk/Zug (max. 2 gleichzeitig)", 2.2, "move"),
+    ("4× STS3215 Haltemoment/Ruhe", 0.2, "hold"),
+    ("Elektromagnet 12 V / 80 N", 0.6, "move"),
+    ("Tür-Servo MG90S über 5-V-Wandler (12-V-Seite)", 0.45, "door"),
+    ("2× Walzenmotor N20 (Anlauf)", 1.6, "wash"),
+    ("Peristaltikpumpe", 0.3, "wash"),
+    ("Radiallüfter 5015", 0.25, "wash"),
+    ("USB-Stepper-Board, STS-Adapter & Relais", 0.3, "base"),
+)
+
+
+def scara_axis_checks() -> list[dict[str, Any]]:
+    """Antriebsprüfung für die zwei linearen SCARA-Achsen (Y-Tischschiene, Z-Säule)."""
+    out = []
+    for ax in SCARA_AXES:
+        out.append(
+            {
+                "axis": ax.id,
+                "steps_per_mm": round(ax.steps_per_mm, 1),
+                "resolution_um": round(ax.resolution_um, 1),
+                "rpm": round(ax.rpm, 0),
+                "step_rate_khz": round(ax.step_rate_hz / 1000, 1),
+                "torque_need_nm": round(ax.required_torque_nm(), 3),
+                "torque_have_nm": ax.motor_torque_nm,
+                "torque_ratio": round(ax.torque_ratio, 1),
+                "ok": ax.torque_ratio >= REQUIRED_TORQUE_MARGIN and ax.holds_without_power(),
+                "self_locking": ax.self_locking() if ax.drive == "spindle" else None,
+                "holds_without_power": ax.holds_without_power(),
+            }
+        )
+    return out
+
+
+def scara_cycle_report(empty_slot: int = 0, fresh_slot: int = 1) -> dict[str, Any]:
+    """Dauer eines SCARA-Plattenwechsels je Phase (alle 11 Phasen aus ``plate_changer.PHASES``)."""
+    ze = pc.SLOT_Z[empty_slot]
+    zf = pc.SLOT_Z[fresh_slot]
+    door = DOOR_SERVO_SWING_DEG / DOOR_SERVO_DEG_PER_S
+    bed = (BED_REST_Z - pc.Z_SWAP) / BED_Z_SPEED
+    y_rail = _t(Y_RAIL_AXIS, arm.WORK_Y - arm.HOME_Y)
+    rows = [
+        ("door_open", "Tür öffnet", door, "Tür-Servo MG90S"),
+        ("bed_down", "Bett fährt auf Wechselhöhe", max(bed, y_rail + SCARA_SWING_S), "Drucker, Y-Schiene, Arm"),
+        ("to_printer", "Arm vor den Drucker", SCARA_SWING_S + SCARA_HOOK_S, "Schulter, Ellbogen, Handgelenk, Haken"),
+        ("pull_old", "Alte Platte herausziehen", SCARA_HOOK_S + MAGNET_S + 0.8, "Haken, Magnet, Arm"),
+        ("to_rack", "Zum Plattenregal", max(SCARA_SWING_S * 1.4, _t(Z_COLUMN_AXIS, ze - pc.Z_SWAP)), "Arm, Z-Spindel"),
+        ("store_old", "Alte Platte ablegen", SCARA_HOOK_S + MAGNET_S + 0.8, "Haken, Magnet, Arm"),
+        ("lift_fresh", "Zur frischen Platte", _t(Z_COLUMN_AXIS, zf - ze), "Z-Spindel"),
+        ("pull_fresh", "Frische Platte holen", SCARA_HOOK_S + MAGNET_S + 0.8, "Haken, Magnet, Arm"),
+        (
+            "to_printer_fresh",
+            "Zurück zum Drucker",
+            max(SCARA_SWING_S * 1.4, _t(Z_COLUMN_AXIS, pc.Z_SWAP - zf)),
+            "Arm, Z-Spindel",
+        ),
+        ("place_fresh", "Platte auf das Bett legen", SCARA_HOOK_S + MAGNET_S + 0.8, "Haken, Magnet, Arm"),
+        (
+            "park_close",
+            "Parken, Tür schließt",
+            max(y_rail + SCARA_SWING_S, door) + bed,
+            "Y-Schiene, Arm, Tür-Servo, Drucker",
+        ),
+    ]
+    phases = [{"id": i, "label": lbl, "seconds": round(s, 1), "by": by} for i, lbl, s, by in rows]
+    return {
+        "phases": phases,
+        "total_s": round(sum(r[2] for r in rows), 1),
+        "empty_slot": empty_slot,
+        "fresh_slot": fresh_slot,
+    }
+
+
+def scara_power_budget() -> list[dict[str, Any]]:
+    """Strombedarf der SCARA-Auslegung (2× NEMA17 + 4× STS3215) je Betriebsfall."""
+
+    def total(groups: set[str]) -> float:
+        return sum(a for _, a, g in SCARA_LOADS if g in groups)
+
+    cases = [
+        ("Wechsel (2× Stepper, 4× STS3215, Magnet)", total({"move", "base"})),
+        ("Waschen (Stepper/Servos haltend, Waschstation)", total({"hold", "wash", "base"})),
+        ("Tür öffnen (Stepper/Servos haltend, MG90S)", total({"hold", "door", "base"})),
+        ("Alles gleichzeitig (nicht vorgesehen)", total({"move", "wash", "door", "base"})),
+    ]
+    return [
+        {
+            "case": name,
+            "amps": round(amps, 2),
+            "load_pct": round(100 * amps / PSU_AMPS, 0),
+            "ok": amps <= PSU_AMPS * (1 - POWER_HEADROOM),
+        }
+        for name, amps in cases
+    ]

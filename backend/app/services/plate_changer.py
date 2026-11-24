@@ -395,6 +395,8 @@ VIEWER_MARKER = re.compile(r'(<script id="plate-changer-data" type="application/
 
 def viewer_payload() -> dict[str, Any]:
     """Alles, was die 3D-Ansicht aus diesem Modul braucht."""
+    from backend.app.services import plate_changer_arm as arm, plate_changer_telescope as tel
+
     return {
         "phases": [asdict(p) for p in PHASES],
         "checks": design_checks(),
@@ -404,6 +406,8 @@ def viewer_payload() -> dict[str, Any]:
         "slot_capacity": list(SLOT_CAPACITY),
         "tower": {"x": list(TOWER_X), "y": list(TOWER_Y), "profile": PROFILE, "guide": PLATE_GUIDE},
         "wash": {"z": WASH_Z, "base_lift": WASH_BASE_LIFT},
+        "scara": arm.viewer_arm_payload(),
+        "telescope": tel.viewer_payload(),  # Standard; die Ansicht zeigt den Schrank, nicht mehr den Arm
     }
 
 

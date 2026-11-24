@@ -43,7 +43,7 @@ class TestDesign:
         assert arm.door_clearance() >= arm.SAFE_GAP
 
     def test_rail_is_short(self):
-        assert arm.RAIL_LEN <= 320.0  # Schiene nur zum Parken
+        assert arm.RAIL_LEN <= 400.0  # Schiene nur zum Parken (MGN12 400 mm)
 
     def test_a_diagonal_path_would_hit_the_printer_corner(self):
         """Erst quer, dann hinein: Schräg vom Drucker zum Turm streift die Platte die Druckerecke."""
@@ -73,3 +73,35 @@ class TestDesign:
     def test_plate_is_fully_out_of_the_printer_before_it_moves_sideways(self):
         first = arm.transfer_path()[0]
         assert first[1] > pc.PRINTER_HALF_D + 2.0
+
+
+class TestPhasePosesAndPayload:
+    def test_wrist_keeps_fork_pointing_minus_y_for_all_working_poses(self):
+        for pose in [*arm.poses(), arm.wait_pose()]:
+            sh, el, _ = arm.ik(pose.wrist)
+            wr = arm.wrist_angle_deg(sh, el)
+            total = (sh + el + wr + 180.0) % 360.0 - 180.0
+            assert total == pytest.approx(-90.0, abs=1e-6)
+
+    def test_park_wrist_points_fork_along_plus_x(self):
+        sh, el = arm.PARK_ANGLES
+        wr = arm.wrist_angle_deg(sh, el, fork_global_deg=0.0)
+        assert (sh + el + wr) % 360.0 == pytest.approx(0.0, abs=1e-6)
+
+    def test_every_swap_phase_has_valid_scara_waypoints(self):
+        for phase in pc.PHASES:
+            data = arm.pose_for_phase(phase.id, empty_slot=0, fresh_slot=2)
+            assert data["phase_id"] == phase.id
+            assert len(data["waypoints"]) >= 1
+            for wp in data["waypoints"]:
+                assert arm.HOME_Y <= wp["wagon_y"] <= arm.WORK_Y
+                assert pc.WASH_Z <= wp["z"] <= max(pc.SLOT_Z)
+                assert 0.0 <= wp["hook_mm"] <= arm.HOOK_STROKE
+
+    def test_wash_waypoints_and_viewer_payload(self):
+        wps = arm.wash_waypoints(1)
+        assert any(w["z"] == pc.WASH_Z for w in wps)
+        assert wps[-1]["wagon_y"] == arm.HOME_Y
+        payload = arm.viewer_arm_payload()
+        assert payload["l1"] == arm.L1 and payload["l2"] == arm.L2
+        assert payload["checks"] == arm.design_checks()

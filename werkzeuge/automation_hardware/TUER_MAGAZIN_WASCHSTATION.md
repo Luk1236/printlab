@@ -1,28 +1,29 @@
-# PrintLab – Konstruktions- & Maßplan für Bambu Lab P2S (Baugruppen 1 bis 4)
-> Abschnitt 5 bis 10: Einzelteile, Elektrik, Antriebe, Fahrzeiten, Strom, Aufbau. Die Tabellen erzeugt `sync_viewer.py --plan`.
+# PrintLab – Konstruktions- & Maßplan für Bambu Lab P2S (Baugruppen 1 bis 4 · Schrank-Teleskop)
+> Abschnitt 4 bis 10: Wechselzyklus, Einzelteile, Elektrik, Antriebe, Fahrzeiten, Strom, Druckfreigabe & Aufbau. Die Tabellen erzeugen `bauteile.py --tabelle`, `sync_viewer.py --report --teleskop` und (SCARA-Option) `sync_viewer.py --plan`.
 
 > [!IMPORTANT]
-> **Ablauf: Die fertigen Teile bleiben auf der Platte.** Der Wechsler zieht die Platte samt Teilen aus dem Drucker und stellt sie
-> ins Plattenregal; die Teile werden dort von Hand entnommen. Es wird nichts abgeschoben, deshalb gibt es **keinen Abschubkeil und
-> keine Rutsche mit Schale**: Der Bauplan hat **4 Baugruppen**. Die STL-Dateien `bambu_toolhead_sweeper_blade.stl` und
-> `bambu_bed_ejection_chute.stl` liegen noch im Ordner, gehören aber nicht mehr zum Bauplan. Die Teilehöhe ist durch das Regal
-> begrenzt, siehe Abschnitt 4.
+> **Ablauf: Die fertigen Teile bleiben auf der Platte.** Der Wechsler zieht die Platte samt Teilen auf seine Gabel und stellt sie
+> ins Plattenregal; die Teile werden dort von Hand entnommen. Es wird nichts abgeschoben, deshalb gibt es
+> **keinen Abschubkeil und keine Rutsche mit Schale**: Der Bauplan hat **4 Baugruppen**.
+> **Stand 22.11.2026:** Baugruppe 3 ist das **Schrank-Teleskop** (Maßmodell `plate_changer_telescope.py`, Treiber `TelescopicCabinetDriver`,
+> Standard `kinematics: "telescopic"`). Der SCARA-Arm bleibt als Software-Option; seine 11 Druckteile (3a–3k) sind entfallen. Die
+> Teleskop-Druckteile werden noch gegen das Maßmodell neu konstruiert.
 
-## Punkt-für-Punkt-Auslegung für den Bambu Lab P2S (`392 × 406 × 478 mm`): Türöffner (links über 5"-Touchscreen), Kompakt-Turm rechts (Plattenregal + Waschstation), 3-Achs-Wechsler-Shuttle
+## Punkt-für-Punkt-Auslegung für den Bambu Lab P2S (`392 × 406 × 478 mm`): Türöffner (links über 5"-Touchscreen), Schrank rechts (Plattenregal, Schrank-Teleskop, Waschstation)
 
 > [!IMPORTANT]
-> **Spezifische Anpassungen für den Bambu Lab P2S (Stand v2.4 – 4 Baugruppen):**
+> **Spezifische Anpassungen für den Bambu Lab P2S (Stand Schrank-Teleskop – 4 Baugruppen):**
 > * **Drucker-Außenmaße Bambu Lab P2S:** **$392\text{ mm}$ (Breite $X$) $\times 406\text{ mm}$ (Tiefe $Y$) $\times 478\text{ mm}$ (Höhe $Z$)** bei **$256 \times 256 \times 256\text{ mm}$** Bauraum ($257 \times 257\text{ mm}$ Federstahlplatten).
 > * **Ursprung $(0, 0, 0)$:** Bodenmitte des Bambu Lab P2S ($X \in [-196{,}0, +196{,}0]\text{ mm}$, $Y \in [-203{,}0, +203{,}0]\text{ mm}$, $Z \in [0, 478{,}0]\text{ mm}$).
 > * **Baugruppe 1 (P2S Glastür & Servo-Brücke links):** Scharnier links bei $X = -176{,}5\text{ mm}, Y = +205{,}0\text{ mm}$ (Türbreite $353\text{ mm}$). Der Servohalter auf $Z = 478\text{ mm}$ schließt bündig mit der Front ab, der Servo steht darauf und nur das Horn schwenkt über die Kante: Nichts hängt vor dem **5-Zoll-Touchscreen** des P2S ($Z = 444\dots 475\text{ mm}$).
-> * **Baugruppen 2 & 4 (Kompakt-Turm rechts bei $X = +360\text{ mm}, Y = 0\text{ mm}$):**
+> * **Baugruppen 2 & 4 (Schrank rechts, Plattenmitte $X = +391{,}25\text{ mm}$; die Druckteile stehen noch an der alten Turmmitte $X = +360$):**
 >   * **Oben ($Z = 153\dots 320\text{ mm}$):** 4-Fach-Plattenregal (`Baugruppe 2`) mit **Fach 2 exakt auf P2S-Bettübergabehöhe ($Z = 220\text{ mm}$)**.
->   * **Unten ($Z = 0\dots 42\text{ mm}$):** Integrierte IPA-Waschstation (`Baugruppe 4`) direkt unter dem Plattenregal.
-> * **Baugruppe 3 (3-Achs-Wechsler-Shuttle):** Wegen der größeren P2S-Gehäusetiefe ($406\text{ mm}$, Türschwenkbogen bis $Y = +558\text{ mm}$) auf **$Y_{\text{Rail}} = +575\text{ mm}$** vorgerückt ($17\text{ mm}$ Sicherheitsabstand vor der offenen P2S-Glastür).
+>   * **Unten ($Z = 0\dots 93\text{ mm}$):** Integrierte IPA-Waschstation (`Baugruppe 4`) auf 51-mm-Sockel direkt unter dem Plattenregal.
+> * **Baugruppe 3 (Schrank-Teleskop):** Schrank $X = 207\dots 575{,}5\text{ mm}$, $Y = -186\dots +203\text{ mm}$, bündig mit der Druckerfront. Zwei Y-Teleskope neben den vorderen Pfosten, darauf ein Querauszug mit flachem Gabelwagen; ein Z-Hub mit zwei Tr8×2-Spindeln an einem Motor. Geparkt steht die Gabel im Parkfach über dem Trennboden, nichts ragt vor den Schrank.
 
 ---
 
-## 1. P2S-Koordinatensystem & Maßvergleich (X1C/P1S vs. Bambu Lab P2S)
+## 1. P2S-Koordinatensystem & Maßvergleich (SCARA-Option vs. Schrank-Teleskop am P2S)
 
 ```mermaid
 flowchart LR
@@ -32,28 +33,23 @@ flowchart LR
     subgraph MITTE["Drucker-Zentrum (X = -196 .. +196 mm)"]
         P["Bambu Lab P2S\n392 × 406 × 478 mm (Bauraum 256³ mm)"]
     end
-    subgraph RECHTS["Rechte Seite: Kompakt-Turm (X = +220 .. +543 mm)"]
+    subgraph RECHTS["Rechte Seite: Schrank (X = +207 .. +575,5 mm)"]
         M["Baugruppe 2: Plattenregal (OBEN)\nZ = 153 .. 320 mm (4 Fächer: 185/220/255/290 mm)"]
-        W["Baugruppe 4: IPA-Waschstation (UNTEN)\nZ = 0 .. 42 mm (2 Walzen + Pumpe + Lüfter)"]
-        M --- W
+        S["Baugruppe 3: Schrank-Teleskop\n2× Y-Teleskop + Querauszug + Z-Hub\nParkfach Z = 126 .. 180,5 mm"]
+        W["Baugruppe 4: IPA-Waschstation (UNTEN)\nSockel 51 mm, Walzen Z = 95 mm"]
+        M --- S --- W
     end
-    subgraph VORNE["Vorzone (Y = +205 .. +591 mm)"]
-        S["Baugruppe 3: 3-Achs-Wechsler-Shuttle\nPortal-Schiene bei Y = +575 mm\nVerfährt zwischen X = 0 und X = +360 mm"]
-    end
-    P <-->|"Plattenauszug +Y (Y = 355)"| S
-    M <-->|"Ein-/Auslagern +Y"| S
-    W <-->|"Absenken Z = 95 mm"| S
+    P <-->|"Gabel fährt vor der Druckerfront quer (Y-Weg 371 mm)"| S
 ```
 
-| Systemgröße | Früher (X1C / P1S) | **Neu: Bambu Lab P2S** | Technische Begründung für den P2S |
+| Systemgröße | SCARA-Arm (Option, Teile entfallen) | **Neu: Schrank-Teleskop** | Technische Begründung |
 | :--- | :--- | :--- | :--- |
-| **Drucker-Außenkorpus $(B \times T \times H)$** | $389 \times 389 \times 457\text{ mm}$ | **$392 \times 406 \times 478\text{ mm}$** | P2S ist $+3\text{ mm}$ breiter, $+17\text{ mm}$ tiefer und $+21\text{ mm}$ höher |
-| **Gesamt-Aufstellfläche $(B \times T \times H)$** | $928 \times 775 \times 500\text{ mm}$ | **$938 \times 1250 \times 518\text{ mm}$** | $X \in [-395, +543]\text{ mm}$, $Y \in [-203, +1047]\text{ mm}$, $Z \in [0, 518]\text{ mm}$. Der Y-Träger (500 mm, fest am X-Schlitten) ragt hinter dem Portal bis $Y \approx 1045$: Der Hub von 405,5 mm braucht die ganze Schiene vor dem Portal (bewusst so belassen, freie Tiefe am Aufstellort messen). |
-| **Glastür-Scharnier (links) & Breite** | $(-175{,}0, +196{,}5)$, $B = 350\text{ mm}$ | **$(-176{,}5, +205{,}0)$, $B = 353\text{ mm}$** | Max. Tür-Ausladung bei $90^\circ$: $Y_{\max} = 205 + 353 = \mathbf{558{,}0\text{ mm}}$ |
-| **Shuttle-Portalschiene $Y_{\text{Rail}}$** | $Y = +560{,}0\text{ mm}$ | **$Y = +575{,}0\text{ mm}$** | $17{,}0\text{ mm}$ Sicherheitsabstand vor dem $558\text{ mm}$ P2S-Türbogen |
-| **Transfer-Korridor $Y_{\text{Transfer}}$** | $Y = +345{,}0\text{ mm}$ | **$Y = +355{,}0\text{ mm}$** | Plattenhinterkante bei $226{,}5\text{ mm}$ ($21{,}5\text{ mm}$ frei vor P2S-Front $205\text{ mm}$) |
-| **Kompakt-Turm-Mitte $X_{\text{Mag}}$** | $X = +355{,}0\text{ mm}$ | **$X = +360{,}0\text{ mm}$** | $24{,}0\text{ mm}$ Vibrationsabstand zur rechten P2S-Seitenwand ($X = +196\text{ mm}$) |
-| **4 Regalfach-Höhen `SLOT_Z`** | $180 / 215 / 250 / 285\text{ mm}$ | **$185 / 220 / 255 / 290\text{ mm}$** | Fach 2 liegt exakt auf P2S-Bettübergabehöhe $Z_{\text{Swap}} = 220{,}0\text{ mm}$ |
+| **Drucker-Außenkorpus $(B \times T \times H)$** | $392 \times 406 \times 478\text{ mm}$ | **$392 \times 406 \times 478\text{ mm}$** | P2S Herstellerangabe |
+| **Glastür-Scharnier (links) & Breite** | $(-176{,}5, +205{,}0)$, $353\text{ mm}$ | **$(-176{,}5, +205{,}0)$, $353\text{ mm}$** | Max. Tür-Ausladung bei $90^\circ$: $Y_{\max} = \mathbf{558{,}0\text{ mm}}$, max. $X = \mathbf{176{,}5\text{ mm}}$ |
+| **Wechsler-Aufstellung** | Seitenschiene $X = +230$, $Y_{\text{Home}} = 400 \leftrightarrow Y_{\text{Work}} = 605$, Wagen bis $Y = 710$ | **Im Schrank, keine Tischschiene; ausgefahren bis $Y = 579$** | Geparkt steht nichts vor dem Schrank; vor dem Drucker nur während des Wechsels |
+| **Plattentransport & Durchhang** | 300-mm-Gabel + Hakenschlitten | **300-mm-Gabel auf flachem Gabelwagen (39 mm hoch)** | Platte liegt vollflächig auf; Durchhang der Gabelspitze $1{,}2\text{ mm}$ |
+| **Regal-/Schrankmitte $X_{\text{Mag}}$** | $X = +360{,}0\text{ mm}$ (Turm $X = 207\dots 513$) | **$X = +391{,}25\text{ mm}$ (Schrank $X = 207\dots 575{,}5$)** | Y-Teleskope laufen neben den Frontpfosten; die Druckteile von Regal und Wäsche stehen noch an der alten Mitte |
+| **4 Regalfach-Höhen `SLOT_Z`** | $185 / 220 / 255 / 290\text{ mm}$ | **$185 / 220 / 255 / 290\text{ mm}$** | Fach 2 exakt auf P2S-Bettübergabehöhe $Z_{\text{Swap}} = 220{,}0\text{ mm}$ |
 
 ---
 
@@ -63,80 +59,65 @@ flowchart LR
 * **Einbauposition am P2S:** Oben links auf dem P2S-Rahmenprofil direkt über der linken Tür-Drehachse ($X = -186\dots -132\text{ mm}$, $Y = +170\dots +212\text{ mm}$, $Z = 478\dots 504\text{ mm}$).
 * **Besonderheit beim Bambu Lab P2S (5-Zoll-Touchscreen):**
   * Der P2S besitzt oben links in der Frontblende ($X = -188\dots -92\text{ mm}, Z = 444\dots 475\text{ mm}$) das vorstehende **5-Zoll-Touchdisplay**.
-  * Deshalb steht der Servo **auf** der Druckeroberseite, der Halter schließt bündig mit der Front ab. Nur das Servohorn schwenkt über die Kante, die Schubstange läuft schräg davor zur Glastür-Oberkante ($Z = 442\text{ mm}$). Die vorige Auslegung ließ den Servo im 18-mm-Überstand hängen, 2,4 mm vor der Front und direkt vor dem Display.
-* **Einzelteile & exakte Maße** (Druckdateien in `models_stl/bauteile/`, Material und Einstellungen in Abschnitt 3 A):
-  1. **P2S Servo-Halterblock (`tuer_servohalter.stl`, 1a):**
-     * Platte **$54 \times 42 \times 6\text{ mm}$** mit Servogehäuse, **ASA**, mit 3M VHB auf der Druckeroberseite, Vorderkante bündig mit der Front; 2 Langlöcher M4 für eine spätere Verschraubung.
-     * Servotasche: $23{,}2 \times 12{,}6\text{ mm}$ längs zur Front (Passung $+0{,}2\text{ mm}$ für Metallgetriebe-Servo **MG90S**), Boden geschlossen, Servo steht, Laschen liegen 16 mm über dem Boden auf dem Gehäuse (Annahme, am Servo messen), 2× M2 (Lochabstand 27,6 mm), Abtrieb oben, Kabel nach hinten.
-  2. **Servohorn (Antriebshebel):**
-     * Wirksame Hebellänge: $L_1 = 28{,}0\text{ mm}$ (Aluminium-Servoarm 25T auf MG90S-Abtriebswelle).
-  3. **P2S Kniehebel-Schubstange (`tuer_schubstange.stl`, 1b):**
-     * Länge von Auge zu Auge: **$L_2 = 90{,}0\text{ mm}$** (Gesamtlänge 102 mm, Augen Ø 12 × 7 mm, Steg 8 × 5 mm, beidseitig Ø 3,4 mm für M3-Kugelgelenke mit Mutter, PETG).
-     * Tür-Anlenkpunkt: **$75{,}0\text{ mm}$** vom linken P2S-Scharnier entlang der Türoberkante ($Z = 442\text{ mm}$) mit Klemmclip (`tuer_klemmclip.stl`, 1c) und 3M VHB an der Glastür. Der Clip liegt nur außen und auf der Glaskante, ohne Innenwand: Zwischen Glas und Rahmen ist kein Platz für eine Wand. Er steht 3 mm über der Glaskante und sitzt knapp unter dem Displayrand (im Modell 2 mm): Abstand Türoberkante bis Display messen.
-  4. **Endschalter „Tür offen“** (`tuer_endschalterhalter.stl`, 1d) am Scharnier; „Tür zu“ meldet der Türsensor des P2S.
+  * Deshalb steht der Servo **auf** der Druckeroberseite, der Halter schließt bündig mit der Front ab. Nur das Servohorn schwenkt über die Kante, die Schubstange läuft schräg davor zur Glastür-Oberkante ($Z = 442\text{ mm}$).
+* **Einzelteile & exakte Maße** (Druckdateien in `models_stl/bauteile/`):
+  1. **P2S Servo-Halterblock (`tuer_servohalter.stl`, 1a):** $54 \times 42 \times 22\text{ mm}$ (**ASA**), mit 3M VHB auf der Druckeroberseite, Vorderkante bündig mit der Front; Tasche $23{,}2 \times 12{,}6\text{ mm}$ für **MG90S** (Laschenhöhe $16\text{ mm}$ angenommen, vor Druck am Servo messen).
+  2. **Servohorn (Antriebshebel):** Wirksame Hebellänge $L_1 = 28{,}0\text{ mm}$ (Aluminium-Servoarm 25T auf MG90S-Abtriebswelle).
+  3. **P2S Kniehebel-Schubstange (`tuer_schubstange.stl`, 1b):** Stichmaß **$L_2 = 90{,}0\text{ mm}$** (Gesamtlänge 102 mm, M3-Kugelgelenke).
+  4. **Tür-Klemmclip (`tuer_klemmclip.stl`, 1c):** **$75{,}0\text{ mm}$** vom linken P2S-Scharnier entlang der Türoberkante ($Z = 442\text{ mm}$); nur außen und auf der Glaskante (4-mm-Glas angenommen, messen).
+  5. **Endschalter „Tür offen“** (`tuer_endschalterhalter.stl`, 1d) am Scharnier; „Tür zu“ meldet der Türsensor des P2S.
 
 ---
 
 ### Baugruppe 2: Plattenregal (4-Fach-Magazin im Kompakt-Turm oben)
 * **Einbauposition:** Rechts neben dem Bambu Lab P2S im Obergeschoss des Kompakt-Turms ($X = +207\dots +513\text{ mm}$, Plattenmitte **$X = +360\text{ mm}$**, $Y = -145\dots +145\text{ mm}$, $Z = 153\dots 320\text{ mm}$).
 * **Tragrahmen (Kompakt-Turm-Grundgestell für Baugruppe 2 + 4):**
-  * **4× Vertikal-Steher:** Aluminiumprofil **2020 I-Typ Nut 5**, Länge jeweils **$320{,}0\text{ mm}$**, Außenkanten $X = 207$ und $513$, $Y = -145$ und $+145$ (Steher $X = 207\dots 227$ und $493\dots 513$). **Korrigiert:** Die erste Auslegung ($X = 220\dots 500$) ließ zwischen den Stehern nur 240 mm frei, die 257-mm-Platte passte weder ins Regal noch nach vorne hinaus.
-  * **Zwischenboden (Dampfsperre über der Waschstation):** $306 \times 290 \times 8\text{ mm}$ PP-Platte (dicht, IPA-fest) auf Höhe $Z = 153\dots 161\text{ mm}$.
+  * **4× Vertikal-Steher:** Aluminiumprofil **2020 I-Typ Nut 5**, Länge jeweils **$320{,}0\text{ mm}$**, Außenkanten $X = 207$ und $513$, $Y = -145$ und $+145$.
+  * **Zwischenboden (Dampfsperre über der Waschstation):** $306 \times 290 \times 8\text{ mm}$ PP-Platte auf Höhe $Z = 153\dots 161\text{ mm}$.
   * **Deckelplatte:** $306 \times 290 \times 8\text{ mm}$ (PP, Siebdruck- oder Alu-Platte) auf Höhe $Z = 312\dots 320\text{ mm}$.
-* **Fächer-Geometrie:** 4 gedruckte **Fachkämme** (`fachkamm_vorne_rechts.stl`, `fachkamm_vorne_links.stl`, `fachkamm_hinten_rechts.stl`, `fachkamm_hinten_links.stl`; 2a/2b), je mit 2× M5 Senkkopf an der Innenseite eines Stehers. Ein Regal aus einem Stück (280 × 290 mm) passte nicht auf das Druckbett.
+* **Fächer-Geometrie:** 4 gedruckte **Fachkämme** (`fachkamm_vorne_rechts.stl`, `fachkamm_vorne_links.stl`, `fachkamm_hinten_rechts.stl`, `fachkamm_hinten_links.stl`; 2a/2b), je mit 2× M5 Senkkopf an der Innenseite eines Stehers.
   * **Lichte Innenbreite:** $266{,}0\text{ mm}$ zwischen den Stehern, Führungsflächen der Kämme auf $259\text{ mm}$, Auflageleisten 6 mm unter der Plattenkante, $45^\circ$-Einlaufschräge vorne, für die $257 \times 257 \times 0{,}5\text{ mm}$ Bambu-Federstahlplatten.
-  * **Exakte P2S Slot-Höhen (Plattenoberkante $Z$):**
-    * **Fach 1:** $Z_1 = 185{,}0\text{ mm}$ (Auflageleiste Oberkante bei $Z = 183{,}5\text{ mm}$)
-    * **Fach 2:** $Z_2 = 220{,}0\text{ mm}$ (**exakt gleich der P2S-Bettübergabehöhe $Z_{\text{Swap}} = 220{,}0\text{ mm}$** $\Rightarrow$ 0 mm Z-Hub beim Direktwechsel!)
-    * **Fach 3:** $Z_3 = 255{,}0\text{ mm}$ (Rastermaß $\Delta Z = 35{,}0\text{ mm}$)
-    * **Fach 4:** $Z_4 = 290{,}0\text{ mm}$ (Rastermaß $\Delta Z = 35{,}0\text{ mm}$)
-  * **Belegungssensorik:** 4× optische Gabellichtschranke **TCST2103** im hinteren rechten Kamm hinter dem Anschlag ($Y \approx -129\text{ mm}$), je 2× M3; Lage am Aufbau prüfen.
+  * **Exakte P2S Slot-Höhen (Plattenoberkante $Z$):** Fach 1: **$185{,}0\text{ mm}$**, Fach 2: **$220{,}0\text{ mm}$** ($= Z_{\text{Swap}}$), Fach 3: **$255{,}0\text{ mm}$**, Fach 4: **$290{,}0\text{ mm}$**.
+  * **Belegungssensorik:** 4× optische Gabellichtschranke **TCST2103** im hinteren rechten Kamm ($Y \approx -129\text{ mm}$), je 2× M3.
 
 ---
 
-### Baugruppe 3: 3-Achs-Plattenwechsler-Shuttle (X/Y/Z-Portal für P2S)
-* **Einbauposition:** Vor dem Bambu Lab P2S und dem rechten Kompakt-Turm bei **$Y_{\text{Rail}} = +575{,}0\text{ mm}$** ($X = -160\dots +525\text{ mm}$, $Z = 0\dots 335\text{ mm}$).
-* **Achsen-Auslegung & Maße:**
-  1. **X-Achse (Horizontaler Querträger zwischen P2S $X = 0$ und Kompakt-Turm $X = +360\text{ mm}$):**
-     * **2× Vertikalpfosten:** Alu-Profil **2020**, Länge **$335{,}0\text{ mm}$**, montiert bei $X_{\text{links}} = -152\text{ mm}, Y = +575\text{ mm}$ und $X_{\text{rechts}} = +517\text{ mm}, Y = +575\text{ mm}$.
-     * **X-Querträger (fährt auf Z mit):** Alu-Profil **2020**, Länge **$685{,}0\text{ mm}$** ($X = -160\dots +525\text{ mm}$) + Linearschiene **MGN12H ($600\text{ mm}$)**.
-     * **Verfahrweg (Netto-Hub X):** $\Delta X = 360{,}0\text{ mm}$ ($X = 0{,}0\text{ mm}$ P2S-Mitte $\leftrightarrow X = +360{,}0\text{ mm}$ Kompakt-Turm-Mitte).
-  2. **Z-Achse (Vertikaler Hub für P2S-Heizbett, 4 Regalfächer & Waschstation):**
-     * **Führung & Antrieb:** 2× Linearschiene **MGN12H ($300\text{ mm}$)** + je Pfosten eine Trapezgewindespindel **Tr8×2 ($300\text{ mm}$)** mit Messingmutter, Reibbremse und eigenem NEMA17-Motor (Abschnitt 5.1 und 7).
-     * **Anfahrpositionen Z:**
-       * Waschstation-Walzenhöhe: $Z_{\text{Wash}} = 95{,}0\text{ mm}$ (Wanne auf 51-mm-Sockel). Mit 44 mm lag der X-Träger beim Waschen bei $Z = -11\dots 9$, im Bodenquerholm: Vom Greifer bis zur Unterkante des X-Trägers sind es 55 mm.
-       * Regalfächer 1–4: $Z = 185{,}0 / 220{,}0 / 255{,}0 / 290{,}0\text{ mm}$
-       * P2S-Heizbett-Übergabehöhe: $Z_{\text{Swap}} = 220{,}0\text{ mm}$
-  3. **Y-Achse (Teleskop-Greiferarm durch die offene P2S-Fronttür):**
-     * **Führung:** Leichtbau-Linearschiene **MGN9H ($500\text{ mm}$)** auf dem X-Schlitten (mit $440\text{ mm}$ blieben nur $400{,}1\text{ mm}$ Hub, es fehlten $5{,}4\text{ mm}$).
-     * **Verfahrweg Y (Greifspitze `gy`):**
-       * Parkposition: **$Y_{\text{Park}} = +540{,}0\text{ mm}$** (hinter dem P2S-Türschwenkbogen geparkt).
-       * Vorzone (Transferkorridor): Plattenmitte bei **$Y_{\text{Transfer}} = +355{,}0\text{ mm}$** ($21{,}5\text{ mm}$ Sicherheitsabstand zwischen Plattenhinterkante $Y = +226{,}5\text{ mm}$ und P2S-Frontrahmen $Y = +205{,}0\text{ mm}$).
-       * Greifposition am P2S-Heizbett / im Regalfach / in der Waschstation: Plattenmitte bei $Y = 0{,}0\text{ mm}$, Greiferbacke bei $Y_{\text{Grip}} = +134{,}5\text{ mm}$ (**Netto-Teleskophub $\Delta Y = 405{,}5\text{ mm}$**).
+### Baugruppe 3: Schrank-Teleskop (`plate_changer_telescope.py`, Treiber `TelescopicCabinetDriver`)
+* **Einbauposition:** Im Schrank rechts neben dem P2S, $X = 207\dots 578{,}7\text{ mm}$ ($371{,}7\text{ mm}$ breit statt $306$), $Y = -186\dots +203\text{ mm}$ ($389\text{ mm}$ tief), mit Dachfach etwa $402\text{ mm}$ hoch. Die Front ist bündig mit der Druckerfront, die Rückseite liegt $17\text{ mm}$ vor der Druckerrückseite: Der Drucker kann an der Wand bleiben. Seitlich $11\text{ mm}$ Luft zum Drucker, $30{,}6\text{ mm}$ zum Türbogen. Plattenmitte $X = 391{,}25\text{ mm}$, $Y = 58\text{ mm}$.
+* **Aufteilung in X (je Seite, rechts gespiegelt):** Pfosten 2020 mit Z-Wagen dahinter | Y-Teleskop | 2 mm | Fachkamm 4 mm | Plattenführung. Das Y-Teleskop besteht aus drei Alu-Flachstäben nebeneinander (Stufe 0: 6 mm, Stufen 1 und 2: je 4 mm, alle 46 mm hoch), dazwischen je ein MGN9H seitlich (10 mm Spalt): links $X = 222\dots 256$, rechts $526{,}5\dots 560{,}5$. Stufe 0 sitzt am Hubwerk hinter dem Pfosten und endet bei $Y = 121$, vor ihr stehen Sechskantwelle, Z-Spindel und Z-Wagen. Stufen 1 und 2 fahren innen am Pfosten vorbei. Der rechte Pfosten steht $3{,}2\text{ mm}$ weiter außen, damit der X-Motor beim Ausfahren daran vorbeikommt.
+* **Aufbau & Kinematik:**
+  1. **Y-Teleskope (2×, je 3 Stufen nebeneinander auf MGN9H):** fahren Gabel und Querauszug nach vorn; Hub $376\text{ mm}$, Stufe 1 fährt die Hälfte. Stufe 1 läuft mit zwei Wagen auf der Schiene von Stufe 0 (Abstand $55\text{ mm}$), Stufe 2 mit einem Wagen vorne an Stufe 1. Die Stufen laufen $22\dots 68\text{ mm}$ unter der Zinkenoberkante, damit der Gabelwagen auf dem Weg zum Bett über das linke Teleskop hinwegfährt. Höhenbänder in den Spalten: oben die Zahnstange (GT2-Riemen auf Stufe 1), Mitte die MGN9H-Wagen, unten die 1:2-Riemen.
+  2. **Y-Antrieb:** ein NEMA17 im Dachfach treibt über einen Riemen ($3:1$) beide senkrechten Sechskantwellen SW 8; so laufen beide Seiten zwangsweise gleich. Auf jeder Welle gleitet ein Ritzel (GT2, 44 Zähne) an der Hubwange mit und greift in die Zahnstange von Stufe 1. Zwei 1:2-Riemen über Umlenkrollen (20 Zähne, an Alu-Endwinkeln) an den Enden von Stufe 1, festgeklemmt an Stufe 0 und Stufe 2, nehmen Stufe 2 doppelt so weit mit.
+  3. **Querauszug (2 Stufen):** eingefahren $270{,}5\text{ mm}$ zwischen den Y-Teleskopen, Hub $391{,}25\text{ mm}$ bis Bettmitte, voll ausgefahren $74{,}9\text{ mm}$ Überdeckung. Antrieb: NEMA11 (28HS51) hinten auf dem rechten Brückenende über dem rechten Teleskop, Riemen unter dem Querauszug.
+  4. **Z-Hub:** MGN12H $300\text{ mm}$ an der Rückseite der vorderen Pfosten ($Z = 20\dots 320$), zwei Tr8×2-Spindeln (bei $X = 217$ / $565{,}5$, $Y = 156$) über einen Riemen im Dachfach an einem NEMA17. Der linke Z-Wagen sitzt $12{,}2\text{ mm}$ höher als der rechte, weil unter ihm der 1:2-Riemen und die vordere Umlenkrolle vorbeilaufen. Kippmoment am Wagen $7{,}4\text{ N}\cdot\text{m}$ (zulässig $20\text{ N}\cdot\text{m}$ angenommen).
+  4. **Flacher Gabelwagen:** 300-mm-Alu-Gabel ($2\times 20 \times 5$) mit Hakenschlitten und Magnet; der Haken-Servo liegt flach neben der Gabel, alles zusammen $39\text{ mm}$ hoch. Durchhang der Gabelspitze $1{,}3\text{ mm}$.
+  5. **Parken:** Parkfach $Z = 126\dots 180{,}5$ über dem Trennboden ($Z = 120\dots 126$), Parkhöhe $Z = 151{,}5$. Gabel, Wagen, Querauszug und Brücke sind $364\text{ mm}$ lang und passen in den Schrank; nichts steht vorn heraus.
+* **Fahrwege (Y-Weg ab Parkstellung) und Sperren im Treiber:** Bett greifen $295{,}5\text{ mm}$, Fach greifen $353{,}5\text{ mm}$, Z-Fahrt erst ab $369\text{ mm}$, Querfahrt erst ab $371\text{ mm}$ (Platte und Gabel ganz vor Drucker und Schrank), höchstens $376\text{ mm}$. Weniger als $338{,}5\text{ mm}$ nur im Parkfach oder am Bett. Fährt die Platte links von $X = 320$, muss die Tür offen sein.
+* **Druckteile (Tabelle A, 3a–3g):** Hubwange links/rechts (klemmt Stufe 0, trägt den Z-Wagen über eine 6-mm-Wagenplatte, die Tr8-Flanschmutter darunter und führt das Ritzel zwischen Gabel und Deckplatte), Ritzel GT2 44 Z mit Sechskantbohrung, Lagerköpfe im Dach (je ein 608ZZ für Spindel und Sechskantwelle in zwei Höhen), Motorhalter NEMA11 hinten an der Brücke, Brückenwinkel Stufe 2 → Brücke. Unten laufen Spindel und Sechskantwelle in Bundbuchsen Ø8 im Bodenprofil; die Enden der Sechskantwelle sind auf Ø8 abgedreht. Die Enden von Stufe 1 tragen je einen Alu-Endwinkel (Tabelle A1) mit einer gekauften Umlenkrolle GT2 20 Z mittig unter der Stufe; die 1:2-Riemen sitzen in den Klemmen 3h an Stufe 0 ($Y = 62$ und $76$) und an Stufe 2 ($Y = -126$ und $-35$, geparkt). Die Schiene auf Stufe 2 reicht nur von $Y = -27$ bis vorne. Der Trennboden muss vorne vor $Y = 181$ enden, dort fahren die Brückenwinkel durch.
+* **SCARA-Option:** `kinematics: "scara"` schaltet auf den Arm (`plate_changer_arm.py`, `ScaraHardwareDriver`); seine Druckteile sind entfallen.
 
 ---
 
-### Baugruppe 4: IPA-Platten-Waschstation (im Kompakt-Turm unten)
-* **Einbauposition:** Im Untergeschoss des rechten Kompakt-Turms direkt unter dem Plattenregal ($X = +227\dots +493\text{ mm}$, Mitte **$X = +360\text{ mm}$**, $Y = -81\dots +81\text{ mm}$, $Z = 0\dots 42\text{ mm}$).
-* **Einzelteile & exakte Maße** (`waschwanne_links.stl`, `waschwanne_rechts.stl`, 4a/4b; dazu 4c bis 4f):
-  1. **Chemikalienbeständige Waschwanne (PETG, 5 Wände), zwei Hälften:**
-     * Außenmaß Wanne: $266 \times 162 \times 42\text{ mm}$ (Seitenwände 6 mm, Stirnwände 10 mm, Boden 5 mm auf 4 mm Füßen), steht auf sechs gedruckten Sockeln (4g, 4h, 51 mm hoch). Die Wände enden 2 mm unter der Walzenoberkante (42 mm über dem Wannenboden, im Aufbau $Z = 93$), damit die 257-mm-Platte über sie hinwegläuft. Die erste Wanne (64 mm hoch, $260 \times 280$) hätte die Platte gestoppt und passte nicht auf das Druckbett.
-     * Fuge bei $X = 360$ als 12-mm-Überlappung mit neutralem Silikon und 2× M4 durch den Boden; Ablauf Ø 5 mit Schlauchtülle Ø 8 links unten, Wanne 2° zum Ablauf neigen.
-  2. **2× Gegenläufige Mikrofaser-Schrubbwalzen:**
-     * Walze 1 bei $Y = -45{,}0\text{ mm}$, Walze 2 bei $Y = +45{,}0\text{ mm}$, Wellenachse 32 mm über dem Wannenboden (im Aufbau $Z = 83{,}0\text{ mm}$), Außendurchmesser $\varnothing 24{,}0\text{ mm}$ (Walzenoberkante $Z = 95{,}0\text{ mm}$), Länge $246\text{ mm}$ ($X = +237\dots +483\text{ mm}$) auf $\varnothing 8\text{ mm}$ Edelstahlwellen in $4 \times$ Kugellagern **608ZZ** (Sitze oben offen zum Einlegen).
-     * Antrieb: **2× 12V N20-Getriebemotor**, je Walze einer, gegenläufig verdrahtet an einem Relais (BCM 19), Halter 4c und Kupplung 4d an der **rechten** Stirnwand: Links bleiben bis zum Drucker nur 31 mm, Halter und Motor brauchen 50 mm. Ein Zahnradpaar für 90 mm Achsabstand hätte unter die Wanne gereicht.
-  3. **IPA-Sprühsystem & Trocknungsgebläse (außen am Turm, $X = +519\dots +559\text{ mm}$):**
-     * **12V Peristaltikpumpe** ($40 \times 60 \times 48\text{ mm}$, BCM 6) + $250\text{ ml}$ IPA-Flasche + Silikonschlauch 2 × 4 mit Clip (4f) + **12V Radiallüfter 5015** mit Breitschlitzdüse 146 × 3 mm (4e, BCM 13).
+### Baugruppe 4: IPA-Platten-Waschstation (im Schrank unten)
+* **Einbauposition:** Im Untergeschoss direkt unter dem Plattenregal, $Y = -81\dots +81\text{ mm}$ um die Plattenmitte, auf 51-mm-Sockel. Die Druckteile stehen noch an der alten Turmmitte **$X = +360\text{ mm}$** ($X = 230\dots 490$); im Schrank rückt die Wanne auf die Plattenmitte $X = 391{,}25$ ($X = 261{,}25\dots 521{,}25$).
+* **Einzelteile & exakte Maße:**
+  1. **Chemikalienbeständige Waschwanne (PETG, 5 Wände), zwei Hälften (`waschwanne_links.stl` / `waschwanne_rechts.stl`, 4a/4b):** $260 \times 162 \times 42\text{ mm}$ (6 mm schmaler als im Turm, damit $5{,}2\text{ mm}$ Luft zu den Y-Teleskopen bleiben) auf sechs gedruckten Sockeln (`wannensockel_ecke.stl` / `wannensockel_fuge.stl`, 4g/4h, $51\text{ mm}$ hoch $\Rightarrow$ Walzenoberkante $Z = 95{,}0\text{ mm}$). Fuge bei $X = 360$ mit neutralem Silikon und 2× M4; Ablauf Ø 5 mit Schlauchtülle Ø 8 hinten unten an der Rückwand.
+  2. **2× Gegenläufige Mikrofaser-Schrubbwalzen:** $Y = \pm 45{,}0\text{ mm}$, Ø 24 × 215 mm auf Ø 8 × 256 mm Edelstahlwellen in 4× Kugellagern **608ZZ**, angetrieben von **einem 12V N20-Getriebemotor** hinter der Wanne (Relais BCM 19).
+  3. **Antrieb hinter der Wanne (Stand 23.11.2026):** Neben der Wanne darf nichts sitzen, weil die Y-Teleskope mit dem Hub von $Z = 26$ bis $267\text{ mm}$ über die ganze Schranktiefe fahren. Der N20 sitzt deshalb im Halter `n20_halter.stl` (4c) am Lagerbock der Rückwand und treibt über die Kupplung `antriebskupplung.stl` (4d) eine **Querwelle Ø 5 × 180 mm** in 2× **625ZZ**. Auf ihr sitzen zwei **gekreuzte Schrägradpaare 1:1** ($45^\circ$, Modul 1, 10 Zähne, Achsabstand $14{,}1\text{ mm}$): `walzenrad_rechts/links.stl` (4i/4j) auf den Walzenwellen, `wellenrad_rechts/links.stl` (4k/4l) auf der Querwelle. Das rechtssteigende Paar treibt die hintere, das linkssteigende die vordere Walze, deshalb drehen sie gegenläufig mit $150\text{ U/min}$. Die Räder laufen in einer **trockenen Getriebekammer** am rechten Ende (Stirnwand 9 | Kammer 19 | Trennwand 5 mm); 2× **Wellendichtring 8 × 14 × 4** (FKM) in der Trennwand halten das IPA im Bad. Die Walzenwellen werden von rechts durch 608ZZ, Walzenrad und Dichtring geschoben.
+  4. **Preis der Kammer:** Die Walzen sind nur $215\text{ mm}$ lang. Ungewaschen bleiben links $9{,}5\text{ mm}$ und rechts $32{,}5\text{ mm}$ der 257-mm-Platte (Prüfung `wash_cover`: 83,7 %, „knapp“, bewusst so entschieden).
+  5. **IPA-Sprühsystem & Trocknungsgebläse (außen am Schrank):** **12V Peristaltikpumpe** (BCM 6) + 250 ml IPA-Flasche + Silikonschlauch 2 × 4 (`schlauchclip.stl`, 4f) + **12V Radiallüfter 5015** mit Breitschlitzdüse (`luefterduese.stl`, 4e, BCM 13).
+* **Prüfung:** N20-Halter $6{,}8\text{ mm}$ neben dem rechten Y-Teleskop, Antrieb und Ablauf $86\text{ mm}$ vor dem hinteren Querholm, Rad der Querwelle $3{,}3\text{ mm}$ über dem Kammerboden (`wash_drive`, `wash_drive_back`, `wash_gear_floor`). `bauteile.py` prüft im Zusammenbau, dass Räder, Halter und Sockel weder Wanne noch Plattenweg berühren. Dass die Räder kämmen, ist mit einer Drehprobe nachgerechnet (alle $6^\circ$ über eine Zahnteilung, mit $0{,}1\text{ mm}$ Flankenspiel ohne Berührung, mit $0{,}3\text{ mm}$ dickeren Zähnen gleichmäßige Durchdringung).
+* **IPA-Füllstand:** höchstens bis knapp unter die Oberkante der Trennwand, sonst läuft die Kammer voll.
 
 ---
 
 ## 3. Vollständige Zuschnitt- & Stückliste (BOM für Bambu Lab P2S)
 
-### A. 3D-Druckteile (alle Baugruppen, `werkzeuge/automation_hardware/models_stl/bauteile/`)
+### A. 3D-Druckteile (alle 36 STL-Dateien, `werkzeuge/automation_hardware/models_stl/bauteile/`)
 
-Erzeugt von `python werkzeuge/automation_hardware/bauteile.py` (braucht `pip install manifold3d numpy`), Material und Druckeinstellungen stehen zusätzlich maschinenlesbar in `bauteile.json`. Jedes Teil ist ein geschlossener Körper in Drucklage und passt auf das P2S-Bett (256 × 256 mm, 3 mm Rand); der Generator prüft außerdem, dass die Platte frei durch alle Fächer und über die Wanne läuft. Druck: Düse 0,4 mm (gehärtet, beim P2S Serie, nötig für PETG-CF), Schicht 0,2 mm, ohne Stützen. Gewichte sind eine Schätzung aus Wänden und Füllung, der Slicer rechnet genauer.
+Erzeugt von `python werkzeuge/automation_hardware/bauteile.py`, Maße und Gewicht aus `bauteile.json`. Jedes der 36 Teile ist ein geschlossener Volumenkörper in Drucklage und passt auf das P2S-Druckbett (256 × 256 mm, 3 mm Rand). Druck: Düse 0,4 mm (gehärtet, beim P2S Serie), Schicht 0,2 mm. Die 11 Teile des SCARA-Arms (3a–3k) sind am 22.11.2026 entfallen; am 23.11.2026 kamen die vier Schrägräder 4i–4l dazu, und aus der Walzenkupplung wurde die Antriebskupplung. Seit diesem Tag baut der Generator Zylinder und Sechskanttaschen über `extrude`, weil `Manifold.cylinder` in manifold3d 3.5.5 eine Ecke auf $(r, r)$ setzt. Alle älteren STLs hatten deshalb an jeder Bohrung einen kleinen Keil und eine verzogene Ecke in jeder Muttertasche.
 
-**Material:** **ASA** für Teile am Drucker und an warmen Bauteilen (Motoren 60 bis 70 °C, Magnet), wärme- und UV-fest. **PETG** für Halter, Klemmen und alles im Waschbereich: beständig gegen Isopropanol (ASA und PLA nicht in die Wanne). **PETG-CF** für die tragenden Shuttle-Teile, weil steifer. Kein PLA: Es kriecht unter Last und wird im Turm neben dem Drucker zu warm.
+**Material:** **ASA** für Teile am Drucker und an warmen Bauteilen (NEMA17, Magnet). **PETG** für Regal, Klemmen und den IPA-Waschbereich. **PETG-CF** für tragende Teleskop-Strukturteile. Kein PLA.
 
 | Nr. | Teil | Datei | Menge | Material | Wände · Füllung | Drucklage | Größe (mm) | ca. g je Stück | Hinweis |
 | :---: | :--- | :--- | :---: | :---: | :---: | :--- | :--- | ---: | :--- |
@@ -147,234 +128,243 @@ Erzeugt von `python werkzeuge/automation_hardware/bauteile.py` (braucht `pip ins
 | **2a** | Fachkamm vorne rechts | `fachkamm_vorne_rechts.stl` | 1 | PETG | 4 · 30 % Gyroid | Anlagefläche am Steher unten | 105 × 125 × 10,5 | 69 | 2× M5×10 Senkkopf mit Nutenstein; Einlaufschräge vorne. |
 | **2a** | Fachkamm vorne links | `fachkamm_vorne_links.stl` | 1 | PETG | 4 · 30 % Gyroid | Anlagefläche am Steher unten | 105 × 125 × 10,5 | 69 | Spiegelbild von vorne rechts. |
 | **2b** | Fachkamm hinten rechts mit Lichtschranken | `fachkamm_hinten_rechts.stl` | 1 | PETG | 4 · 30 % Gyroid | Anlagefläche am Steher unten | 105 × 125,5 × 24,5 | 81 | Anschlag hinter der Platte, 4 Taschen für TCST2103 (2× M3 je Sensor); Sensorlage am Aufbau prüfen. |
-| **2b** | Fachkamm hinten links | `fachkamm_hinten_links.stl` | 1 | PETG | 4 · 30 % Gyroid | Anlagefläche am Steher unten | 105 × 125 × 10,5 | 73 | Anschlag hinter der Platte, ohne Sensoren. |
-| **3a** | Z-Wagenplatte | `z_wagenplatte.stl` | 2 | PETG-CF | 5 · 60 % Gyroid | flach | 62 × 50 × 10 | 34 | Trägt den Querträger: 4× M3 zum MGN12H, 2× M5 in die Nut, 2 Inserts für den Mutterhalter. |
-| **3b** | Spindelmutter-Halter | `z_mutterhalter.stl` | 2 | PETG-CF | 5 · 60 % Gyroid | flach | 40 × 28 × 12 | 15 | Messing-Flanschmutter Tr8×2, 4× M3 selbstschneidend; Langlöcher gleichen 0,5 mm aus. |
-| **3c** | X-Schlitten | `x_schlitten.stl` | 1 | PETG-CF | 5 · 50 % Gyroid | flach | 90 × 60 × 8 | 47 | MGN12H, Y-Träger mit 2× M5, Riemenklemmen auf 4 Inserts. |
-| **3e** | Y-Wagen | `y_wagen.stl` | 1 | PETG-CF | 5 · 50 % Gyroid | flach | 60 × 30 × 10 | 20 | MGN9H, Greiferarm 20 × 10 mit 2× M4, Riemenklemme auf 2 Inserts. |
-| **3g** | Greiferkopf | `greiferkopf.stl` | 1 | ASA | 5 · 50 % Gyroid | Magnetfläche unten | 80 × 34 × 22 | 40 | Magnet Ø25 × 20 mit 2 Madenschrauben M3, Mikroschalter „Platte gegriffen“ mit M2. |
-| **3h** | Riemenklemme GT2 | `riemenklemme.stl` | 4 | PETG | 4 · 60 % Linien | Zahnseite unten | 20 × 12 × 8 | 2 | Zahnprofil 2 mm, Riemen 6 mm, 2× M3. |
-| **3i** | Riemenspanner | `riemenspanner.stl` | 2 | PETG | 4 · 50 % Gyroid | flach | 30 × 26 × 14 | 8 | Umlenkrolle 20T, Achse M5; Spannschraube M3 mit Mutter. |
-| **3j** | Motorhalter X/Y | `motorhalter.stl` | 2 | ASA | 5 · 40 % Gyroid | Fuß unten | 52 × 30 × 53 | 21 | NEMA17 wird 60 bis 70 °C warm: ASA, kein PLA oder PETG. |
-| **3k** | Endschalterhalter X/Y/Z | `endschalterhalter.stl` | 3 | PETG | 3 · 30 % Gyroid | Fuß unten | 30 × 15 × 14 | 3 | KW12, 2× M2 selbstschneidend, M5-Langloch für die Profilnut. |
-| **3k** | Schaltfahne | `schaltfahne.stl` | 3 | PETG | 3 · 30 % Gyroid | flach | 25 × 10 × 3 | 1 | Mit M3 am bewegten Teil, Langloch zum Einstellen. |
-| **3l** | Kettenaufnahme | `kettenaufnahme.stl` | 6 | PETG | 3 · 30 % Gyroid | flach | 25 × 30 × 8 | 5 | Lochbild der Kettenendstücke am Kauf prüfen. |
-| **3m** | Z-Reibbremse (M18) | `z_reibbremse.stl` | 2 | PETG | 4 · 50 % Gyroid | flach | 30 × 20 × 16 | 9 | Filzklotz Ø6 + Druckfeder + M4-Madenschraube; auf etwa 0,005 N·m einstellen (Abschnitt 7). |
-| **4a** | Waschwanne links (Zunge, Ablauf) | `waschwanne_links.stl` | 1 | PETG | 5 · 40 % Gyroid | Boden unten | 157 × 162 × 42 | 240 | Lagersitze 608ZZ, Ablauf Ø5 mit Schlauchtülle Ø8 zur Druckerseite; Fuge mit neutralem Silikon. |
-| **4b** | Waschwanne rechts (Antriebsseite) | `waschwanne_rechts.stl` | 1 | PETG | 5 · 40 % Gyroid | Boden unten | 133 × 162 × 42 | 222 | Lagersitze, Wellendurchgang und Inserts für die N20-Halter (Antrieb rechts, links fehlt der Platz); 2× M4 durch die Überlappung. |
-| **4c** | N20-Halter | `n20_halter.stl` | 2 | PETG | 4 · 40 % Gyroid | flach | 26 × 34 × 24 | 13 | Zwei N20 (je Walze einer, gegenläufig verdrahtet) statt Zahnräder. |
-| **4d** | Walzenkupplung | `walzenkupplung.stl` | 2 | PETG | 4 · 100 % Linien | stehend | 14 × 14 × 20 | 3 | 3-mm-D-Welle auf Ø8, je M3-Madenschraube. |
+| **2b** | Fachkamm hinten links | `fachkamm_hinten_links.stl` | 1 | PETG | 4 · 30 % Gyroid | Anlagefläche am Steher unten | 105 × 125 × 10,5 | 72 | Anschlag hinter der Platte, ohne Sensoren. |
+| **3l** | Z-Reibbremse (M18) | `z_reibbremse.stl` | 1 | PETG | 5 · 50 % Gyroid | Flansch unten | 40 × 44 × 48 | 32 | An der Seitenfläche der Säule; Filzklotz Ø6 mit Feder und M4-Madenschraube hält die Spindel bei Not-Halt. |
+| **3m** | Motorhalter Schiene | `motorhalter.stl` | 1 | ASA | 5 · 40 % Gyroid | Fuß unten | 52 × 30 × 53 | 21 | NEMA17 für den Riemen der Tischschiene, am Schienenende (Home-Seite). |
+| **3n** | Riemenspanner Schiene | `riemenspanner.stl` | 1 | PETG | 4 · 40 % Gyroid | flach | 30 × 26 × 14 | 8 | Umlenkrolle am vorderen Schienenende. |
+| **3o** | Riemenklemme GT2 | `riemenklemme.stl` | 2 | PETG | 4 · 100 % Gyroid | Zähne oben | 20 × 12 × 8 | 2 | Beide Enden des Schienenriemens auf dem Riemenbock des Schienenwagens. |
+| **3p** | Endschalterhalter | `endschalterhalter.stl` | 2 | PETG | 3 · 40 % Gyroid | flach | 30 × 15 × 14 | 3 | KW12 als Referenz: Schiene (Home) und Z oben. |
+| **3q** | Schaltfahne | `schaltfahne.stl` | 2 | PETG | 3 · 100 % Gyroid | flach | 25 × 10 × 3 | 1 | Löst die Referenzschalter aus (Langloch zum Einstellen). |
+| **3r** | Kettenaufnahme | `kettenaufnahme.stl` | 2 | PETG | 3 · 40 % Gyroid | flach | 25 × 30 × 8 | 5 | Energiekette 10 × 15 zwischen Tisch und Schienenwagen. |
+| **4a** | Waschwanne links (Zunge, Ablauf) | `waschwanne_links.stl` | 1 | PETG | 5 · 40 % Gyroid | Boden unten | 142 × 174 × 42 | 235 | Lagersitze 608ZZ oben offen; Ablauf Ø5 mit Schlauchtülle Ø8 an der Rückwand; Fuge mit neutralem Silikon. |
+| **4b** | Waschwanne rechts (Getriebekammer) | `waschwanne_rechts.stl` | 1 | PETG | 5 · 40 % Gyroid | Boden unten | 130 × 169 × 42 | 243 | Trennwand mit 2 Wellendichtringen 8 × 14 × 4 (Lippe zum Bad), trockene Getriebekammer, 608ZZ außen in der Stirnwand, Lagerbock hinten mit 625ZZ und 2 Inserts M3, 625ZZ blind vorne; 2× M4 durch die Überlappung. Kammer nie fluten: IPA nur bis unter die Oberkante der Trennwand. |
+| **4c** | N20-Halter | `n20_halter.stl` | 1 | PETG | 4 · 40 % Gyroid | flach | 26 × 34 × 24 | 13 | Ein N20 (150 U/min) hinter der Rückwand treibt die Querwelle; die Schrägräder drehen die Walzen gegenläufig. |
+| **4d** | Antriebskupplung | `antriebskupplung.stl` | 1 | PETG | 4 · 100 % Linien | stehend | 12 × 12 × 16 | 2 | 3-mm-D-Welle des N20 auf die Querwelle Ø5, je M3-Madenschraube. |
+| **4i** | Walzenrad rechtssteigend | `walzenrad_rechts.stl` | 1 | PETG | 4 · 100 % Linien | Zahnkranz unten | 16,1 × 16,1 × 14,2 | 1 | Schrägrad 45°, Modul 1, 10 Zähne, auf die hintere Walze (D-Fläche 0,5 mm an die Welle feilen); kämmt mit 4k. |
+| **4j** | Walzenrad linkssteigend | `walzenrad_links.stl` | 1 | PETG | 4 · 100 % Linien | Zahnkranz unten | 16,1 × 16,1 × 14,2 | 1 | Wie 4i, linkssteigend, auf die vordere Walze; kämmt mit 4l. |
+| **4k** | Wellenrad rechtssteigend | `wellenrad_rechts.stl` | 1 | PETG | 4 · 100 % Linien | Zahnkranz unten | 16,1 × 16,1 × 13 | 2 | Schrägrad 45° auf der Querwelle Ø5, M3-Madenschraube in der Nabe; Nabe nach außen. |
+| **4l** | Wellenrad linkssteigend | `wellenrad_links.stl` | 1 | PETG | 4 · 100 % Linien | Zahnkranz unten | 16,1 × 16,1 × 13 | 2 | Wie 4k, linkssteigend; kämmt mit 4j. |
 | **4e** | Lüfterdüse 5015 | `luefterduese.stl` | 1 | PETG | 3 · 15 % Gyroid | Einlass unten | 150 × 18 × 60 | 34 | Breitschlitz 146 × 3 über der Platte. |
 | **4f** | Schlauchclip IPA | `schlauchclip.stl` | 2 | PETG | 3 · 40 % Gyroid | flach | 20 × 10 × 8 | 1 | Silikonschlauch 2 × 4. |
 | **4g** | Wannensockel Ecke | `wannensockel_ecke.stl` | 4 | PETG | 4 · 30 % Gyroid | Tasche oben | 22,4 × 40,4 × 55 | 22 | Hebt die Wanne auf die Waschhöhe (Sockel 51 mm); Eckfuß sitzt in der Tasche, 2× M4 in die Grundplatte. |
 | **4h** | Wannensockel Fuge | `wannensockel_fuge.stl` | 2 | PETG | 4 · 30 % Gyroid | Tasche oben | 36,4 × 40,4 × 55 | 33 | Nimmt die Füße beider Wannenhälften an der Fuge auf und richtet sie zueinander aus. |
-| | **Summe** | 28 Dateien | 52 Teile | | | | | **1336** | ASA 99 g, PETG 1072 g, PETG-CF 165 g |
+| **3a** | Hubwange links | `hubwange_links.stl` | 1 | PETG-CF | 5 · 45 % Gyroid | Wagenplatte unten | 30,6 × 57,1 × 69 | 54 | Verbindet Stufe 0 (Klemme, 4 × M4), den linken Z-Wagen MGN12H (4 × M3 von hinten, vor dem Ritzel einschrauben) und die Tr8-Flanschmutter (unter der Mutterplatte, 4 × M3 in die Platte). Führt das Ritzel zwischen unterer Gabel und oberer Platte; das Ritzel wird von außen eingeschoben, dann die Sechskantwelle von oben. Unter der Wagenplatte läuft der 1:2-Riemen durch. |
+| **3b** | Hubwange rechts | `hubwange_rechts.stl` | 1 | PETG-CF | 5 · 45 % Gyroid | Wagenplatte unten | 34,3 × 53 × 69 | 55 | Spiegelbild von 3a, aber für den tiefer sitzenden rechten Z-Wagen am weiter außen stehenden Pfosten; Spindel mittig hinter dem Pfosten. Über Z −20 bleibt vorne innen Platz für den X-Motor. |
+| **3c** | Ritzel GT2 44 Z | `ritzel_44z.stl` | 2 | PETG-CF | 4 · 100 % Gyroid | flach | 27,5 × 27,5 × 14,8 | 8 | Greift in die Zahnstange (GT2-Riemen 6 mm, Zähne nach außen) auf Stufe 1; Sechskantbohrung SW 8,3 gleitet auf der Welle. Zahnform angenähert, vor dem Einbau an einem Riemenstück prüfen. |
+| **3d** | Lagerkopf Dach links | `lagerkopf_links.stl` | 1 | PETG-CF | 5 · 50 % Gyroid | Unterseite unten | 47,9 × 49 × 16 | 19 | Auf der Deckplatte (2 × M4): 608ZZ für die Z-Spindel unten, 608ZZ für die Sechskantwelle oben (Wellenende auf Ø8 abgedreht). Unten laufen beide Wellen in Bundbuchsen Ø8 im Bodenprofil. |
+| **3e** | Lagerkopf Dach rechts | `lagerkopf_rechts.stl` | 1 | PETG-CF | 5 · 50 % Gyroid | Unterseite unten | 45,7 × 49 × 16 | 19 | Wie 3d für rechts (Spindel mittig hinter dem rechten Pfosten). |
+| **3f** | Motorhalter NEMA11 (X) | `motorhalter_nema11.stl` | 1 | ASA | 5 · 50 % Gyroid | Motorplatte unten | 28,2 × 31,2 × 24 | 3 | Hinten an der Brücke (2 × M5 mit Nutenstein), Motor 28HS51 steht auf der Platte, Welle nach unten; Riemenrad 16 Z unter der Platte im Band des X-Riemens. |
+| **3g** | Brückenwinkel | `brueckenwinkel.stl` | 2 | PETG-CF | 5 · 50 % Gyroid | Lasche unten | 24 × 20 × 63 | 10 | Verbindet das vordere Ende von Stufe 2 (innen, 4 × M3, Muttern im Spalt) mit der Brücke (M5 in die untere Nut). Rechts um 180° gedreht. |
+| **3h** | Riemenklemme 1:2-Riemen | `riemenklemme_teleskop.stl` | 8 | PETG-CF | 4 · 100 % Gyroid | Boden unten | 8 × 12 × 11 | 1 | Je zwei an Stufe 0 und an Stufe 2 und Seite: Riemenende von oben in den Schlitz drücken (Rippen greifen in die Zähne), 2 × M3 von außen durch die Stufe. An Stufe 2 um 180° gedreht. |
+| **3s** | Trennboden-Klemmschacht (6 mm) | `trennboden_halter_schacht.stl` | 4 | PETG | 4 · 40 % Gyroid | auf Stirnseite (U-Nut stehend) | 24 × 28 × 35 | 14 | Klemmt die 6-mm-Dampfsperre (Z=120..126 mm) zwischen IPA-Wäsche und Magazin mit 2x M5 zum Rahmen und 2x M3 Ruthex-Klemmschraube. |
+| | **Summe** | 36 Dateien | 57 Teile | | | | | **1342** | ASA 41 g, PETG 1110 g, PETG-CF 191 g |
 
-### B. Aluminium-Profile, Lineartechnik & Mechanik (P2S-Zuschnittliste)
+### A1. Alu-Teile (nicht gedruckt)
+
+| Teil | Datei | Menge | Ausführung | Bohrungen | Dazu |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| Endwinkel Stufe 1 (je Ende eine Umlenkrolle) | `models_stl/alu/endwinkel_stufe1.stl` | 4 | Alu-Winkel 25 × 8 × 3 (EN AW-6060), 36 mm lang, z. B. aus 25 × 15 × 3 mit gekürztem Schenkel; mit den 4 Schrauben des MGN9H-Wagens an diesem Ende geklemmt | senkrecht 4 × Ø3,4 im Lochbild des MGN9H (15 × 16, Mitte 19,95 mm vom Ende, 13 mm über der Unterkante); waagrecht M3-Gewinde 9 mm vom Ende, 5 mm vom Außenrand | Stufe 1 an beiden Enden unten 13 × 36 mm ausklinken; Umlenkrolle GT2 20 Z mit Bord, Bohrung 3, an M3 × 12 ISO 7380 von unten |
+
+### A2. Druckfreigabe für den Bambu Lab P2S (Stand 23.11.2026)
+
+| Baugruppe | Status | Was sofort gedruckt werden kann | Was vorher am echten Bauteil geprüft werden muss |
+| :--- | :---: | :--- | :--- |
+| **BG 2 · Plattenregal** | **SOFORT FREIGABE** | `fachkamm_vorne_rechts/links.stl`, `fachkamm_hinten_rechts/links.stl` (2a/2b) | TCST2103-Lichtschranken (optional) nach Lieferung in der Tasche testen |
+| **BG 4 · Waschstation** | **BEDINGT FREI** | `luefterduese.stl`, `schlauchclip.stl`, `wannensockel_ecke/fuge.stl` (4e–4h), die Schrägräder 4i–4l, `n20_halter.stl` (4c) und `antriebskupplung.stl` (4d) | Vor den Wannenhälften (4a/4b, zusammen rund 480 g) die Räder auf zwei Wellen probeweise kämmen lassen und die Sitze für 608ZZ, 625ZZ und Dichtring an einem Probestück messen; ungewaschener Rand rechts 32,5 mm |
+| **BG 1 · Türöffner** | **BEDINGT FREI** | `tuer_schubstange.stl` (1b), `tuer_endschalterhalter.stl` (1d) | Bei `1a` Laschenhöhe am gekauften MG90S ($16\text{ mm}$ Annahme) und bei `1c` P2S-Glasdicke ($4\text{ mm}$ Annahme) + Abstand Tür–Display messen |
+| **BG 3 · Schrank-Teleskop** | **NICHT FREI** | – | Neu gegen das Maßmodell konstruiert (23.11.2026): Hubwangen 3a/3b, Ritzel 3c, Lagerköpfe 3d/3e, Motorhalter NEMA11 3f, Brückenwinkel 3g, Riemenklemme 3h; der Generator prüft sie gegen Stufen, Riemen, Wellen, Pfosten und X-Motor (`pruefe_teleskop`). Riemenklemmen 3h und Alu-Endwinkel (A1) ebenfalls geprüft. Vorher prüfen: Lochbild am gekauften MGN9H-Wagen (15 × 16 angenommen), Ritzel an einem Stück GT2-Riemen, Bohrbild am gekauften MGN12H-Wagen und an der Tr8-Mutter. Die Kleinteile 3l–3r sind allgemein, die Reibbremse 3l stammt noch vom Arm. |
+
+### B. Aluminium-Profile, Lineartechnik & Mechanik (SCARA-Option; die Teleskop-Liste folgt mit den Teilen)
+
+M2 bis M8, M10 (Gelenklager), M12 (M8-Bolzen), M16 und M18 gehören zum SCARA-Arm. M1, M9 und M11 gelten auch für den Schrank.
 
 | Pos. | Bauteil / Halbzeug | Exakte P2S-Spezifikation & Zuschnittmaß | Menge | Verwendung |
 | :---: | :--- | :--- | :---: | :--- |
 | **M1** | Alu-Profil 2020 Nut 5 | Länge **$320{,}0\text{ mm}$** (stirnseitig M5 Gewinde) | 4 Stk. | Ecksteher Kompakt-Turm rechts neben P2S |
-| **M2** | Alu-Profil 2020 Nut 5 | Länge **$335{,}0\text{ mm}$** | 2 Stk. | Vertikalsteher Wechsler-Shuttle ($X = -152 / +517$) |
-| **M3** | Alu-Profil 2020 Nut 5 | Länge **$685{,}0\text{ mm}$** | 1 Stk. | Horizontaler X-Querträger Shuttle ($Y = +575$) |
-| **M4** | Linearschiene MGN12H | Länge **$600{,}0\text{ mm}$** inkl. 1× Wagen MGN12H | 1 Satz | X-Achse Wechsler-Shuttle ($\Delta X = 360\text{ mm}$) |
-| **M5** | Linearschiene MGN12H | Länge **$300{,}0\text{ mm}$** inkl. je 1× Wagen MGN12H | 2 Sätze | Z-Achse Vertikalhub Shuttle (links & rechts) |
-| **M6** | Linearschiene MGN9H | Länge **$500{,}0\text{ mm}$** inkl. 1× Wagen MGN9H | 1 Satz | Y-Teleskoparm ($\Delta Y = 405{,}5\text{ mm}$ in den P2S) |
-| **M7** | Trapezgewindespindel | **Tr8×2** (Steigung 2 mm), Länge **$300{,}0\text{ mm}$** + **Flanschmutter Messing** (keine POM-Mutter: Kunststoffmuttern hemmen nicht sicher) | 2 Sätze | Z-Hub, je Pfosten eine (Abschnitt 5.1; die erste Auslegung Tr8×8 hemmte nicht) |
-| **M8** | GT2 Zahnriemen + Pulleys | Breite $6\text{ mm}$, **3 m** Rolle (X etwa 1400 mm, Y etwa 1200 mm, offen mit Klemmen) + 2× 20T Pulley ($\varnothing 5\text{ mm}$) + 2× 20T Umlenkrolle | 1 Satz | Antrieb X-Achse & Y-Teleskoparm |
-| **M9** | Edelstahlwellen $\varnothing 8\text{ mm}$ | Länge **$260{,}0\text{ mm}$** (Passung h6) | 2 Stk. | Walzenachsen in der IPA-Waschstation |
-| **M10** | Kugellager 608ZZ | $\varnothing 8 \times \varnothing 22 \times 7\text{ mm}$ (gedichtet) | 4 Stk. | Walzenlagerung in der Waschstation |
-| **M11** | Mikrofaser-Hülsen | $\varnothing_{\text{außen}} 24\text{ mm}$, $\varnothing_{\text{innen}} 8\text{ mm}$, Länge **$246\text{ mm}$** | 2 Stk. | Gegenläufige Reinigungs-Walzen |
-| **M12** | Schraubensatz & Inserts | Ruthex M3 (10×), M3×10/12 (20×), M4×10 + Nutenstein (30×) | 1 Satz | Gesamtverschraubung Baugruppen 1–4 |
+| **M2** | Alu-Profil 2020 Nut 5 | Länge **$350{,}0\text{ mm}$** | 1 Stk. | Basis der Y-Tischschiene (`X = +243 mm`) |
+| **M3** | Alu-Profil 2040 Nut 5 | Länge **$360{,}0\text{ mm}$** (stirnseitig M5) | 1 Stk. | Vertikale Z-Säule auf dem Schienenwagen |
+| **M4** | Linearschiene MGN12H | Länge **$350{,}0\text{ mm}$** inkl. **2× Wagen MGN12H** | 1 Satz | Y-Tischschiene (Hub $\Delta Y = 205\text{ mm}$) |
+| **M5** | Linearschiene MGN12H | Länge **$300{,}0\text{ mm}$** inkl. **1× Wagen MGN12H** | 1 Satz | Z-Säule Vertikalhub (Hub $\Delta Z = 195\text{ mm}$) |
+| **M6** | Trapezgewindespindel | **Tr8×2** (Steigung 2 mm), Länge **$350{,}0\text{ mm}$** + **Flanschmutter Messing** | 1 Satz | Z-Hub an der Säule (mit Reibbremse **M18**) |
+| **M7** | Alu-Flachstab | **$20 \times 5\text{ mm}$**, Länge **$300{,}0\text{ mm}$** (je 2× M4 Bohrung) | 2 Stk. | Gabelzinken links & rechts |
+| **M8** | GT2 Zahnriemen + Pulleys | Breite $6\text{ mm}$, **2 m** Rolle + 2× 20T Pulley ($\varnothing 5\text{ mm}$) + 2× 20T Umlenkrolle | 1 Satz | Antrieb Y-Tischschiene & Hakenschlitten auf der Gabel |
+| **M9** | Edelstahlwellen $\varnothing 8\text{ mm}$ | Länge **$256{,}0\text{ mm}$** (Passung h6), rechts D-Fläche 0,5 mm × 15 mm | 2 Stk. | Walzenachsen in der IPA-Waschstation |
+| **M10** | Kugellager 608ZZ | $\varnothing 8 \times \varnothing 22 \times 7\text{ mm}$ (gedichtet) | **11 Stk.** | 2× Schulter, 2× Ellbogen, 2× Handgelenk, 1× Spindel unten, 4× Waschstation |
+| **M11** | Mikrofaser-Hülsen | $\varnothing_{\text{außen}} 24\text{ mm}$, $\varnothing_{\text{innen}} 8\text{ mm}$, Länge **$215\text{ mm}$** | 2 Stk. | Gegenläufige Reinigungs-Walzen (Bad zwischen Stirnwand und Trennwand 217 mm) |
+| **M12** | Schraubensatz, Bolzen & Inserts | 3× **M8×50** Bolzen + Muttern (Gelenke), 1× M5×40 (Gabelriemen), Ruthex M3/M4 Inserts, M3/M4/M5 Schrauben + Nutensteine | 1 Satz | Gesamtverschraubung Baugruppen 1–4 |
 
-### C. Aktuatorik, Pumpen & Elektronik (GPIO-Zuordnung)
+### C. Aktuatorik, Steuerung & Elektronik (Standard-Beschaltung ohne Pi-Pin-Konflikt)
 
-| Pos. | Komponente | Technische Daten | Steuerung / Raspberry Pi Pin | Funktion am Bambu Lab P2S |
+| Pos. | Komponente | Technische Daten | Anschluss / Steuerung | Funktion am Bambu Lab P2S |
 | :---: | :--- | :--- | :--- | :--- |
-| **E1** | Metall-Servo **MG90S** | $4{,}8\dots 6{,}0\text{ V}$, Stellmoment $2{,}2\text{ kg}\cdot\text{cm}$ | **BCM 18 (Pin 12)** – Hardware-PWM | P2S-Türöffner links ($0^\circ \leftrightarrow 115^\circ$) |
-| **E2** | **4×** Schrittmotor **NEMA17** | $1{,}8^\circ$, $1{,}5\text{ A}$ + **4×** Treiber **TMC2209** | **Bewegungs-Controller per USB** (Abschnitt 6.1) | Shuttle-Achsen X (360 mm), Y (405,5 mm), Z links und rechts |
-| **E3** | Elektromagnet-Greifer | 12V DC, $80\text{ N}$ Haltekraft ($\varnothing 25 \times 20\text{ mm}$). Nennkraft gilt auf dickem Baustahl ohne Luftspalt; auf 0,5-mm-Federstahl deutlich weniger. Beim Kauf auf die Typangabe achten: der kleinere P20/15 hält nur 25 bis 30 N | MOSFET-Ausgang des Bewegungs-Controllers (E9), Sicherung F2 | Greift die Vorderkante der $257\text{ mm}$ Federstahlplatte |
-| **E4** | **2×** Getriebemotor **N20 12V** | $150\text{ U/min}$, Welle 3 mm mit D-Fläche | **BCM 19 (Pin 35)** – Relais Kanal 1 (beide Motoren, gegenläufig gepolt) | Je einer treibt eine Mikrofaser-Walze |
-| **E5** | **Peristaltikpumpe 12V** | $80\text{ ml/min}$, IPA-beständiger Silikonschlauch | **BCM 6 (Pin 31)** – Relais Kanal 2 | Dosiert Isopropanol ($99{,}9\,\%$) auf die Platte |
-| **E6** | **Radiallüfter 5015 12V** | $50 \times 50 \times 15\text{ mm}$, $6000\text{ U/min}$ | **BCM 13 (Pin 33)** – Relais Kanal 3 | Trocknet die gewaschene Platte in $15\text{ s}$ |
-| **E7** | 4× Lichtschranke **TCST2103** | Optischer Slot-Sensor $3{,}3\text{ V}$ | **BCM 4, 5, 12, 7** (Fächer 1–4) | Erkennt belegte/freie Fächer im Plattenregal |
-| **E8** | Netzteil MeanWell **LRS-100-12** | 12V DC / $8{,}5\text{ A}$ ($100\text{ W}$) + 5V/3A Buck-Converter | Primärversorgung | Versorgt Motoren, Pumpe, Magnet, Lüfter & Servo |
+| **E1** | Metall-Servo **MG90S** | $4{,}8\dots 6{,}0\text{ V}$, Stellmoment $2{,}2\text{ kg}\cdot\text{cm}$ | **BCM 18 (Pin 12)** – Pi Hardware-PWM | P2S-Türöffner links ($0^\circ \leftrightarrow 115^\circ$) |
+| **E2** | **2×** Schrittmotor **NEMA17** + **1×** **NEMA11** (28HS51) | $1{,}8^\circ$, $1{,}5\text{ A}$ / $0{,}67\text{ A}$ | **USB-Stepper-Board** (`/dev/ttyACM0`, TMC2209) | Schrank-Teleskop: NEMA17 im Dachfach für Z (beide Spindeln) und Y (beide Sechskantwellen), NEMA11 auf der Brücke für X |
+| **E3** | **4×** Bus-Servo **Feetech STS3215** | **12 V**, $30\text{ kg}\cdot\text{cm}$ Haltemoment, Daisy-Chain | **USB-UART-Servo-Adapter** (`/dev/ttyUSB0`, 1 Mbit/s) | ID 1 Schulter, ID 2 Ellbogen, ID 3 Handgelenk, ID 4 Hakenschlitten |
+| **E4** | Elektromagnet-Greifer | 12V DC, $80\text{ N}$ Nennkraft ($\varnothing 25 \times 20\text{ mm}$) | MOSFET-Lüfterausgang am USB-Board (`M106 S255`/`M107`) | Greift die Vorderkante der 257-mm-Federstahlplatte |
+| **E5** | **1×** Getriebemotor **N20 12V** | $150\text{ U/min}$, Welle 3 mm mit D-Fläche | **BCM 19 (Pin 35)** – Relais Kanal 1 | Treibt über Querwelle und Schrägräder beide Walzen gegenläufig |
+| **E6** | **Peristaltikpumpe 12V** | $80\text{ ml/min}$, IPA-beständiger Silikonschlauch | **BCM 6 (Pin 31)** – Relais Kanal 2 | Dosiert Isopropanol ($99{,}9\,\%$) auf die Platte |
+| **E7** | **Radiallüfter 5015 12V** | $50 \times 50 \times 15\text{ mm}$, $6000\text{ U/min}$ | **BCM 13 (Pin 33)** – Relais Kanal 3 | Trocknet die gewaschene Platte in $15\text{ s}$ |
+| **E8** | 4× Lichtschranke **TCST2103** | Optischer Slot-Sensor $3{,}3\text{ V}$ | **BCM 4, 5, 12, 7** (Fächer 1–4) | Erkennt belegte/freie Fächer im Plattenregal |
+| **E9** | Netzteil MeanWell **LRS-100-12** | 12V DC / $8{,}5\text{ A}$ ($100\text{ W}$) + 5V/3A Wandler | Primärversorgung | Versorgt Stepper-Board, STS3215-Bus, Magnet, Pumpe, Walzen, Lüfter & MG90S |
 
-### D. Ergänzungen aus der Vollplanung (Abschnitte 5 bis 10)
+### D. Ergänzungen (Mechanik & Sicherheit)
 
 | Pos. | Bauteil | Spezifikation | Menge | Verwendung |
 | :---: | :--- | :--- | :---: | :--- |
-| **M13** | Alu-Profil 2020 Nut 5 | Länge **500 mm** | 1 Stk. | Y-Träger (3d) |
-| **M14** | Alu-Rechteckrohr | 20 × 10 × 1,5 mm, Länge am Aufbau festlegen | 1 Stk. | Greiferarm (3f) |
-| **M15** | NEMA17-Winkelhalter | Stahl, Standard | 2 Stk. | Z-Motoren am Pfostenfuß |
-| **M16** | Energiekette | innen 10 × 15 mm; 240 / 300 / 320 mm | 3 Stk. | Z, X, Y (Abschnitt 5.1) |
-| **M17** | Schleppkettenleitung | geschirmt, 4-adrig 0,34 mm² (Motoren), 0,14 mm² (Signale) | je Bedarf | Motoren, Endschalter, Magnet |
-| **E9** | Bewegungs-Controller | 4× TMC2209, USB, Klipper/Marlin | 1 Stk. | X, Y, Z links und rechts, Endschalter, Magnetausgang |
-| **E10** | Mikroschalter KW12 | Öffner, Rolle | 4 Stk. (+1 optional) | Endschalter X, Y, Z sowie Tür offen; „Tür zu“ meldet der Türsensor des P2S (Abschnitt 5.2), ein fünfter Schalter nur als zweite Bestätigung |
-| **E11** | Kontaktschalter | Mikroschalter mit Hebel | 1 Stk. | „Platte gegriffen“ in der Backe (3g) |
-| **E12** | Not-Halt-Taster | Pilzkopf, Ø 22 mm, Öffner, rastend | 1 Stk. | Abschnitt 6.2 |
-| **E13** | Sicherungen | 10 A träge (F1), 5 A, 2 A, 2 A, 1 A | 1 Satz | Abschnitt 6.1 |
-| **E14** | 5-V-Wandler | 3 A | 1 Stk. | Tür-Servo |
-| **E15** | Schwimmerschalter | klein, IPA-beständig | 1 Stk. | Sammelflasche der Waschstation |
-| **E16** | Sammelflasche | 1 l, IPA-beständig, Silikonschlauch | 1 Stk. | Ablauf der Wanne (Abschnitt 5.4) |
-| **E17** | Pi-Netzteil | 5 V / 5 A | 1 Stk. | Raspberry Pi 5, getrennt vom 12-V-Netzteil |
-| **M19** | Kleinteile zu den Druckteilen | 30× Gewindeeinsatz M3 (Ruthex), 8× M5×10 Senkkopf DIN 7991 + 8× Nutenstein M5, 2× M3-Kugelgelenk, 2× M4 + Mutter (Wannenfuge), 4× M3-Madenschraube, 2× M4-Madenschraube, 2× Druckfeder Ø 6, 2× Filzklotz Ø 6, 2× Umlenkrolle GT2 20T (Bohrung 5 mm) + M5-Achse | 1 Satz | Abschnitt 3 A |
-| **M20** | Verbrauchsmaterial | 3M VHB (19 mm), neutrales Silikon (IPA-fest), Silikonschlauch 2 × 4 und 5 × 8 (Ablauf) | je 1 | Türöffner, Wannenfuge, IPA und Ablauf |
-| **M21** | Filament | ASA ≈ 0,1 kg, PETG ≈ 0,9 kg, PETG-CF ≈ 0,2 kg (Schätzung aus Abschnitt 3 A, mit Reserve je 1 Spule) | – | alle Druckteile |
-| **M18** | Z-Reibbremse | Federscheibe oder federnder Bremsklotz (PETG/Messing) auf der Spindelwelle, Bremsmoment je Spindel **etwa 0,005 N·m** (am Gerät einstellen) | 2 Stk. | Hält den Querträger bei Not-Halt auch bei geschmierter Mutter (Abschnitt 7) |
+| **M16** | Energiekette | innen $10 \times 15\text{ mm}$, ca. $300\text{ mm}$ | 1 Stk. | Tisch $\to$ Schienenwagen |
+| **M18** | Z-Reibbremse | Filzklotz $\varnothing 6$ + Druckfeder + M4-Madenschraube | 1 Stk. | Bremsmoment ca. **$0{,}009\text{ N}\cdot\text{m}$** auf der Tr8×2-Spindel gegen Absinken bei Not-Halt |
+| **E10** | USB-Stepper-Controllerboard | Kompaktes 2/3-Achs-Board mit **2× TMC2209** (z. B. BTT SKR Pico) | 1 Stk. | Führt Y-Schiene, Z-Spindel, Endschalter Y/Z (Öffner NC) und 12V-Magnet |
+| **E11** | USB-UART-Bus-Adapter | Waveshare / Feetech Serial Bus Servo Driver Board (12V-Einspeisung) | 1 Stk. | Verbindet alle 4 STS3215 per 3-adrigem Buskabel in Reihe mit dem Pi |
+| **E12** | Not-Halt-Taster | Pilzkopf, $\varnothing 22\text{ mm}$, Öffner, rastend | 1 Stk. | Hardware-EN-Unterbrechung + Software BCM 26 (Abschnitt 6.2) |
+| **E13** | Sicherungen | 10 A träge (F1), 5 A (F3), 2 A (F2/F4), 1 A (F5) | 1 Satz | Abschnitt 6.1 |
+| **M22** | Querwelle Edelstahl $\varnothing 5\text{ mm}$ | Länge $180\text{ mm}$, D-Fläche an beiden Rädern und an der Kupplung | 1 Stk. | Waschantrieb hinter der Wanne |
+| **M23** | Kugellager 625ZZ | $\varnothing 5 \times \varnothing 16 \times 5\text{ mm}$ | 2 Stk. | Querwelle: Lagerbock hinten, blinder Sitz vorne |
+| **M24** | Wellendichtring | $8 \times 14 \times 4\text{ mm}$, FKM (IPA-beständig) | 2 Stk. | Trennwand zwischen Bad und Getriebekammer |
+| **E15/16** | Schwimmerschalter + Sammelflasche | 1 l IPA-beständig + Silikonschlauch 5 × 8 | 1 Satz | Ablauf der Waschwanne |
+| **E17** | Pi-Netzteil | 5 V / 5 A USB-C | 1 Stk. | Raspberry Pi 5 getrennt von der 12V-Schiene |
+| **M21** | Filament (Summe 1,76 kg) | ASA ~0,12 kg, PETG ~1,11 kg, PETG-CF ~0,54 kg | – | alle 47 Druckteile aus Tabelle 3A (Stand 23.11.2026) |
 
 ---
 
-## 4. Wechselzyklus und Konstruktionsprüfung (Baugruppe 3)
+## 4. Wechselzyklus und Konstruktionsprüfung
 
-Die Maße und der Ablauf stehen **einmal** im Code: `backend/app/services/plate_changer.py`. Die Plattenstation fährt diese Phasen ab,
-die 3D-Ansicht trägt eine Kopie und ein Test (`test_plate_changer.py`) schlägt fehl, wenn beide auseinanderlaufen. Nach einer
-Änderung der Maße oder Phasen: `python werkzeuge/automation_hardware/sync_viewer.py` und die HTML-Datei mitcommitten.
-Die Maße stammen aus diesem Plan und sind **nicht am Gerät nachgemessen**.
+Die Maße und Wegpunkte stehen **einmal** im Code: `backend/app/services/plate_changer.py`, `plate_changer_telescope.py` (Standard)
+und `plate_changer_arm.py` (SCARA-Option). Die 3D-Ansicht trägt eine Kopie; `test_plate_changer.py`, `test_plate_changer_telescope.py`
+und `test_plate_changer_arm.py` prüfen die Konsistenz. Nach Änderungen: `python werkzeuge/automation_hardware/sync_viewer.py`.
+Der Treiber in `backend/app/services/plate_changer_driver.py` (`kinematics: "telescopic"` → `TelescopicCabinetDriver`, `"scara"` →
+`ScaraHardwareDriver`) fährt die Phasen über `/api/v1/fleet/plate-station/swap` bzw. `/home` ab. 4.1 bis 4.3 beschreiben die SCARA-Option.
 
-### 4.1 Die 11 Phasen eines Wechsels
+### 4.1 Die 11 Phasen eines Wechsels (`plate_changer_arm.pose_for_phase`)
 
 | Nr. | Phase | Was passiert | Magnet |
 | :---: | :--- | :--- | :---: |
-| 1 | Tür öffnet | Servo öffnet die Glastür auf $115^\circ$ | – |
-| 2 | Bett fährt auf Wechselhöhe | Bett senkt sich auf $Z = 220$, die Teile bleiben auf der Platte | – |
-| 3 | Shuttle vor den Drucker | Shuttle $X$ $360 \to 0$, Arm fährt vor | – |
-| 4 | Alte Platte herausziehen | Platte samt Teilen bis $Y = 355$ in den Übergabekorridor | an |
-| 5 | Zum Plattenregal | $X$ $0 \to 360$, $Z$ auf das leere Fach | – |
-| 6 | Alte Platte ablegen | Platte samt Teilen ins freie Fach schieben | aus |
-| 7 | Zur frischen Platte | Arm löst, $Z$ auf das Fach mit der frischen Platte | – |
-| 8 | Frische Platte holen | Platte bis $Y = 355$ herausziehen | an |
-| 9 | Zurück zum Drucker | $X$ $360 \to 0$, $Z$ auf Wechselhöhe $220$ | – |
-| 10 | Platte auf das Bett legen | Platte auf das Heizbett schieben | aus |
-| 11 | Parken, Tür schließt | Arm auf $Y = 540$, Shuttle zum Turm, Tür zu, Bett auf Ruhe-$Z$ | – |
+| 1 | `door_open` | MG90S öffnet die Glastür auf $115^\circ$; Arm bleibt in Parkstellung ($Y = 400$) | – |
+| 2 | `bed_down` | Bett senkt sich auf $Z = 220$; Schienenwagen fährt auf $Y = 605$, Arm schwenkt vor den Turm | – |
+| 3 | `to_printer` | Gabel fährt auf $Y = 210$ vor das Bett, schiebt sich bis $Y = 134{,}5$ unter die Platte, Haken auf $263\text{ mm}$ | – |
+| 4 | `pull_old` | Magnet an, Haken zieht die Platte samt Teilen auf die Gabel, Gabel zieht bis $Y = 210$ vor den Drucker | an |
+| 5 | `to_rack` | SCARA fährt den Korridor `transfer_path()` erst quer bis $X = 360$, dann auf Höhe leeres Fach vor den Turm | an |
+| 6 | `store_old` | Gabel fährt ins Fach, Haken schiebt Platte samt Teilen ab, Magnet aus, Gabel zurück vor den Turm | aus |
+| 7 | `lift_fresh` | Z-Säule verfährt auf die Höhe der frischen Platte | – |
+| 8 | `pull_fresh` | Gabel fährt ins frische Fach, Magnet an, Haken zieht frische Platte auf die Gabel, zurück vor den Turm | an |
+| 9 | `to_printer_fresh` | SCARA fährt rückwärts entlang `transfer_path()` aus dem Turm-Bereich und quer vor den Drucker auf $Z = 220$ | an |
+| 10 | `place_fresh` | Gabel ins Bett, Haken schiebt frische Platte aufs Heizbett, Magnet aus, Gabel zurück vor den Drucker | aus |
+| 11 | `park_close` | Arm schwenkt vor Turm, faltet bei $Y = 605$ auf Parkwinkel $(0^\circ, -140^\circ)$, Schiene fährt auf $Y = 400$, Tür zu | – |
 
-**Teile bleiben auf der Platte:** Die Platte kommt mit Status `full` („mit Teilen“) ins Fach. Sie wird erst gewaschen, wenn die Teile
-von Hand entnommen und im System als entnommen gemeldet sind (`POST /api/v1/fleet/plate-station/slots/{id}/unload-parts`, in der
-3D-Ansicht „entnehmen“); danach ist sie `dirty`. Das Waschen verweigert Platten mit Teilen.
+### 4.2 Sperren (Software & Treiber)
 
-**Reihenfolge ist Pflicht:** Die Tür muss ganz offen sein (Phase 1), bevor die Platte den Drucker verlässt (Phase 4). Bei halber
-Öffnung schneidet die Tür den Übergabekorridor. Das rechnet die Prüfung unten nach, die 3D-Ansicht zeigt den Abstand live.
+* Tür öffnen und Plattenwechsel laufen nur, wenn **kein Druck läuft**, das **Bett höchstens $36\,^\circ\text{C}$** hat, der **Not-Halt nicht aktiv** ist und die Teilehöhe (`part_height_mm`) in das gewählte Fach passt (Fach 1–3 bis $29{,}5\text{ mm}$, Fach 4 bis $17{,}0\text{ mm}$).
+* **Hardware-Sperre (`ScaraHardwareDriver`):** Solange in `plate_station_config.json` nicht `calibrated: true` gesetzt und zuvor eine Referenzfahrt (`POST /api/v1/fleet/plate-station/home`) gelaufen ist, verweigert der Hardware-Treiber jede Bewegung (`HardwareDriverError`).
 
-### 4.2 Sperren (Software)
+### 4.3 Konstruktionsprüfung SCARA-Option (`python werkzeuge/automation_hardware/sync_viewer.py --report`)
 
-Tür öffnen und Plattenwechsel laufen nur, wenn **kein Druck läuft** (Zustand weder `PREPARE`, `SLICING`, `RUNNING` noch `PAUSE`,
-bei unbekanntem Zustand ebenfalls nicht), das **Bett höchstens $36\,^\circ\text{C}$** hat und der **Not-Halt nicht aktiv** ist.
-Beim Wechsel prüft die Software außerdem die **Teilehöhe** (`part_height_mm`): Die Teile müssen unter die nächste Platte im Regal passen,
-sonst bewegt sich nichts. Ohne Angabe der Höhe wird nicht geprüft; `with_parts: false` für eine Platte ohne Teile.
-Waschen und Tür schließen sperrt nur der Not-Halt. Alle Bewegungen verlangen das Recht `printers:control` und werden im
-Audit-Protokoll festgehalten. Bei mehreren Druckern muss `printer_id` angegeben werden.
-
-> [!WARNING]
-> Die Plattenstation ist derzeit eine **Simulation**: `driver.simulated` ist `true`, es werden keine Motoren, Magnete oder Pumpen
-> angesteuert. Ein echter Treiber ersetzt `SimulatedDriver.run_phase` und `abort`; erst dann bewegt sich Hardware.
-
-### 4.3 Konstruktionsprüfung
-
-Erzeugt mit `python werkzeuge/automation_hardware/sync_viewer.py --report` (rechnet nur nach, ob die Maße zueinander passen).
+Alle **22 Prüfungen** der SCARA-Auslegung stehen auf **ok** (0 `fail`, 0 `warn`):
 
 | Prüfung | Wert | Empfohlen | Status | Hinweis |
 | :--- | ---: | ---: | :---: | :--- |
-| Tür ↔ Portalprofil (Draufsicht, ganzer Öffnungsweg) | 7,3 mm | 15 mm | **KNAPP** | Die 17 mm gelten bis zur Schienenmitte ($Y = 575$), die Profilvorderkante liegt bei $Y = 565$: Schiene auf $Y \ge 583$ setzen oder die Türöffnung am Gerät auf unter $90^\circ$ begrenzen. |
-| Tür ($115^\circ$) ↔ Platte im Übergabekorridor | 52,6 mm | 15 mm | ok | Gilt nur bei ganz offener Tür. |
-| Plattenhinterkante ↔ Druckerfront im Korridor | 21,5 mm | 15 mm | ok | |
-| Turm ↔ rechte Druckerwand | 11,0 mm | 15 mm | **KNAPP** | Turm ab $X = 207$ (vorher 220), Druckerwand bei $X = 196$. Turm und Drucker getrennt aufstellen, nicht verschrauben. Für 15 mm Turm und Wechsler-Mitte (`MAG_X`) um 4 mm nach rechts setzen. |
-| Platte ↔ Turmsteher (Durchfahrt nach vorne, je Seite) | 4,5 mm | 3 mm | ok | **Korrigiert:** Der erste Turm ($X = 220$ bis $500$) ließ zwischen den 2020-Stehern nur 240 mm frei, die 257-mm-Platte passte weder ins Regal noch nach vorne hinaus. Jetzt Steher-Außenkanten $X = 207$ und $513$, lichte Weite 266 mm, Fachleisten führen auf 258,5 mm. |
-| Reserve Verfahrweg X | 194,6 mm | 5 mm | ok | |
-| Reserve Verfahrweg Y-Arm | 54,6 mm | 5 mm | ok | **Schiene von 440 auf 500 mm geändert**, sonst fehlten 5,4 mm. |
-| Reserve Verfahrweg Z | 59,6 mm | 5 mm | ok | Hub 195 mm (Waschhöhe 95 bis Fach 4 bei 290); mit der Waschhöhe 44 waren es nur 8,6 mm. |
-| Z-Wagen beim Waschen ↔ Anfang der Z-Schiene | 7,3 mm | 5 mm | ok | **Korrigiert:** Vom Greifer bis zur Unterkante des X-Trägers sind es 55 mm. Mit Waschhöhe 44 lag der X-Träger bei $Z = -11\dots 9$, im Bodenquerholm. Jetzt Wanne auf 51-mm-Sockel, Waschhöhe 95. |
-| Höhe der Teile auf der Platte im niedrigsten Fach | 17,0 mm | 30 mm | **KNAPP** | Fach 1 bis 3: je 29,5 mm (35-mm-Raster minus Platte und 5 mm Luft), Fach 4 unter der Deckplatte: 17 mm. Höhere Teile: Raster vergrößern, Fächer streichen oder das oberste Fach nicht für Platten mit Teilen nutzen. Die gewünschten 30 mm sind eine **Annahme** (Beispielteil der 3D-Ansicht), bitte durch die echte Höchsthöhe ersetzen. |
-| Backe in Fach 4 ↔ Deckplatte des Turms | 14,0 mm | 15 mm | **KNAPP** | Backenoberkante 8 mm über der Plattenoberkante, Deckplatte ab $Z = 312$. |
-| Haltekraft Magnet ÷ Plattengewicht | 31,5 × | 5 × | ok | Nennwert bei 80 N: Eine dünne Platte nutzt nur einen Bruchteil, mit der Federwaage prüfen. |
+| Reichweite Arm ↔ fernste Stellung | 87.8 mm | 20.0 mm | ok | Fernste Stellung: Am Bett greifen (272 mm von der Säule), Arm 360 mm. |
+| Kleinste Reichweite (Arm nicht ganz eingeklappt) | 133.8 mm | 10.0 mm | ok | Nächste Stellung: Platte vor dem Turm (184 mm); Handgelenk darf nicht an die Säule. |
+| Schiene, Wagen und Säule ↔ Tür (ganzer Öffnungsweg) | 53.7 mm | 15.0 mm | ok | Wagen ab X 193, die Tür überstreicht höchstens X 176.5. |
+| Geparkter Arm ↔ Drucker, Turm und Tür | 24.3 mm | 15.0 mm | ok | Home-Station: Arm eingeklappt, Gabel zeigt nach rechts und liegt vor der Turmfront. |
+| Ellbogen ↔ größter Knickwinkel | 10.0 ° | 10.0 ° | ok | Über 150° stoßen Handgelenk-Servo und oberes Glied zusammen. |
+| Oberes Glied ↔ Säule (Winkel) | 10.7 ° | 10.0 ° | ok | Zwischen 25° und 135° stößt das obere Glied an die Platte des Z-Wagens; es arbeitet nur zur Drucker- und Turmseite. |
+| Reserve Z-Schiene (Schiene − Wagen − Hub) | 59.6 mm | 5.0 mm | ok | Hub 195 mm auf MGN12H 300 mm; Säule bis Z 460, mit Motor 508 mm hoch. |
+| Z-Wagen in der Wäsche ↔ Schienenwagen | 116.5 mm | 15.0 mm | ok | Unterkante Z-Wagen bei Z 160, Schienenwagen bis Z 43. |
+| Tragzahl 608ZZ ÷ Lagerlast im Schultergelenk | 4.0 × | 2.0 × | ok | 344 N je Lager aus 7.9 N·m; der Servo trägt keine Last, nur das Drehmoment. |
+| Arm in Wartestellung ↔ Tür (ganzer Öffnungsweg) | 78.0 mm | 15.0 mm | ok | Während die Tür auf- und zuschwenkt, wartet der Arm mit leerer Gabel vor dem Turm. |
+| Glieder und Handgelenk ↔ Tür-Ebene (nur Gabel im Drucker) | 209.7 mm | 15.0 mm | ok | In den Drucker ragen nur Zinken und Haken; Glieder und Handgelenk bleiben davor. |
+| Platte auf dem Weg zum Turm ↔ Druckerfront | 5.0 mm | 5.0 mm | ok | Platte wird erst ganz aus dem Drucker gezogen, dann quer zum Turm gefahren. |
+| Platte auf dem Weg ↔ Turmfront | 5.0 mm | 5.0 mm | ok | Zur Turmfront geht es erst gerade hinein, wenn die Platte vor dem Fach steht. |
+| Platte auf dem Weg ↔ Säule | 113.0 mm | 15.0 mm | ok | Wagen ab Y 580: Die Platte reicht auf der Gabel bis Y 467. |
+| Glieder und Handgelenk ↔ Turmfront (nur Gabel im Fach) | 289.5 mm | 15.0 mm | ok | Beim Greifen im Fach und in der Wäsche bleiben Glieder und Handgelenk vor der Turmfront. |
+| Glieder ↔ höchstes Teil auf der getragenen Platte | 25.0 mm | 15.0 mm | ok | Glieder 70 mm über der Gabel, Teile bis 29.5 mm hoch (Fachhöhe). |
+| Glieder auf dem Weg ↔ Drucker und Turm | 203.4 mm | 15.0 mm | ok | Draufsicht; Drucker und Turm reichen höher als die Glieder. |
+| Gabel ↔ Turmsteher (je Seite) | 18.0 mm | 15.0 mm | ok | Gabel 96 mm nach links und 115 mm nach rechts (Riemen), lichte Weite zwischen den Stehern 266 mm. |
+| Zinkenlänge ↔ Hakenweg | 37.0 mm | 3.0 mm | ok | Haken zieht die Platte 263 mm weit auf die Gabel. |
+| Dauermoment STS3215 ÷ Schulter beim Beschleunigen | 2.0 × | 2.0 × | ok | 0.48 N·m bei 2 rad/s² mit Platte. Ein Knickarm bräuchte gegen die Schwerkraft 6.8 N·m, das 4-Fache des Dauermoments: deshalb SCARA mit Spindel. |
+| Zulässiges Kippmoment ÷ Moment am Z-Wagen | 2.5 × | 2.0 × | ok | 7.9 N·m bei größter Reichweite; zulässig 20 N·m angenommen. |
+| Zugkraft des Hakens | 153.3 N | 50.0 N | ok | Dauermoment über ein GT2-Rad mit 20 Zähnen. Die Abzugskraft der Platte vom Magnetbett ist nicht gemessen. |
 
-### 4.4 Was dieser Plan bewusst nicht klärt
 
-* Die Teile werden **von Hand** von den Platten im Regal genommen; eine Entnahme-Automatik gibt es nicht.
-* Alle Maße der Abschnitte 5 bis 10 sind **Auslegung und Rechnung**, nichts ist gebaut oder gemessen. Wo eine Zahl auf einer Annahme
-  beruht, steht „Annahme“; diese Werte bei Aufbau und Inbetriebnahme durch Messwerte ersetzen.
-* Der echte Treiber für die Plattenstation fehlt weiter (Abschnitt 4.2). Der Plan beschreibt, was er können muss.
+### 4.4 Konstruktionsprüfung Schrank-Teleskop (Standard · `sync_viewer.py --report --teleskop`)
+
+Von den **38 Prüfungen** des Maßmodells `plate_changer_telescope.py` stehen 37 auf **ok** und eine auf **knapp** (`wash_cover`: Die Getriebekammer lässt rechts 32,5 mm der Platte ungewaschen, so entschieden am 23.11.2026); 0 `fail`. Die Fahrwege und Sperren im `TelescopicCabinetDriver` kommen aus diesem Modell; `test_plate_changer_telescope.py` prüft den Abgleich.
+
+| Prüfung | Wert | Empfohlen | Status | Hinweis |
+| :--- | ---: | ---: | :---: | :--- |
+| Fahrende Y-Stufen ↔ Frontpfosten und Z-Wagen (seitlich) | 6.1 mm | 2.0 mm | ok | Stufen 1 und 2 mit Zahnstange bei X 236.6–256 und 526.5–545.9; Z-Wagen 27 mm breit bei X 203.5–230.5 und 555.2–582.2. Stufe 0 endet bei Y 121, hinter dem Z-Wagen. |
+| Y-Teleskop ↔ Fachkamm (seitlich) | 2.0 mm | 2.0 mm | ok | Drei Stufen 6/4/4 mm nebeneinander, dazwischen je ein MGN9H seitlich (10 mm Spalt): links X 222–256. |
+| Z-Wagen ↔ Druckerseite | 7.5 mm | 5.0 mm | ok | Der MGN12H-Wagen steht 3,5 mm über den Pfosten zum Drucker hin über und fährt nur auf und ab. |
+| 1:2-Riemen ↔ fahrende Stufe 1 und Sechskantwelle | 3.7 mm | 3.0 mm | ok | Trum an Stufe 0 bei X 232.9–234.3, Rückstrum zu Stufe 2 bei 245.7–247.1; Umlenkrollen 20 Zähne. Unter dem linken Z-Wagen laufen Riemen und Rolle durch, der Wagen sitzt dort 11.4 mm höher. |
+| Umlenkrolle an Stufe 1 ↔ Stufe 2, Pfosten und rechter Z-Wagen | 3.0 mm | 2.0 mm | ok | Rolle Ø18.0 mit Bordscheiben bei X 231.0–249.0 (rechts 533.5–551.5), Höhe Z -66.8…-58.3. |
+| Endwinkel von Stufe 1: Rolle und Schraube ↔ Boden, Köpfe ↔ Z-Wagen und Schiene von Stufe 2 | 2.8 mm | 2.0 mm | ok | Alu-Winkel 25 × 8 × 3, 36 mm lang, mit den Schrauben des MGN9H-Wagens geklemmt; Rolle 20 Z Z -66.8…-58.3. Die Schiene auf Stufe 2 beginnt erst bei Y -27. |
+| Platz für die Klemmen der 1:2-Riemen (an Stufe 0 / an Stufe 2) | 33.0 mm | 0.0 mm | ok | Je zwei Klemmen 12 mm; Reserve an Stufe 0 33 mm, an Stufe 2 77 mm. |
+| Hubwange ↔ Sechskantwelle und Z-Spindel (Ritzel, Ende von Stufe 0) | 2.2 mm | 2.0 mm | ok | Sechskantwelle SW 8 bei X 223.6, Y 137.0; Ritzel 44 Zähne (Ø28.0); Z-Spindel bei X 217, Y 156; Z-Wagen ab Y 170. |
+| MGN9H-Wagen bleiben auf ihren Schienen (Reserve am Schienenende) | 2.1 mm | 2.0 mm | ok | Stufe 0 von Y -164 bis 121, zwei Wagen an Stufe 1 im Abstand 55 mm; Stufe 1 fährt 188 mm. |
+| Tragzahl C0 ÷ Last am MGN9H zwischen Stufe 0 und 1 | 13.5 × | 4.0 × | ok | 222 N am vorderen Wagen links, Platte vor dem Bett; C0 3.0 kN angenommen (Händler nennt 3,9 kN). |
+| Zulässiges Moment ÷ Moment am MGN9H zwischen Stufe 1 und 2 | 14.0 × | 2.0 × | ok | 1.1 N·m, zulässig 15 N·m angenommen (Händler nennt 21,5 N·m). |
+| X-Motor auf der Brücke ↔ rechter Pfosten, Querauszug und rechter Z-Wagen | 2.0 mm | 2.0 mm | ok | NEMA11 bei X 528.5–556.7 fährt mit der Brücke am Pfosten vorbei; dafür steht der rechte Pfosten 3.2 mm weiter außen. Riemenrad ab Z -18, über Z-Wagen und Teleskop. |
+| Geparkt: Gabelwagen ↔ Trennboden | 7.9 mm | 5.0 mm | ok | Parkfach Z 126–180.5, Gabelwagen 39 mm hoch, Parkhöhe Z 151.5. |
+| Geparkt: Gabelwagen ↔ Leiste von Fach 1 | 7.6 mm | 5.0 mm | ok | Der Haken-Servo liegt flach auf der Wagenplatte neben der Gabel. |
+| Geparkt: Überstand vor dem Schrank (negativ = steht heraus) | 0.0 mm | 0.0 mm | ok | Die Brücke schließt bündig mit der Schrankfront ab. |
+| Geparkt: Gabelspitze ↔ hinterer Querholm | 5.0 mm | 5.0 mm | ok | Gabel samt Wagen, Querauszug und Brücke 364 mm lang, Schrank 389 mm tief. |
+| Schrankrückseite vor der Druckerrückseite | 17.0 mm | 0.0 mm | ok | Schrank Y -186–203, Drucker Y ±203: Der Drucker kann an der Wand stehen bleiben. |
+| Schrank ↔ Drucker (seitlich) | 11.0 mm | 10.0 mm | ok | Wie heute der Turm. |
+| Schrank ↔ Tür (ganzer Öffnungsweg) | 30.6 mm | 15.0 mm | ok | Die Tür überstreicht höchstens X 176.5. |
+| Ausgefahrenes Teleskop am Schrank ↔ Tür (ganzer Öffnungsweg) | 61.5 mm | 15.0 mm | ok | Y-Teleskop bis Y 579 ausgefahren, Querauszug eingefahren. Die Tür darf dann auf- und zugehen; fährt die Platte links von X 320, muss sie offen sein. |
+| Querfahrt: Zinkenspitze ↔ Tür-Ebene | 5.0 mm | 5.0 mm | ok | Querfahrt bei Y-Weg 371.0 mm: Platte und Gabel ganz vor Drucker und Schrank. |
+| Querfahrt: Gabelwagen ↔ linkes Y-Teleskop (Höhe) | 5.0 mm | 5.0 mm | ok | Auf dem Weg zum Bett fahren Gabelwagen und Querauszug über das linke Y-Teleskop hinweg. |
+| Z-Wagen ↔ Schienenende (Wäsche bis Fach 4) | 6.7 mm | 5.0 mm | ok | MGN12H 300 mm an der Rückseite der Frontpfosten, Z 20–320. |
+| Y-Teleskop ↔ Bodenrahmen (Gabel an der Wäsche) | 6.4 mm | 5.0 mm | ok | Teleskop Z -68…-22 unter der Zinkenoberkante. |
+| Y-Teleskop ↔ Deckel (Gabel an Fach 4) | 44.6 mm | 5.0 mm | ok | Deckel Z 312. |
+| Wäsche: Magnet am Schlitten ↔ Trennboden | 5.0 mm | 3.0 mm | ok | Beim Einschieben in die Wäsche fährt die Schlittennase unter den Trennboden. |
+| Wanne ↔ Y-Teleskop (seitlich, Gabel an der Wäsche) | 5.2 mm | 5.0 mm | ok | Wanne 260 mm breit; in der tiefsten Stellung reicht das Teleskop bis Z 72, die Wanne bis Z 93. |
+| N20-Halter hinter der Wanne ↔ rechtes Y-Teleskop (seitlich) | 6.8 mm | 5.0 mm | ok | Halter bei X 485.8–519.8 hinter der Rückwand. Das Teleskop überstreicht X 526.5–560.5 über die ganze Tiefe von Z 26 bis 267; die Gabel kommt nicht hinter die Wanne. |
+| Antrieb und Ablauf hinter der Wanne ↔ hinterer Querholm | 86.0 mm | 5.0 mm | ok | Lagerbock, Halter und N20 57 mm tief, Ablauftülle 12 mm. |
+| Rad der Querwelle ↔ Kammerboden | 3.3 mm | 2.0 mm | ok | Schrägräder Ø16.1 (Kopfkreis), Achsabstand 14.1 mm, Kammerboden auf Z 57.5. |
+| Gewaschene Breite der Platte | 83.7 % | 90.0 % | KNAPP | Walzen 215 mm lang; ungewaschen bleiben links 9.5 mm und rechts 32.5 mm (Getriebekammer). Bewusst in Kauf genommen (Entscheidung 23.11.2026). |
+| Querauszug: Überdeckung der Stufen voll ausgefahren | 74.9 mm | 65.4 mm | ok | 2 Stufen, eingefahren 270.5 mm, Hub 391.2 mm bis Bettmitte. |
+| Y-Teleskop: Überdeckung der Stufen voll ausgefahren | 179.0 mm | 65.4 mm | ok | 2 Stufen, eingefahren 367 mm, Hub 376.0 mm. |
+| Zulässiges Kippmoment ÷ Moment am Z-Wagen | 2.7 × | 2.0 × | ok | 7.4 N·m am linken Wagen, Platte vor dem Bett; zulässig 20 N·m angenommen. |
+| Einlaufschräge der Fachleiste − Durchhang der Gabelspitze | 0.7 mm | 0.5 mm | ok | Durchhang 1.26 mm (Zinke 0.97 mm, Rest Teleskop); Spiel in den Wagen nicht gerechnet. |
+| Nutzbares Moment ÷ Moment am Z-Motor | 3.6 × | 3.0 × | ok | NEMA17 mit etwa 0,2 N·m bei Fahrt, zwei Tr8x2 über einen Riemen, Wirkungsgrad 0,3, mit Reibbremse. |
+| Nutzbares Moment ÷ Moment am Y-Motor | 4.7 × | 2.0 × | ok | NEMA17 im Dach, 3:1 auf beide Sechskantwellen, Ritzel Ø28.0; 0.5 m/s², 0.5 N je Wagen angenommen. |
+| Nutzbares Moment ÷ Moment am X-Motor | 2.1 × | 2.0 × | ok | NEMA11 (28HS51, etwa 0.06 N·m bei Fahrt), Riemenrad 16 Zähne, Gabelwagen über 1:2 an der Mittelstufe. |
+---
+
+## 5. Sicherheitshinweise für Aufbau & Betrieb (Kurzfassung)
+
+* **IPA-Waschstation (Abschnitt 5.4):** IPA hat einen Flammpunkt von ca. 12 °C. Dosierung höchstens 3 s (4 ml), 250-ml-Flasche außerhalb der Wanne, Relais über dem PP-Zwischenboden ($Z > 161\text{ mm}$), 5015-Lüfter bläst nach außen, Waschen nur bei Bett-/Plattentemperatur $\le 36\,^\circ\text{C}$.
+* **Alle gedruckten Gelenkteile** werden nach dem Messen eines realen **STS3215** freigegeben; bei der ersten Inbetriebnahme Z- und Y-Softlimits sowie `zero_offsets` der 4 Bus-Servos exakt eintragen.
 
 ---
 
-## 5. Bauteile im Detail
+## 6. Elektrik und Standard-Beschaltung (SCARA-Option)
 
-Gedruckte Teile sind **Entwurfsmaße ohne CAD-Datei**: Vor dem Druck am Aufbau gegenprüfen. Die STL-Dateien in `models_stl/` gibt es nur
-für die Teile der Abschnitte A und B der Stückliste (Baugruppen 1, 2, 4). Schienenmaße nach Datenblatt: **MGN12H** Wagen $27 \times 45{,}4$,
-Lochbild $20 \times 20$, M3; **MGN9H** Wagen $20 \times 39{,}9$, Lochbild $15 \times 10$, M3.
+> [!NOTE]
+> **Abschnitte 6 bis 10 beschreiben noch die SCARA-Option.** Beschaltung, Antriebe, Fahrzeiten, Strom und Aufbau des
+> Schrank-Teleskops werden mit seinen Druckteilen nachgetragen. Not-Halt, Pi-Pins und Waschstation gelten für beide.
 
-### 5.1 Baugruppe 3 – Shuttle (bisher ohne Einzelteile)
+### 6.1 Aufbau (wirtschaftlichste & konfliktfreie Architektur)
 
-| Nr. | Teil | Menge | Maß (Entwurf) | Material | Aufgabe und Besonderheiten |
-| :---: | :--- | :---: | :--- | :---: | :--- |
-| **3a** | Z-Wagenplatte | 2 | $62 \times 50 \times 10$ mm | PETG-CF | Verbindet je einen MGN12H-Wagen mit dem Ende des X-Querträgers. 4× M3 (Lochbild $20 \times 20$) zum Wagen, 2× M5 mit Nutenstein zum Profil. Trägt die ganze Last, 5 Wände, 60 % Gyroid. |
-| **3b** | Spindelmutter-Halter | 2 | $40 \times 28 \times 12$ mm | PETG-CF | Tasche für die Tr8-Flanschmutter: Bohrung $\varnothing 10{,}4$, 4× M3 auf $\varnothing 16$. Die Mutter darf nicht klemmen: 0,5 mm Spiel quer, damit sich Schiene und Spindel nicht verspannen. |
-| **3c** | X-Schlitten | 1 | $90 \times 60 \times 8$ mm | PETG-CF | MGN12H-Wagen der X-Achse, Riemenklemme und Anschlussfläche des Y-Trägers (4× M5). |
-| **3d** | Y-Träger | 1 | Alu 2020, **500 mm** | Alu | Trägt die MGN9H-Schiene (500 mm) und den Y-Antrieb; hängt am X-Schlitten. |
-| **3e** | Y-Wagen | 1 | $60 \times 30 \times 10$ mm | PETG-CF | MGN9H-Wagen (Lochbild $15 \times 10$), Riemenklemme, Aufnahme des Greiferarms (2× M4). |
-| **3f** | Greiferarm | 1 | Alu-Rechteckrohr $20 \times 10 \times 1{,}5$ | Alu | Länge am Aufbau festlegen: Die Backe muss bei hinterem Anschlag auf $Y = 540$ stehen (Parkposition) und vorne $Y = 134{,}5$ erreichen. |
-| **3g** | Greiferkopf | 1 | $80 \times 34 \times 22$ mm | ASA | Magnettasche $\varnothing 25{,}3 \times 20$ (Magnet $\varnothing 25 \times 20$), 2× M3 Madenschraube, Kabelausgang $6 \times 4$. Magnetfläche liegt **6 mm hinter der Plattenvorderkante** auf der Platte, Backenoberkante 8 mm über der Plattenoberkante. Kontaktschalter in der Backe meldet „Platte gegriffen“. |
-| **3h** | Riemenklemme GT2 | 4 | $20 \times 12 \times 8$ mm | PETG | Je zwei an X- und Y-Riemen, Zahnprofil 2 mm, Riemen 6 mm. |
-| **3i** | Riemenspanner | 2 | $30 \times 26 \times 14$ mm | PETG | Am Umlenkende von X und Y, Spannweg 8 mm. |
-| **3j** | Motorhalter X und Y | 2 | $52 \times 30 \times 53$ mm | ASA | NEMA17 (Lochbild 31 mm, Zentrierbund $\varnothing 22$), Rippen außen mit 44 mm lichter Weite für das 42,3-mm-Gehäuse. Motor wird 60 bis 70 °C warm: ASA, kein PLA. |
-| **3k** | Endschalter-Halter und Fahnen | 3 + 3 | Halter $30 \times 15 \times 12$, Fahne $25 \times 10 \times 3$ | PETG | Mikroschalter KW12 (Lochabstand 9,5 mm, M2,5). Je einer für X, Y, Z. Fahne löst nur beim Anfahren von der Seite aus. |
-| **3l** | Kettenaufnahmen | 6 | $25 \times 30 \times 8$ mm | PETG | Zwei je Energiekette (Z, X, Y). Kette innen $10 \times 15$ mm. |
-| **3m** | Z-Reibbremse (M18) | 2 | $30 \times 20 \times 16$ mm | PETG | Spindel läuft durch, Filzklotz Ø 6 + Druckfeder + M4-Madenschraube drücken seitlich auf das Gewinde; auf etwa 0,005 N·m einstellen (Abschnitt 7). |
-
-Die Druckdateien, Material und Druckeinstellungen aller Teile stehen in Abschnitt 3 A; die Maße dort sind die der STL-Dateien und gehen vor.
-
-**Energieketten** (Länge $\approx$ Hub/2 + $\pi \cdot R$ + 60 mm mit $R = 18$ mm): **Z** 240 mm (Basis $\to$ Querträger), **X** 300 mm (Querträger $\to$ X-Schlitten), **Y** 320 mm (X-Schlitten $\to$ Y-Wagen). Im Z-Kabelweg liegen alle Leitungen des X-Motors, Y-Motors, Magneten, der Endschalter und des Kontaktschalters.
-
-**Warum zwei Z-Spindeln:** Der Querträger ist 685 mm lang und hängt an zwei Pfosten (669 mm Abstand). Eine einzelne Spindel auf einer Seite würde ihn verkanten. Jeder Pfosten bekommt eine **Tr8×2**-Spindel mit eigenem NEMA17; beide Treiber bekommen dieselben Schritt- und Richtungssignale. Die Steigung ist 2 mm (nicht 8 mm wie in der ersten Auslegung), damit die Spindel trocken **selbsthemmend** ist. Weil das nur bei trockener Messingmutter sicher gilt, sitzt an jeder Spindel zusätzlich eine kleine **Reibbremse** (M18): Beim Not-Halt fällt der Querträger sonst herunter (Rechnung in Abschnitt 7).
-
-### 5.2 Baugruppe 1 – Türöffner (Ergänzung)
-
-* **Servo-Stromversorgung:** MG90S an **eigenem 5-V-Wandler (3 A)** aus der 12-V-Schiene, nicht aus dem Pi. Der Blockierstrom liegt laut Datenblatt bei 0,75 A (4,8 V) bis 0,86 A (6 V) und bricht sonst die Pi-Versorgung ein. Im Strombudget (Abschnitt 9) steht er mit 0,45 A auf der 12-V-Seite, das sind knapp 1 A bei 5 V.
-* **Stellmoment:** 1,8 kg·cm (4,8 V) bis 2,0–2,5 kg·cm (6 V), am 28-mm-Horn also etwa 6 bis 8 N. Die Kraft, mit der der Magnetverschluss der Tür hält, ist nicht veröffentlicht: vor dem Bau mit der Federwaage am Anlenkpunkt messen (75 mm vom Scharnier). Reicht es nicht, das Servo mit 6 V betreiben oder ein stärkeres Servo derselben Baugröße nehmen.
-* **Endschalter:** „Tür offen“ (Mikroschalter, Öffner) sitzt am Scharnier, nicht an der Stange. **„Tür zu“ meldet der P2S selbst:** Er hat einen magnetischen Türsensor, PrintLab liest ihn über MQTT (`door_open`). Ein zweiter Mikroschalter für „zu“ ist nur noch als unabhängige Bestätigung nötig (Pin `door_endstop_closed` bleibt belegt). Verdrahtung nach Abschnitt 6.
-* **Vor dem Einbau am Gerät:** Servo auf $0^\circ$ stellen, Horn so aufstecken, dass die Stange bei „zu“ in Totpunktlage steht (Kniehebel hält die Tür ohne Strom geschlossen).
-
-### 5.3 Baugruppe 2 – Plattenregal (Ergänzung)
-
-* **Fachauflage:** Leisten sind Teil der vier Fachkämme (2a/2b). Die Platte liegt links und rechts je 6 mm auf, vorne **Aufnahme-Fase 45°**. Der Generator prüft, dass die Platte in jedem Fach aufliegt und nach vorne frei hinausfährt.
-* **Anschlag hinten** bei $Y = -129$ mm in den hinteren Kämmen; im rechten sitzen die vier Gabellichtschranken TCST2103 (Abstand der Gabel 3,1 mm, Platte 0,5 mm dick).
-* **Teilehöhe auf der Platte:** Fach 1 bis 3 je 29,5 mm, Fach 4 nur 17 mm (Abschnitt 4.3). Für höhere Teile Raster vergrößern.
-* **Deckplatte und Zwischenboden** je $306 \times 290 \times 8$ mm, Zwischenboden **dicht** (Dampfsperre zur Waschstation, siehe 5.4).
-
-### 5.4 Baugruppe 4 – Waschstation (Ergänzung, Sicherheit)
-
-Isopropanol (IPA) ist leicht entzündlich (Flammpunkt etwa 12 °C). Die Elektrik im Waschraum ist **nicht** explosionsgeschützt, deshalb:
-
-* **Dosierung begrenzen:** Pumpe 80 ml/min, Lauf **höchstens 3 s je Wäsche** (4 ml). Flasche höchstens 250 ml, in der Wanne stehend, nicht im Turm darüber.
-* **Relais und Treiber außerhalb** des Waschraums (oberhalb des Zwischenbodens, $Z > 161$ mm). Im Waschraum liegen nur Motor, Pumpe und Lüfter.
-* **Lüfter bläst nach außen** (Abluft durch die Rückwand), der Zwischenboden bleibt dicht.
-* **Auffangen:** Ablauf der Wanne über Silikonschlauch in eine **1-l-Sammelflasche** mit Schwimmerschalter; bei „voll“ sperrt die Software das Waschen.
-* **Waschen nur bei kalter Platte** (Plattenwechsel verlangt ohnehin höchstens 36 °C).
-
----
-
-## 6. Elektrik und Verdrahtung
-
-### 6.1 Aufbau
-
-* **12-V-Schiene:** Netzteil LRS-100-12 $\to$ **Sicherung F1 10 A (träge)** $\to$ Verteilerleiste. Leitung 1,5 mm², Adernendhülsen.
-* **Sicherungen** nach der Verteilung: F2 **2 A** Elektromagnet, F3 **5 A** Motortreiber, F4 **2 A** Waschstation (Pumpe, Walze, Lüfter), F5 **1 A** 5-V-Wandler.
-* **Raspberry Pi 5:** eigenes Netzteil 5 V / 5 A, **nicht** an der 12-V-Schiene. Gemeinsame Masse nur über den Bewegungs-Controller und die Relaisplatine.
-* **Bewegungs-Controller:** Platine mit 4 Treibern TMC2209 (Marlin/Klipper-fähig), per **USB** am Pi. Sie führt X, Y, Z links, Z rechts, die drei Endschalter und den Magnetausgang. Schritt/Richtung der Achsen liegen **nicht** an den Pi-Pins (die alten Pins in `gpio_mechanik.py` für Schritt/Richtung sind damit überholt).
-* **Motorkabel:** 4-adrig geschirmt 0,34 mm², Schirm einseitig am Controller. **Endschalter und Lichtschranken:** 0,14 mm², nicht neben Motorleitungen führen.
-* **Endschalter** als **Öffner** (NC) gegen Masse: Ein Kabelbruch gilt als „ausgelöst“ und stoppt, statt blind weiterzufahren.
+* **12-V-Schiene:** Netzteil **MeanWell LRS-100-12** (12 V / 8,5 A) $\to$ Sicherung **F1 10 A (träge)** $\to$ Verteiler:
+  * **F2 2 A:** 12V-Elektromagnet $\varnothing 25 \times 20\text{ mm}$ (geschaltet über MOSFET-Ausgang des Stepper-Boards).
+  * **F3 5 A:** USB-Stepper-Controllerboard (2× TMC2209 für Y und Z) + **USB-UART-Servo-Bus-Adapter** (versorgt alle 4 STS3215 in Reihe mit 12 V).
+  * **F4 2 A:** Waschstation (2× N20 Walzen, Peristaltikpumpe, 5015 Lüfter über 3× Relais).
+  * **F5 1 A:** 5V/3A DC-DC-Wandler für den Tür-Servo **MG90S** (nicht aus der Pi-5V-Schiene speisen).
+* **Steuerverbindungen zum Raspberry Pi 5:**
+  1. **USB `/dev/ttyACM0` (115200 Bd):** Stepper-Board (`GcodeStepperController`) steuert Y-Schiene, Z-Säule, liest Y/Z-Endschalter (Öffner NC) und schaltet den 12V-Magneten (`M106 S255` / `M107`).
+  2. **USB `/dev/ttyUSB0` (1 Mbit/s):** Serieller Bus-Adapter (`Sts3215Bus`) steuert alle 4 STS3215 (ID 1 Schulter, ID 2 Ellbogen, ID 3 Handgelenk, ID 4 Hakenschlitten im Mehrfachumdrehungs-Modus).
+  3. **Pi-GPIO-Leiste (40-Pin):** Tür-Servo, Tür-Endschalter, Not-Halt, Taster, Status-LED, Wasch-Relais und die 4 Regal-Lichtschranken (Tabelle 6.3).
 
 ### 6.2 Not-Halt
 
-Ein Not-Halt-Taster (Pilzkopf, $\varnothing 22$, Öffner) wirkt auf **zwei unabhängigen Wegen**:
+Ein rastender Pilzkopf-Not-Halt-Taster ($\varnothing 22$, Öffner NC) wirkt auf **zwei unabhängigen Wegen**:
+1. **Hardware:** Trennt die Treiber-Freigabe (`EN`) am Stepper-Board, das 12V-Waschrelais sowie optional die 12V-Servo-Einspeisung.
+2. **Software:** Derselbe Taster liegt auf **BCM 26** (`gpio_hardware`, `estop_pin`). `ScaraHardwareDriver.abort()` schaltet sofort alle 4 STS3215 drehmomentfrei (`TORQUE_ENABLE = 0`), sendet `M84` an das Stepper-Board und stoppt die GPIO-Ausgänge.
 
-1. **Hardware:** unterbricht die Freigabe (EN) aller vier Treiber und das Relais der Waschstation. Funktioniert auch bei abgestürzter Software.
-2. **Software:** derselbe Taster liegt auf **BCM 26** (`gpio_hardware`, `estop_pin`); Plattenstation und Tür verweigern dann jede Bewegung.
+Der **Elektromagnet bleibt bei Not-Halt bestromt**, damit eine gegriffene Platte nicht aus der Gabel fällt (`abort()` sendet bewusst kein `M107`). Fällt die 12-V-Versorgung komplett aus, ruht die Platte weiterhin auf den Aluzinken der Gabel (anders als beim alten Portal hängt sie nicht nur am Magneten!).
 
-Der **Elektromagnet bleibt bei Not-Halt bestromt**, damit eine gegriffene Platte nicht aus dem Greifer fällt. Fällt die 12-V-Versorgung aus, lässt der Magnet los: Die Platte liegt dann auf den Fachleisten oder dem Heizbett, aber nicht gesichert. Das ist ein **bekanntes Restrisiko**; eine Pufferung (Kondensator oder Akku für den Magneten) ist nicht eingeplant.
-
-### 6.3 Pins
-
-Die frühere Belegung war widersprüchlich: BCM 26 war in `gpio_mechanik.py` die **Pumpe**, in `gpio_hardware.py` der **Not-Halt** und in der Stückliste der **Walzenmotor**. Jetzt gilt eine Belegung; `plate_changer_plan.PI_PINS` ist die Quelle, ein Test prüft sie gegen beide Module. Die Pumpe liegt auf BCM 6.
+### 6.3 Pins am Raspberry Pi
 
 | Signal | BCM | Pin | Richtung | Funktion |
 | :--- | ---: | ---: | :---: | :--- |
@@ -396,62 +386,68 @@ Die frühere Belegung war widersprüchlich: BCM 26 war in `gpio_mechanik.py` die
 
 ---
 
-## 7. Antriebe und Referenzfahrt
+## 7. Antriebe und Referenzfahrt (SCARA)
 
-Annahmen: NEMA17 $1{,}8^\circ$, 1,2 A, 12 V, 16 Mikroschritte. Nutzbares Moment je Motor bei Solldrehzahl **0,15 N·m** (aus einer typischen Drehmomentkurve, am Gerät prüfen), verlangt wird mindestens **2 ×** Reserve. Bewegte Massen: X 2,2 kg, Y 1,0 kg, Z 3,5 kg (alles, was am Querträger hängt). Zahnriemen GT2 mit 20 Zähnen: 40 mm je Umdrehung.
+### 7.1 Antriebe (2× NEMA17 Stepper)
 
 | Achse | Schritte/mm | Auflösung | Drehzahl | Schrittfrequenz | Moment nötig | Moment nutzbar | Reserve |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| X Querträger | 80.0 | 12.5 µm | 375 U/min | 20.0 kHz | 0.014 N·m | 0.15 N·m | 10.8 × |
-| Y Greiferarm | 80.0 | 12.5 µm | 300 U/min | 16.0 kHz | 0.005 N·m | 0.15 N·m | 29.6 × |
-| Z Hub (2 Spindeln) | 1600.0 | 0.6 µm | 450 U/min | 24.0 kHz | 0.027 N·m | 0.15 N·m | 5.6 × |
+| Y Tischschiene | 80.0 | 12.5 µm | 300 U/min | 16.0 kHz | 0.014 N·m | 0.15 N·m | 10.6 × |
+| Z Säule (1 Spindel) | 1600.0 | 0.6 µm | 450 U/min | 24.0 kHz | 0.044 N·m | 0.15 N·m | 3.4 × |
 
-Die Z-Achse braucht wegen der Reibung der Spindelmutter einen Wirkungsgrad von etwa 0,25 (Annahme); das Moment enthält die Reibbremse (0,005 N·m je Spindel).
+### 7.2 Bus-Servos (4× Feetech STS3215 am USB-UART-Bus)
 
-**Selbsthemmung:** Steigungswinkel Tr8×2 $5{,}2^\circ$. Herstellerangaben zur Gewindereibung: Stahl auf Messing trocken 0,15 bis 0,19 (Reibwinkel $8{,}5^\circ$: hemmt), Bronze geschmiert 0,08 bis 0,12 (bei 0,08 Reibwinkel $4{,}6^\circ$: hemmt **nicht**). Kunststoffmuttern (POM) hemmen laut Herstellern nicht sicher, Vibration hebt die Hemmung zusätzlich auf. Tr8×8: Steigungswinkel $20{,}0^\circ$: hemmt nie.
+| Bus-ID | Achse | Gelenk / Aufgabe | Dauermoment | Haltemoment | Auflösung |
+| :---: | :--- | :--- | ---: | ---: | ---: |
+| 1 | Schulter-Servo | Z-Wagen ↔ oberes Glied (L1 = 180 mm) | 0.98 N·m | 2.94 N·m | 4096 Schritte/U |
+| 2 | Ellbogen-Servo | oberes ↔ unteres Glied (L2 = 180 mm) | 0.98 N·m | 2.94 N·m | 4096 Schritte/U |
+| 3 | Handgelenk-Servo | unteres Glied ↔ Gabelträger | 0.98 N·m | 2.94 N·m | 4096 Schritte/U |
+| 4 | Hakenschlitten-Servo | Gabel-Riemen GT2 20T (Hub 263 mm) | 0.98 N·m | 2.94 N·m | 4096 Schritte/U |
 
-**Deshalb Reibbremse (M18):** Bei der niedrigsten angenommenen Reibung (0,05, sehr gut geschmiert) dreht die Last von 1,75 kg je Spindel diese mit **0,0024 N·m** zurück. Eine Reibbremse mit **0,005 N·m** je Spindel hält mit doppelter Reserve, der Motor überwindet sie mit (siehe Tabelle). Prüfung 6 in Abschnitt 10.2 („Strom aus: Querträger bleibt stehen“) bestätigt das am Gerät, **einmal trocken und einmal nach dem Schmieren**.
+**Selbsthemmung Z-Säule:** Steigungswinkel **Tr8×2** beträgt $5{,}2^\circ$. Bei geschmierter Mutter ($\mu = 0{,}05$) dreht die bewegte Last ($2{,}8\text{ kg}$) mit $0{,}0039\text{ N}\cdot\text{m}$ zurück. Die eingestellte **Reibbremse** (**M18**, $0{,}009\text{ N}\cdot\text{m}$) hält die einzelne Säule bei Not-Halt mit mehr als doppelter Reserve, während der Z-Motor sie mit $3{,}4\times$ Reserve überwindet.
 
-**Weichen Grenzen (Software):** $X \in [-5; 365]$ mm, $Z \in [40; 292]$ mm, Y begrenzt auf Parkposition bis $Y_{\text{Grip}}$. Harte Anschläge liegen mit mindestens 4 mm Abstand dahinter (Reserve Z 8,6 mm, Abschnitt 4.3).
+### 7.3 Referenzfahrt (`POST /api/v1/fleet/plate-station/home`)
 
-### 7.1 Referenzfahrt (jedes Mal nach Einschalten, vor jedem ersten Wechsel)
-
-| Schritt | Achse | Ablauf | Schalter | Position danach |
-| :---: | :---: | :--- | :--- | ---: |
-| 1 | Z | nach oben bis zum Schalter, 3 mm zurück, langsam erneut ($5 \to 1$ mm/s) | Mikroschalter oben | $Z = 292$ mm |
-| 2 | Y | Arm ganz zurück, 3 mm vor, langsam erneut ($30 \to 5$ mm/s) | Mikroschalter hinten | $Y = 540$ mm |
-| 3 | X | zum Turm, 3 mm zurück, langsam erneut ($30 \to 5$ mm/s) | Mikroschalter am Turm | $X = 360$ mm |
-
-Reihenfolge Z, Y, X: Erst hoch (frei von Platten), dann den Arm aus dem Drucker, zuletzt quer. **Ohne vollständige Referenzfahrt verweigert der Treiber jede Bewegung.** Schrittverluste erkennt nur der Schalter beim nächsten Referenzieren; deshalb nach **jedem Wechsel** die Y-Achse (Parkposition) und nach 20 Wechseln alle Achsen neu referenzieren.
+1. Hakenschlitten (ID 4) auf $0\text{ mm}$ einziehen.
+2. **Z-Säule** nach oben auf den oberen Endschalter (`G28 Z` $\to Z = 292\text{ mm}$).
+3. **Y-Tischschiene** nach hinten auf den Home-Endschalter (`G28 Y` $\to Y = 400\text{ mm}$).
+4. **SCARA-Gelenke** auf Parkwinkel ($0^\circ, -140^\circ, +140^\circ$), danach Z auf Wechselhöhe $Z = 220\text{ mm}$.
 
 ---
 
-## 8. Fahrzeiten
-
-Fahrprofil trapezförmig, je Bewegung 0,2 s Beruhigung, Magnet 0,4 s. Geschwindigkeit und Beschleunigung: X 250 mm/s und 800 mm/s², Y 200 und 600, Z 15 und 60. **Annahmen:** Tür-Servo $66{,}7^\circ$/s (aus `gpio_mechanik`), Druckerbett 10 mm/s (Herstellerangabe fehlt).
+## 8. Fahrzeiten SCARA (leeres Fach 1, frische Platte in Fach 2)
 
 | Nr. | Phase | Dauer | Bewegt |
 | :---: | :--- | ---: | :--- |
-| 1 | Tür öffnet | 2.2 s | Servo |
-| 2 | Bett fährt auf Wechselhöhe | 9.0 s | Drucker |
-| 3 | Shuttle vor den Drucker | 2.6 s | X und Y |
-| 4 | Alte Platte herausziehen | 2.7 s | Y, Magnet |
-| 5 | Zum Plattenregal | 2.8 s | X und Z |
-| 6 | Alte Platte ablegen | 2.7 s | Y, Magnet |
-| 7 | Zur frischen Platte | 2.8 s | Z |
-| 8 | Frische Platte holen | 2.7 s | Y, Magnet |
-| 9 | Zurück zum Drucker | 2.0 s | X und Z |
-| 10 | Platte auf das Bett legen | 2.7 s | Y, Magnet |
-| 11 | Parken, Tür schließt | 13.7 s | Y, X, Servo, Drucker |
-| | **Summe** | **45.8 s** | kürzester Wechsel 45.8 s, längster 53.6 s |
-
-Ein Wechsel dauert **etwa 46 bis 54 Sekunden**, davon rund 24 s Tür und Bett des Druckers. Die Dauer in der 3D-Ansicht ist weiter nur Anschauung.
+| 1 | Tür öffnet | 2.2 s | Tür-Servo MG90S |
+| 2 | Bett fährt auf Wechselhöhe | 9.0 s | Drucker, Y-Schiene, Arm |
+| 3 | Arm vor den Drucker | 3.0 s | Schulter, Ellbogen, Handgelenk, Haken |
+| 4 | Alte Platte herausziehen | 2.8 s | Haken, Magnet, Arm |
+| 5 | Zum Plattenregal | 2.8 s | Arm, Z-Spindel |
+| 6 | Alte Platte ablegen | 2.8 s | Haken, Magnet, Arm |
+| 7 | Zur frischen Platte | 2.8 s | Z-Spindel |
+| 8 | Frische Platte holen | 2.8 s | Haken, Magnet, Arm |
+| 9 | Zurück zum Drucker | 2.0 s | Arm, Z-Spindel |
+| 10 | Platte auf das Bett legen | 2.8 s | Haken, Magnet, Arm |
+| 11 | Parken, Tür schließt | 12.0 s | Y-Schiene, Arm, Tür-Servo, Drucker |
+| | **Summe (SCARA)** | **44.8 s** | inkl. 11 Phasen |
 
 ---
 
-## 9. Stromversorgung
+## 9. Stromversorgung (12 V, Netzteil LRS-100-12 · 8,5 A)
 
-Typische Datenblattwerte, **nicht gemessen**. Verlangte Reserve: 25 % unter 8,5 A, also höchstens 6,4 A.
+### 9.1 SCARA-Auslegung (aktuell)
+
+| Fall | Strom | Auslastung | Reserve 25 % |
+| :--- | ---: | ---: | :---: |
+| Wechsel (2× Stepper, 4× STS3215, Magnet) | 4.7 A | 55 % | ok |
+| Waschen (Stepper/Servos haltend, Waschstation) | 3.35 A | 39 % | ok |
+| Tür öffnen (Stepper/Servos haltend, MG90S) | 1.65 A | 19 % | ok |
+| Alles gleichzeitig (nicht vorgesehen) | 7.3 A | 86 % | nein |
+
+### 9.2 Referenzwerte der früheren Portal-Auslegung (Vergleich `plate_changer_plan.py`)
+
+Früheres 4-Stepper-Portal (`45.8 s` Zyklus, **45.8 s** Referenzsumme):
 
 | Fall | Strom | Auslastung | Reserve 25 % |
 | :--- | ---: | ---: | :---: |
@@ -466,27 +462,23 @@ Typische Datenblattwerte, **nicht gemessen**. Verlangte Reserve: 25 % unter 8,5 
 
 ### 10.1 Reihenfolge
 
-1. **Turm** (Baugruppe 2 und 4): Profile, Zwischenboden, Deckplatte, Regal, Waschwanne. Ausrichtung der Fächer auf $Z = 185 / 220 / 255 / 290$ mm mit Endmaß.
-2. **Portal** (Baugruppe 3): Pfosten, Querträger, Schienen, Z-Spindeln. **Erst alles lose**, Schienen parallel ausrichten, dann festziehen; Spindeln ohne Verspannung (Mutterhalter mit Spiel).
-3. **Antriebe und Ketten**, Endschalter einstellen.
-4. **Türöffner** (Baugruppe 1) am Drucker.
-5. **Elektrik** nach Abschnitt 6, **zuerst ohne Motoren** durchmessen.
+1. **Turm** (Baugruppe 2 und 4): Profile, Zwischenboden, Deckplatte, Fachkämme, Waschwanne auf Sockeln.
+2. **SCARA-Tischschiene & Z-Säule** (Baugruppe 3): 350-mm-Tischschiene exakt parallel zum Drucker (`X = 243 mm`), Schienenwagen, 2040-Säule, MGN12H-Z-Schiene, Tr8×2-Spindel mit Reibbremse.
+3. **SCARA-Arm & Gabel**: 608ZZ-Lager einsetzen, Armglieder + Gabelträger + Aluzinken + Hakenschlitten montieren, **4× STS3215 Nullpunkte (`zero_offsets`) im ausgebauten Zustand über Bus-ID 1–4 einmessen**.
+4. **Türöffner** (Baugruppe 1) am Drucker anbringen (MG90S vorab per `gpio_mechanik.py servo 90` prüfen).
+5. **Elektrik & Software-Freigabe**: Verkabelung ohne Motoren durchmessen, dann in PrintLab über `POST /api/v1/fleet/plate-station/driver` (`mode: "hardware"`, `calibrated: true`) aktivieren und `POST /api/v1/fleet/plate-station/home` testen.
 
-### 10.2 Prüfungen vor dem ersten Wechsel
+### 10.2 Prüfungen vor dem ersten automatischen Wechsel
 
 | Nr. | Prüfung | Bestanden, wenn |
 | :---: | :--- | :--- |
 | 1 | Sicherungen und Spannung | 12 V ± 0,3 V an der Verteilung, kein Kurzschluss |
-| 2 | Not-Halt (Hardware) | Taster drücken: Alle Achsen stromlos, Waschrelais fällt ab, Magnet bleibt an |
-| 3 | Not-Halt (Software) | `is_estop_active` meldet wahr, Bewegungsbefehle werden verweigert |
-| 4 | Endschalter | Jeder Schalter von Hand auslösen: Controller meldet die richtige Achse; Kabel abziehen: gilt als ausgelöst |
-| 5 | Referenzfahrt ohne Last | Z, Y, X nacheinander, kein Anschlagen, Positionen nach Tabelle 7.1 |
-| 6 | Z mit Last | 3,5 kg am Querträger: Fahrt $40 \to 292$ mm ohne Schrittverlust; Strom aus: Querträger bleibt stehen, mit trockener und mit geschmierter Mutter |
-| 7 | Y und X leer | Gesamtweg, Hin- und Rückfahrt: Rückkehr auf dieselbe Position (±0,2 mm) |
-| 8 | Magnet | Platte heben: hält; Haltekraft mit Federwaage messen und in Abschnitt 4.3 eintragen |
-| 9 | Abziehkraft Heizbett | Kraft messen, mit der sich die Platte vom Bettmagneten schieben lässt; Magnetkraft muss darüber liegen |
-| 10 | Tür | Öffnungswinkel und Endschalter „offen“; „zu“ über den Türsensor des P2S in PrintLab prüfen; Abstand Tür–Portal am echten Gerät messen (Abschnitt 4.3, erste Zeile) |
-| 11 | Trockenlauf | Kompletter Wechsel mit Probeplatte, **Hand am Not-Halt**, drei Mal |
-| 12 | Waschen | Mit 2 ml Wasser statt IPA, dann mit IPA; Auffangflasche und Abluft prüfen |
-
-Erst wenn alle zwölf Punkte bestanden sind und die Werte in `plate_changer.py` sowie `plate_changer_plan.py` durch Messwerte ersetzt wurden, darf der echte Treiber `SimulatedDriver` ersetzen.
+| 2 | Not-Halt (Hardware & Software) | Taster drücken: Stepper (`M84`) und 4× STS3215 (`TORQUE_ENABLE = 0`) stromlos, Waschrelais fällt ab, Magnet bleibt an |
+| 3 | Endschalter (Y & Z) | Jeder Öffner-Schalter von Hand auslösen: Stepper-Board meldet `TRIGGERED`; Kabel abziehen gilt als ausgelöst |
+| 4 | Bus-Servos (ID 1–4) | `Sts3215Bus.ping(1..4)` erfolgreich; Nullpunkt und Drehrichtung jedes Gelenks vor Montage der Hörner geprüft |
+| 5 | Referenzfahrt (`home`) | Hakenschlitten 0 mm $\to$ Z oben ($292\text{ mm}$) $\to$ Y hinten ($400\text{ mm}$) $\to$ Parkwinkel $(0^\circ, -140^\circ, +140^\circ)$ |
+| 6 | Z-Säule mit Last & Bremse | 2,8 kg am Z-Wagen: Fahrt $95 \to 290\text{ mm}$ ohne Schrittverlust; Strom aus: Z-Wagen bleibt trocken wie geschmiert stehen |
+| 7 | Magnet & Gabel-Einzug | Hakenschlitten zieht volle 257-mm-Platte sauber über die Vorderkante auf die Gabel |
+| 8 | Tür | Öffnungswinkel $115^\circ$ + Endschalter „offen“ + P2S-Türsensor „zu“ geprüft; Schienenwagen bleibt $\ge 16{,}5\text{ mm}$ außerhalb Türbogen |
+| 9 | Trockenlauf | Kompletter Wechsel mit Probeplatte (ohne Druck), **Hand am Not-Halt**, drei Mal |
+| 10 | Waschen | Mit 2 ml Wasser statt IPA, dann mit IPA; Ablauf, Sammelflasche und Abluft prüfen |

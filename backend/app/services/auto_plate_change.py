@@ -53,6 +53,9 @@ DEFAULTS: dict[str, Any] = {
     # Standard aus: PrintLab fragt sonst nach, bevor der nächste Auftrag startet.
     "auto_confirm_plate_clear": False,
     "plate_clear_min_confidence": 0.6,  # darunter (oder ohne Referenz/Kamerabild) wird NICHT bestätigt
+    "use_plate_station": False,  # V1: Direktanbindung an plate_station_service statt gpio_mechanik swap
+    "desired_plate_type": None,  # V7: Ziel-Plattentyp (z. B. textured_pei, smooth_pei, high_temp)
+    "part_height_mm": None,  # V7: Optionale Bauteilhöhe für Fachwahl im Magazin
 }
 
 
@@ -99,6 +102,8 @@ def read_config(printer_id: int | None = None) -> dict[str, Any]:
         cfg["poll_seconds"] = max(1, int(cfg["poll_seconds"]))
         cfg["low_supply_warning"] = max(0, int(cfg["low_supply_warning"]))
         cfg["plate_clear_min_confidence"] = min(1.0, max(0.0, float(cfg["plate_clear_min_confidence"])))
+        if cfg.get("part_height_mm") is not None:
+            cfg["part_height_mm"] = max(0.0, float(cfg["part_height_mm"]))
     except (TypeError, ValueError):
         cfg = dict(DEFAULTS)
     return cfg
@@ -122,17 +127,23 @@ def write_config(update: dict[str, Any], printer_id: int | None = None) -> dict[
         section = dict(_read_section(_config_path()) or {})
     if "enabled" in update:
         section["enabled"] = bool(update["enabled"])
-    for key in ("skip_if_offline", "only_with_queue", "notify", "auto_confirm_plate_clear"):
+    for key in ("skip_if_offline", "only_with_queue", "notify", "auto_confirm_plate_clear", "use_plate_station"):
         if key in update:
             section[key] = bool(update[key])
+    if "desired_plate_type" in update:
+        section["desired_plate_type"] = str(update["desired_plate_type"]) if update["desired_plate_type"] else None
     for key, kind in (
         ("cooldown_bed_temp", float),
         ("max_wait_seconds", int),
         ("poll_seconds", int),
         ("low_supply_warning", int),
         ("plate_clear_min_confidence", float),
+        ("part_height_mm", float),
     ):
         if key in update:
+            if key == "part_height_mm" and update[key] is None:
+                section[key] = None
+                continue
             # Ungültige Werte nicht speichern: read_config() würde sonst auf ALLE Standardwerte
             # zurückfallen und damit auch die Automatik stillschweigend ausschalten.
             try:
@@ -289,22 +300,47 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
         await record(False, f"{blocked} Plattenwechsel nicht angetreten.")
         return
 
-    hw = get_hardware(printer_id)
-    # Die Tür wird hier frisch geprüft: mit konfiguriertem Endschalter wird ``door_status_command``
-    # ausgeführt, ohne Endschalter bleibt es beim gespeicherten Zustand (dann steht das im Ergebnis).
-    door_ok, door_note = await asyncio.to_thread(hw.verify_door_closed)
-    if not door_ok:
-        await record(False, f"Tür ist offen bzw. unbestätigt ({door_note}) — Plattenwechsel nicht angetreten.")
-        return
-    hw_status = hw.status()
-    if hw_status.get("busy"):
-        await record(False, "Hardware-Vorgang läuft bereits — kein automatischer Wechsel.")
-        return
+    if cfg.get("use_plate_station"):
+        from backend.app.services.plate_station_service import PlateType, get_plate_station
 
-    ok, message = await asyncio.to_thread(hw.change_plate, job_name)
-    if ok and "ohne Endschalter" in door_note:
-        message = f"{message} ({door_note})"
-    warning = _low_supply_warning(hw.status(), cfg) if ok else None
+        station = get_plate_station(printer_id)
+        if station.state.is_swapping or station.state.is_washing:
+            await record(False, "Hardware-Vorgang läuft bereits — kein automatischer Wechsel.")
+            return
+        raw_type, part_h = await _resolve_swap_params(printer_id, cfg)
+        plate_enum = None
+        if raw_type:
+            try:
+                plate_enum = PlateType(raw_type)
+            except ValueError:
+                plate_enum = None
+        res = await station.swap_plate(target_plate_type=plate_enum, part_height_mm=part_h)
+        ok = res.get("status") == "ok"
+        message = str(res.get("message", ""))
+        mag = station.get_status()["magazine"]
+        warning = (
+            _low_supply_warning({"supply_ready": mag["ready_count"], "storage_empty": mag["empty_count"]}, cfg)
+            if ok
+            else None
+        )
+    else:
+        hw = get_hardware(printer_id)
+        # Die Tür wird hier frisch geprüft: mit konfiguriertem Endschalter wird ``door_status_command``
+        # ausgeführt, ohne Endschalter bleibt es beim gespeicherten Zustand (dann steht das im Ergebnis).
+        door_ok, door_note = await asyncio.to_thread(hw.verify_door_closed)
+        if not door_ok:
+            await record(False, f"Tür ist offen bzw. unbestätigt ({door_note}) — Plattenwechsel nicht angetreten.")
+            return
+        hw_status = hw.status()
+        if hw_status.get("busy"):
+            await record(False, "Hardware-Vorgang läuft bereits — kein automatischer Wechsel.")
+            return
+
+        ok, message = await asyncio.to_thread(hw.change_plate, job_name)
+        if ok and "ohne Endschalter" in door_note:
+            message = f"{message} ({door_note})"
+        warning = _low_supply_warning(hw.status(), cfg) if ok else None
+
     if ok and cfg.get("auto_confirm_plate_clear"):
         confirmed, note = await _confirm_plate_clear(printer_id, float(cfg["plate_clear_min_confidence"]))
         if confirmed:
@@ -312,6 +348,33 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
         else:
             warning = f"{warning} {note}" if warning else note
     await record(bool(ok), message, warning)
+
+
+async def _resolve_swap_params(printer_id: int, cfg: dict[str, Any]) -> tuple[str | None, float | None]:
+    """Ermittelt optional Ziel-Plattentyp (Queue) und Bauteilhöhe aus cfg oder Queue/Job (V7)."""
+    desired_type = cfg.get("desired_plate_type")
+    part_height = cfg.get("part_height_mm")
+    if desired_type is None:
+        try:
+            from sqlalchemy import select
+
+            from backend.app.core.database import async_session
+            from backend.app.models.print_queue import PrintQueueItem
+
+            async with async_session() as db:
+                row = (
+                    await db.execute(
+                        select(PrintQueueItem)
+                        .where(PrintQueueItem.printer_id == printer_id, PrintQueueItem.status == "pending")
+                        .order_by(PrintQueueItem.position.asc())
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                if row is not None and getattr(row, "required_plate_type", None):
+                    desired_type = str(row.required_plate_type)
+        except Exception as exc:
+            logger.debug("[AutoPlateChange] Plattentyp aus der Warteschlange nicht lesbar: %s", exc)
+    return (str(desired_type) if desired_type else None, float(part_height) if part_height is not None else None)
 
 
 async def _load_printer(printer_id: int):
@@ -442,7 +505,7 @@ def _has_pending_queue_item(printer_id: int) -> bool | None:
             return None  # PostgreSQL & Co.: sqlite3.connect() würde sonst eine Fantasie-Datei anlegen
         db_path = app_settings.database_url.replace("sqlite:///", "").replace("sqlite+aiosqlite:///", "")
         db_file = db_path or str(app_settings.base_dir / "printlab.db")
-        con = sqlite3.connect(db_file)
+        con = sqlite3.connect(db_file, timeout=5.0)
         try:
             row = con.execute(
                 f"SELECT 1 FROM {PrintQueueItem.__tablename__} WHERE printer_id=? AND status='pending' LIMIT 1",
@@ -453,6 +516,28 @@ def _has_pending_queue_item(printer_id: int) -> bool | None:
         return row is not None
     except Exception as exc:
         logger.debug("[AutoPlateChange] Warteschlangen-Prüfung fehlgeschlagen: %s", exc)
+        return None
+
+
+async def _has_pending_queue_item_async(printer_id: int) -> bool | None:
+    """Asynchrone Queue-Prüfung über SQLAlchemy (funktioniert mit SQLite und PostgreSQL, V9)."""
+    try:
+        from sqlalchemy import select
+
+        from backend.app.core.database import async_session
+        from backend.app.models.print_queue import PrintQueueItem
+
+        async with async_session() as db:
+            row = (
+                await db.execute(
+                    select(PrintQueueItem.id)
+                    .where(PrintQueueItem.printer_id == printer_id, PrintQueueItem.status == "pending")
+                    .limit(1)
+                )
+            ).first()
+            return row is not None
+    except Exception as exc:
+        logger.debug("[AutoPlateChange] Asynchrone Warteschlangen-Prüfung fehlgeschlagen: %s", exc)
         return None
 
 

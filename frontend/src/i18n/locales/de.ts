@@ -2339,6 +2339,7 @@ export default {
       doorStatusCheck: 'Türstatus abfragen',
       autoOnlyWithQueue: 'Nur wenn ein Auftrag wartet',
       autoConfirmClear: 'Platte frei automatisch bestätigen (Kamera)',
+      autoUsePlateStation: 'Schrank-Teleskop / Plattenstation nutzen',
       firstLayerInspector: 'Erste-Schicht-Inspektor (Kamera)',
       firstLayerAutoPause: 'Bei Warnung drucken anhalten',
     },

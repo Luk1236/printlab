@@ -162,6 +162,9 @@ export interface AutoPlateChange {
   notify?: boolean;
   auto_confirm_plate_clear?: boolean;
   plate_clear_min_confidence?: number;
+  use_plate_station?: boolean;
+  desired_plate_type?: string | null;
+  part_height_mm?: number | null;
   last_run: {
     printer_id: number;
     job: string;

@@ -414,12 +414,1341 @@
     525.0,
     585.0
   ],
+  "scara": {
+    "arm_x": 230.0,
+    "bed_out_tip_y": 210.0,
+    "bed_tip_y": 134.5,
+    "carriage_face_dy": 50.0,
+    "checks": [
+      {
+        "id": "arm_reach",
+        "label": "Reichweite Arm ↔ fernste Stellung",
+        "limit": 20.0,
+        "margin": 67.8,
+        "note": "Fernste Stellung: Am Bett greifen (272 mm von der Säule), Arm 360 mm.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 87.8
+      },
+      {
+        "id": "arm_fold",
+        "label": "Kleinste Reichweite (Arm nicht ganz eingeklappt)",
+        "limit": 10.0,
+        "margin": 123.8,
+        "note": "Nächste Stellung: Platte vor dem Turm (184 mm); Handgelenk darf nicht an die Säule.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 133.8
+      },
+      {
+        "id": "arm_door",
+        "label": "Schiene, Wagen und Säule ↔ Tür (ganzer Öffnungsweg)",
+        "limit": 15.0,
+        "margin": 38.7,
+        "note": "Wagen ab X 193, die Tür überstreicht höchstens X 176.5.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 53.7
+      },
+      {
+        "id": "park_clear",
+        "label": "Geparkter Arm ↔ Drucker, Turm und Tür",
+        "limit": 15.0,
+        "margin": 9.3,
+        "note": "Home-Station: Arm eingeklappt, Gabel zeigt nach rechts und liegt vor der Turmfront.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 24.3
+      },
+      {
+        "id": "elbow_angle",
+        "label": "Ellbogen ↔ größter Knickwinkel",
+        "limit": 10.0,
+        "margin": 0.0,
+        "note": "Über 150° stoßen Handgelenk-Servo und oberes Glied zusammen.",
+        "status": "ok",
+        "unit": "°",
+        "value": 10.0
+      },
+      {
+        "id": "shoulder_sector",
+        "label": "Oberes Glied ↔ Säule (Winkel)",
+        "limit": 10.0,
+        "margin": 0.7,
+        "note": "Zwischen 25° und 135° stößt das obere Glied an die Platte des Z-Wagens; es arbeitet nur zur Drucker- und Turmseite.",
+        "status": "ok",
+        "unit": "°",
+        "value": 10.7
+      },
+      {
+        "id": "z_rail",
+        "label": "Reserve Z-Schiene (Schiene − Wagen − Hub)",
+        "limit": 5.0,
+        "margin": 54.6,
+        "note": "Hub 195 mm auf MGN12H 300 mm; Säule bis Z 460, mit Motor 508 mm hoch.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 59.6
+      },
+      {
+        "id": "z_wagen_low",
+        "label": "Z-Wagen in der Wäsche ↔ Schienenwagen",
+        "limit": 15.0,
+        "margin": 102.4,
+        "note": "Unterkante Z-Wagen bei Z 160, Schienenwagen bis Z 43.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 117.4
+      },
+      {
+        "id": "bearing_load",
+        "label": "Tragzahl 608ZZ ÷ Lagerlast im Schultergelenk",
+        "limit": 2.0,
+        "margin": 2.0,
+        "note": "344 N je Lager aus 7.9 N·m; der Servo trägt keine Last, nur das Drehmoment.",
+        "status": "ok",
+        "unit": "×",
+        "value": 4.0
+      },
+      {
+        "id": "arm_door_wait",
+        "label": "Arm in Wartestellung ↔ Tür (ganzer Öffnungsweg)",
+        "limit": 15.0,
+        "margin": 63.0,
+        "note": "Während die Tür auf- und zuschwenkt, wartet der Arm mit leerer Gabel vor dem Turm.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 78.0
+      },
+      {
+        "id": "arm_outside_printer",
+        "label": "Glieder und Handgelenk ↔ Tür-Ebene (nur Gabel im Drucker)",
+        "limit": 15.0,
+        "margin": 194.7,
+        "note": "In den Drucker ragen nur Zinken und Haken; Glieder und Handgelenk bleiben davor.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 209.7
+      },
+      {
+        "id": "path_printer",
+        "label": "Platte auf dem Weg zum Turm ↔ Druckerfront",
+        "limit": 5.0,
+        "margin": 0.0,
+        "note": "Platte wird erst ganz aus dem Drucker gezogen, dann quer zum Turm gefahren.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 5.0
+      },
+      {
+        "id": "path_tower",
+        "label": "Platte auf dem Weg ↔ Turmfront",
+        "limit": 5.0,
+        "margin": 0.0,
+        "note": "Zur Turmfront geht es erst gerade hinein, wenn die Platte vor dem Fach steht.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 5.0
+      },
+      {
+        "id": "path_column",
+        "label": "Platte auf dem Weg ↔ Säule",
+        "limit": 15.0,
+        "margin": 98.0,
+        "note": "Wagen ab Y 580: Die Platte reicht auf der Gabel bis Y 467.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 113.0
+      },
+      {
+        "id": "arm_outside_tower",
+        "label": "Glieder und Handgelenk ↔ Turmfront (nur Gabel im Fach)",
+        "limit": 15.0,
+        "margin": 274.5,
+        "note": "Beim Greifen im Fach und in der Wäsche bleiben Glieder und Handgelenk vor der Turmfront.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 289.5
+      },
+      {
+        "id": "arm_over_parts",
+        "label": "Glieder ↔ höchstes Teil auf der getragenen Platte",
+        "limit": 15.0,
+        "margin": 10.0,
+        "note": "Glieder 70 mm über der Gabel, Teile bis 29.5 mm hoch (Fachhöhe).",
+        "status": "ok",
+        "unit": "mm",
+        "value": 25.0
+      },
+      {
+        "id": "path_arm_housing",
+        "label": "Glieder auf dem Weg ↔ Drucker und Turm",
+        "limit": 15.0,
+        "margin": 188.4,
+        "note": "Draufsicht; Drucker und Turm reichen höher als die Glieder.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 203.4
+      },
+      {
+        "id": "fork_tower",
+        "label": "Gabel ↔ Turmsteher (je Seite)",
+        "limit": 15.0,
+        "margin": 3.0,
+        "note": "Gabel 96 mm nach links und 115 mm nach rechts (Riemen), lichte Weite zwischen den Stehern 266 mm.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 18.0
+      },
+      {
+        "id": "hook_stroke",
+        "label": "Zinkenlänge ↔ Hakenweg",
+        "limit": 3.0,
+        "margin": 34.0,
+        "note": "Haken zieht die Platte 263 mm weit auf die Gabel.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 37.0
+      },
+      {
+        "id": "servo_shoulder",
+        "label": "Dauermoment STS3215 ÷ Schulter beim Beschleunigen",
+        "limit": 2.0,
+        "margin": 0.0,
+        "note": "0.48 N·m bei 2 rad/s² mit Platte. Ein Knickarm bräuchte gegen die Schwerkraft 6.8 N·m, das 4-Fache des Dauermoments: deshalb SCARA mit Spindel.",
+        "status": "ok",
+        "unit": "×",
+        "value": 2.0
+      },
+      {
+        "id": "carriage_moment",
+        "label": "Zulässiges Kippmoment ÷ Moment am Z-Wagen",
+        "limit": 2.0,
+        "margin": 0.5,
+        "note": "7.9 N·m bei größter Reichweite; zulässig 20 N·m angenommen.",
+        "status": "ok",
+        "unit": "×",
+        "value": 2.5
+      },
+      {
+        "id": "hook_force",
+        "label": "Zugkraft des Hakens",
+        "limit": 50.0,
+        "margin": 103.3,
+        "note": "Dauermoment über ein GT2-Rad mit 20 Zähnen. Die Abzugskraft der Platte vom Magnetbett ist nicht gemessen.",
+        "status": "ok",
+        "unit": "N",
+        "value": 153.3
+      }
+    ],
+    "column": [
+      20.0,
+      40.0
+    ],
+    "column_dy": 63.0,
+    "column_top": 460.4,
+    "fork_half": [
+      96.0,
+      115.0
+    ],
+    "fork_hub": 25.0,
+    "fork_reach": 325.0,
+    "fork_tine": 300.0,
+    "home_y": 400.0,
+    "hook_stroke": 263.0,
+    "joint_gap": 3.0,
+    "l1": 180.0,
+    "l2": 180.0,
+    "link_dz": 70.0,
+    "link_h": 30.0,
+    "link_w": 36.0,
+    "park_angles": [
+      0.0,
+      -140.0
+    ],
+    "rail_dx": 13.0,
+    "rail_y_len": 350.0,
+    "spindle_dx": 59.0,
+    "spindle_dy": 83.0,
+    "total_height": 508.4,
+    "tower_out_tip_y": 150.0,
+    "wagon_top_z": 43.0,
+    "wagon_x": [
+      -37.0,
+      78.0
+    ],
+    "wagon_y": [
+      -25.0,
+      105.0
+    ],
+    "work_y": 605.0,
+    "wrist_r": 25.0,
+    "z_wagen_bottom": 66.0,
+    "z_wagen_h": 85.0
+  },
   "slot_capacity": [
     29.5,
     29.5,
     29.5,
     17.0
   ],
+  "telescope": {
+    "cabinet": {
+      "floor_top": 20.0,
+      "height": 414.0,
+      "lid_z": 312.0,
+      "roof_z": [
+        318.0,
+        366.0
+      ],
+      "x": [
+        207.0,
+        578.7
+      ],
+      "y": [
+        -186.0,
+        203.0
+      ]
+    },
+    "checks": [
+      {
+        "id": "stage_post",
+        "label": "Fahrende Y-Stufen ↔ Frontpfosten und Z-Wagen (seitlich)",
+        "limit": 2.0,
+        "margin": 4.1,
+        "note": "Stufen 1 und 2 mit Zahnstange bei X 236.6–256 und 526.5–545.9; Z-Wagen 27 mm breit bei X 203.5–230.5 und 555.2–582.2. Stufe 0 endet bei Y 121, hinter dem Z-Wagen.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 6.1
+      },
+      {
+        "id": "stage_comb",
+        "label": "Y-Teleskop ↔ Fachkamm (seitlich)",
+        "limit": 2.0,
+        "margin": 0.0,
+        "note": "Drei Stufen 6/4/4 mm nebeneinander, dazwischen je ein MGN9H seitlich (10 mm Spalt): links X 222–256.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 2.0
+      },
+      {
+        "id": "z_carriage_printer",
+        "label": "Z-Wagen ↔ Druckerseite",
+        "limit": 5.0,
+        "margin": 2.5,
+        "note": "Der MGN12H-Wagen steht 3,5 mm über den Pfosten zum Drucker hin über und fährt nur auf und ab.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 7.5
+      },
+      {
+        "id": "y_belt_strand",
+        "label": "1:2-Riemen ↔ fahrende Stufe 1 und Sechskantwelle",
+        "limit": 3.0,
+        "margin": 0.7,
+        "note": "Trum an Stufe 0 bei X 232.9–234.3, Rückstrum zu Stufe 2 bei 245.7–247.1; Umlenkrollen 20 Zähne. Unter dem linken Z-Wagen laufen Riemen und Rolle durch, der Wagen sitzt dort 11.4 mm höher.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 3.7
+      },
+      {
+        "id": "y_pulley",
+        "label": "Umlenkrolle an Stufe 1 ↔ Stufe 2, Pfosten und rechter Z-Wagen",
+        "limit": 2.0,
+        "margin": 1.0,
+        "note": "Rolle Ø18.0 mit Bordscheiben bei X 231.0–249.0 (rechts 533.5–551.5), Höhe Z -66.8…-58.3.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 3.0
+      },
+      {
+        "id": "y_end_angle",
+        "label": "Endwinkel von Stufe 1: Rolle und Schraube ↔ Boden, Köpfe ↔ Z-Wagen und Schiene von Stufe 2",
+        "limit": 2.0,
+        "margin": 0.8,
+        "note": "Alu-Winkel 25 × 8 × 3, 36 mm lang, mit den Schrauben des MGN9H-Wagens geklemmt; Rolle 20 Z Z -66.8…-58.3. Die Schiene auf Stufe 2 beginnt erst bei Y -27.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 2.8
+      },
+      {
+        "id": "y_diff_anchors",
+        "label": "Platz für die Klemmen der 1:2-Riemen (an Stufe 0 / an Stufe 2)",
+        "limit": 0.0,
+        "margin": 33.0,
+        "note": "Je zwei Klemmen 12 mm; Reserve an Stufe 0 33 mm, an Stufe 2 77 mm.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 33.0
+      },
+      {
+        "id": "y_drive_column",
+        "label": "Hubwange ↔ Sechskantwelle und Z-Spindel (Ritzel, Ende von Stufe 0)",
+        "limit": 2.0,
+        "margin": 0.2,
+        "note": "Sechskantwelle SW 8 bei X 223.6, Y 137.0; Ritzel 44 Zähne (Ø28.0); Z-Spindel bei X 217, Y 156; Z-Wagen ab Y 170.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 2.2
+      },
+      {
+        "id": "y_guide_travel",
+        "label": "MGN9H-Wagen bleiben auf ihren Schienen (Reserve am Schienenende)",
+        "limit": 2.0,
+        "margin": 0.1,
+        "note": "Stufe 0 von Y -164 bis 121, zwei Wagen an Stufe 1 im Abstand 55 mm; Stufe 1 fährt 188 mm.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 2.1
+      },
+      {
+        "id": "y_guide0_load",
+        "label": "Tragzahl C0 ÷ Last am MGN9H zwischen Stufe 0 und 1",
+        "limit": 4.0,
+        "margin": 9.5,
+        "note": "222 N am vorderen Wagen links, Platte vor dem Bett; C0 3.0 kN angenommen (Händler nennt 3,9 kN).",
+        "status": "ok",
+        "unit": "×",
+        "value": 13.5
+      },
+      {
+        "id": "y_guide1_moment",
+        "label": "Zulässiges Moment ÷ Moment am MGN9H zwischen Stufe 1 und 2",
+        "limit": 2.0,
+        "margin": 12.0,
+        "note": "1.1 N·m, zulässig 15 N·m angenommen (Händler nennt 21,5 N·m).",
+        "status": "ok",
+        "unit": "×",
+        "value": 14.0
+      },
+      {
+        "id": "x_motor_fit",
+        "label": "X-Motor auf der Brücke ↔ rechter Pfosten, Querauszug und rechter Z-Wagen",
+        "limit": 2.0,
+        "margin": 0.0,
+        "note": "NEMA11 bei X 528.5–556.7 fährt mit der Brücke am Pfosten vorbei; dafür steht der rechte Pfosten 3.2 mm weiter außen. Riemenrad ab Z -18, über Z-Wagen und Teleskop.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 2.0
+      },
+      {
+        "id": "park_bay_low",
+        "label": "Geparkt: Gabelwagen ↔ Trennboden",
+        "limit": 5.0,
+        "margin": 2.9,
+        "note": "Parkfach Z 126–180.5, Gabelwagen 39 mm hoch, Parkhöhe Z 151.5.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 7.9
+      },
+      {
+        "id": "park_bay_high",
+        "label": "Geparkt: Gabelwagen ↔ Leiste von Fach 1",
+        "limit": 5.0,
+        "margin": 2.6,
+        "note": "Der Haken-Servo liegt flach auf der Wagenplatte neben der Gabel.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 7.6
+      },
+      {
+        "id": "park_overhang",
+        "label": "Geparkt: Überstand vor dem Schrank (negativ = steht heraus)",
+        "limit": 0.0,
+        "margin": 0.0,
+        "note": "Die Brücke schließt bündig mit der Schrankfront ab.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 0.0
+      },
+      {
+        "id": "park_tip_back",
+        "label": "Geparkt: Gabelspitze ↔ hinterer Querholm",
+        "limit": 5.0,
+        "margin": 0.0,
+        "note": "Gabel samt Wagen, Querauszug und Brücke 364 mm lang, Schrank 389 mm tief.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 5.0
+      },
+      {
+        "id": "cabinet_back",
+        "label": "Schrankrückseite vor der Druckerrückseite",
+        "limit": 0.0,
+        "margin": 17.0,
+        "note": "Schrank Y -186–203, Drucker Y ±203: Der Drucker kann an der Wand stehen bleiben.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 17.0
+      },
+      {
+        "id": "printer_gap",
+        "label": "Schrank ↔ Drucker (seitlich)",
+        "limit": 10.0,
+        "margin": 1.0,
+        "note": "Wie heute der Turm.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 11.0
+      },
+      {
+        "id": "cabinet_door",
+        "label": "Schrank ↔ Tür (ganzer Öffnungsweg)",
+        "limit": 15.0,
+        "margin": 15.6,
+        "note": "Die Tür überstreicht höchstens X 176.5.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 30.6
+      },
+      {
+        "id": "stage_door",
+        "label": "Ausgefahrenes Teleskop am Schrank ↔ Tür (ganzer Öffnungsweg)",
+        "limit": 15.0,
+        "margin": 46.5,
+        "note": "Y-Teleskop bis Y 579 ausgefahren, Querauszug eingefahren. Die Tür darf dann auf- und zugehen; fährt die Platte links von X 320, muss sie offen sein.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 61.5
+      },
+      {
+        "id": "traverse_printer",
+        "label": "Querfahrt: Zinkenspitze ↔ Tür-Ebene",
+        "limit": 5.0,
+        "margin": 0.0,
+        "note": "Querfahrt bei Y-Weg 371.0 mm: Platte und Gabel ganz vor Drucker und Schrank.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 5.0
+      },
+      {
+        "id": "traverse_stage",
+        "label": "Querfahrt: Gabelwagen ↔ linkes Y-Teleskop (Höhe)",
+        "limit": 5.0,
+        "margin": 0.0,
+        "note": "Auf dem Weg zum Bett fahren Gabelwagen und Querauszug über das linke Y-Teleskop hinweg.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 5.0
+      },
+      {
+        "id": "z_rail",
+        "label": "Z-Wagen ↔ Schienenende (Wäsche bis Fach 4)",
+        "limit": 5.0,
+        "margin": 1.7,
+        "note": "MGN12H 300 mm an der Rückseite der Frontpfosten, Z 20–320.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 6.7
+      },
+      {
+        "id": "stage_floor",
+        "label": "Y-Teleskop ↔ Bodenrahmen (Gabel an der Wäsche)",
+        "limit": 5.0,
+        "margin": 1.4,
+        "note": "Teleskop Z -68…-22 unter der Zinkenoberkante.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 6.4
+      },
+      {
+        "id": "stage_lid",
+        "label": "Y-Teleskop ↔ Deckel (Gabel an Fach 4)",
+        "limit": 5.0,
+        "margin": 39.6,
+        "note": "Deckel Z 312.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 44.6
+      },
+      {
+        "id": "wash_divider",
+        "label": "Wäsche: Magnet am Schlitten ↔ Trennboden",
+        "limit": 3.0,
+        "margin": 2.0,
+        "note": "Beim Einschieben in die Wäsche fährt die Schlittennase unter den Trennboden.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 5.0
+      },
+      {
+        "id": "wash_stage",
+        "label": "Wanne ↔ Y-Teleskop (seitlich, Gabel an der Wäsche)",
+        "limit": 5.0,
+        "margin": 0.2,
+        "note": "Wanne 260 mm breit; in der tiefsten Stellung reicht das Teleskop bis Z 72, die Wanne bis Z 93.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 5.2
+      },
+      {
+        "id": "wash_drive",
+        "label": "N20-Halter hinter der Wanne ↔ rechtes Y-Teleskop (seitlich)",
+        "limit": 5.0,
+        "margin": 1.8,
+        "note": "Halter bei X 485.8–519.8 hinter der Rückwand. Das Teleskop überstreicht X 526.5–560.5 über die ganze Tiefe von Z 26 bis 267; die Gabel kommt nicht hinter die Wanne.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 6.8
+      },
+      {
+        "id": "wash_drive_back",
+        "label": "Antrieb und Ablauf hinter der Wanne ↔ hinterer Querholm",
+        "limit": 5.0,
+        "margin": 81.0,
+        "note": "Lagerbock, Halter und N20 57 mm tief, Ablauftülle 12 mm.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 86.0
+      },
+      {
+        "id": "wash_gear_floor",
+        "label": "Rad der Querwelle ↔ Kammerboden",
+        "limit": 2.0,
+        "margin": 1.3,
+        "note": "Schrägräder Ø16.1 (Kopfkreis), Achsabstand 14.1 mm, Kammerboden auf Z 57.5.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 3.3
+      },
+      {
+        "id": "wash_cover",
+        "label": "Gewaschene Breite der Platte",
+        "limit": 90.0,
+        "margin": -6.3,
+        "note": "Walzen 215 mm lang; ungewaschen bleiben links 9.5 mm und rechts 32.5 mm (Getriebekammer). Bewusst in Kauf genommen (Entscheidung 23.11.2026).",
+        "status": "warn",
+        "unit": "%",
+        "value": 83.7
+      },
+      {
+        "id": "x_overlap",
+        "label": "Querauszug: Überdeckung der Stufen voll ausgefahren",
+        "limit": 65.4,
+        "margin": 9.5,
+        "note": "2 Stufen, eingefahren 270.5 mm, Hub 391.2 mm bis Bettmitte.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 74.9
+      },
+      {
+        "id": "y_overlap",
+        "label": "Y-Teleskop: Überdeckung der Stufen voll ausgefahren",
+        "limit": 65.4,
+        "margin": 113.6,
+        "note": "2 Stufen, eingefahren 367 mm, Hub 376.0 mm.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 179.0
+      },
+      {
+        "id": "z_moment",
+        "label": "Zulässiges Kippmoment ÷ Moment am Z-Wagen",
+        "limit": 2.0,
+        "margin": 0.7,
+        "note": "7.4 N·m am linken Wagen, Platte vor dem Bett; zulässig 20 N·m angenommen.",
+        "status": "ok",
+        "unit": "×",
+        "value": 2.7
+      },
+      {
+        "id": "tip_droop",
+        "label": "Einlaufschräge der Fachleiste − Durchhang der Gabelspitze",
+        "limit": 0.5,
+        "margin": 0.2,
+        "note": "Durchhang 1.26 mm (Zinke 0.97 mm, Rest Teleskop); Spiel in den Wagen nicht gerechnet.",
+        "status": "ok",
+        "unit": "mm",
+        "value": 0.7
+      },
+      {
+        "id": "z_motor",
+        "label": "Nutzbares Moment ÷ Moment am Z-Motor",
+        "limit": 3.0,
+        "margin": 0.6,
+        "note": "NEMA17 mit etwa 0,2 N·m bei Fahrt, zwei Tr8x2 über einen Riemen, Wirkungsgrad 0,3, mit Reibbremse.",
+        "status": "ok",
+        "unit": "×",
+        "value": 3.6
+      },
+      {
+        "id": "y_motor",
+        "label": "Nutzbares Moment ÷ Moment am Y-Motor",
+        "limit": 2.0,
+        "margin": 2.7,
+        "note": "NEMA17 im Dach, 3:1 auf beide Sechskantwellen, Ritzel Ø28.0; 0.5 m/s², 0.5 N je Wagen angenommen.",
+        "status": "ok",
+        "unit": "×",
+        "value": 4.7
+      },
+      {
+        "id": "x_motor",
+        "label": "Nutzbares Moment ÷ Moment am X-Motor",
+        "limit": 2.0,
+        "margin": 0.1,
+        "note": "NEMA11 (28HS51, etwa 0.06 N·m bei Fahrt), Riemenrad 16 Zähne, Gabelwagen über 1:2 an der Mittelstufe.",
+        "status": "ok",
+        "unit": "×",
+        "value": 2.1
+      }
+    ],
+    "combs": {
+      "left": [
+        258.0,
+        262.0
+      ],
+      "right": [
+        520.5,
+        524.5
+      ]
+    },
+    "divider_z": [
+      120.0,
+      126.0
+    ],
+    "door_safe_x": 320.0,
+    "drive": {
+      "bridge_x": [
+        252.0,
+        556.7
+      ],
+      "hex": [
+        [
+          223.6183650079132,
+          137.0
+        ],
+        [
+          558.8816349920868,
+          137.0
+        ]
+      ],
+      "hex_r": 4.618802153517007,
+      "pinion_r": 13.75163499208679,
+      "pulley": {
+        "r": 9.0,
+        "x": [
+          240.0,
+          542.5
+        ],
+        "y": [
+          -155.0,
+          194.0
+        ],
+        "z": [
+          -66.8,
+          -58.3
+        ]
+      },
+      "rack_z": [
+        -35.0,
+        -22.0
+      ],
+      "screw": [
+        [
+          217.0,
+          156.0
+        ],
+        [
+          568.7,
+          156.0
+        ]
+      ],
+      "screw_r": 4.0,
+      "x_motor_dy": [
+        -31.2,
+        -3.0
+      ],
+      "x_motor_x": [
+        528.5,
+        556.7
+      ],
+      "x_motor_z": [
+        -5.0,
+        46.0
+      ]
+    },
+    "hook_stroke": 263.0,
+    "jaw_offset": 134.5,
+    "park_z": 151.5,
+    "plate": {
+      "x": 391.25,
+      "y": 58.0
+    },
+    "posts": {
+      "left": [
+        207.0,
+        227.0
+      ],
+      "right": [
+        558.7,
+        578.7
+      ]
+    },
+    "profile": 20.0,
+    "stack": {
+      "bridge": 20.0,
+      "bridge_z": [
+        -5.0,
+        15.0
+      ],
+      "carrier": 10.0,
+      "fork_half": [
+        96.0,
+        115.0
+      ],
+      "fork_z": [
+        -17.0,
+        22.0
+      ],
+      "tine": 300.0,
+      "x_tel": 34.0,
+      "x_tel_z": [
+        -10.0,
+        17.0
+      ]
+    },
+    "stages": {
+      "bar0_front": 121.0,
+      "bars_left": [
+        [
+          222.0,
+          228.0
+        ],
+        [
+          238.0,
+          242.0
+        ],
+        [
+          252.0,
+          256.0
+        ]
+      ],
+      "bars_right": [
+        [
+          554.5,
+          560.5
+        ],
+        [
+          540.5,
+          544.5
+        ],
+        [
+          526.5,
+          530.5
+        ]
+      ],
+      "left": [
+        222.0,
+        256.0
+      ],
+      "moving_left": [
+        238.0,
+        256.0
+      ],
+      "moving_right": [
+        526.5,
+        544.5
+      ],
+      "right": [
+        526.5,
+        560.5
+      ],
+      "z": [
+        -68.0,
+        -22.0
+      ]
+    },
+    "swap": {
+      "bed_down": [
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "extend_y_park",
+          "x": 391.25,
+          "y": 371.0,
+          "z": 151.5
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "lift_to_bed",
+          "x": 391.25,
+          "y": 371.0,
+          "z": 220.0
+        }
+      ],
+      "door_open": [
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "door_open",
+          "x": 391.25,
+          "y": 0.0,
+          "z": 151.5
+        }
+      ],
+      "lift_fresh": [
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "move_to_fresh_slot",
+          "x": 391.25,
+          "y": 371.0,
+          "z": "fresh"
+        }
+      ],
+      "park_close": [
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "cross_back_to_rack",
+          "x": 391.25,
+          "y": 371.0,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "lower_to_park_z",
+          "x": 391.25,
+          "y": 371.0,
+          "z": 151.5
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "retract_into_park_bay",
+          "x": 391.25,
+          "y": 0.0,
+          "z": 151.5
+        }
+      ],
+      "place_fresh": [
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "dip_fresh_on_bed",
+          "x": 0.0,
+          "y": 295.5,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 263.0,
+          "magnet": true,
+          "step": "push_fresh_on_bed",
+          "x": 0.0,
+          "y": 295.5,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 263.0,
+          "magnet": false,
+          "step": "release_fresh",
+          "x": 0.0,
+          "y": 295.5,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "hook_retreat_fresh",
+          "x": 0.0,
+          "y": 295.5,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "exit_bed_fresh",
+          "x": 0.0,
+          "y": 371.0,
+          "z": 220.0
+        }
+      ],
+      "pull_fresh": [
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "dip_fresh_slot",
+          "x": 391.25,
+          "y": 353.5,
+          "z": "fresh"
+        },
+        {
+          "hook_mm": 263.0,
+          "magnet": false,
+          "step": "hook_to_fresh",
+          "x": 391.25,
+          "y": 353.5,
+          "z": "fresh"
+        },
+        {
+          "hook_mm": 263.0,
+          "magnet": true,
+          "step": "magnet_on_fresh",
+          "x": 391.25,
+          "y": 353.5,
+          "z": "fresh"
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "pull_fresh_onto_fork",
+          "x": 391.25,
+          "y": 353.5,
+          "z": "fresh"
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "exit_fresh_slot",
+          "x": 391.25,
+          "y": 371.0,
+          "z": "fresh"
+        }
+      ],
+      "pull_old": [
+        {
+          "hook_mm": 263.0,
+          "magnet": true,
+          "step": "magnet_on_old",
+          "x": 0.0,
+          "y": 295.5,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "pull_old_onto_fork",
+          "x": 0.0,
+          "y": 295.5,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "exit_bed_old",
+          "x": 0.0,
+          "y": 371.0,
+          "z": 220.0
+        }
+      ],
+      "store_old": [
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "lift_empty_slot",
+          "x": 391.25,
+          "y": 371.0,
+          "z": "empty"
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "dip_empty_slot",
+          "x": 391.25,
+          "y": 353.5,
+          "z": "empty"
+        },
+        {
+          "hook_mm": 263.0,
+          "magnet": true,
+          "step": "push_old_in",
+          "x": 391.25,
+          "y": 353.5,
+          "z": "empty"
+        },
+        {
+          "hook_mm": 263.0,
+          "magnet": false,
+          "step": "release_old",
+          "x": 391.25,
+          "y": 353.5,
+          "z": "empty"
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "hook_retreat_old",
+          "x": 391.25,
+          "y": 353.5,
+          "z": "empty"
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "exit_empty_slot",
+          "x": 391.25,
+          "y": 371.0,
+          "z": "empty"
+        }
+      ],
+      "to_printer": [
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "cross_to_bed",
+          "x": 0.0,
+          "y": 371.0,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": false,
+          "step": "dip_under_bed",
+          "x": 0.0,
+          "y": 295.5,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 263.0,
+          "magnet": false,
+          "step": "hook_approach",
+          "x": 0.0,
+          "y": 295.5,
+          "z": 220.0
+        }
+      ],
+      "to_printer_fresh": [
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "level_bed_height",
+          "x": 391.25,
+          "y": 371.0,
+          "z": 220.0
+        },
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "cross_to_bed_fresh",
+          "x": 0.0,
+          "y": 371.0,
+          "z": 220.0
+        }
+      ],
+      "to_rack": [
+        {
+          "hook_mm": 0.0,
+          "magnet": true,
+          "step": "cross_to_rack",
+          "x": 391.25,
+          "y": 371.0,
+          "z": 220.0
+        }
+      ]
+    },
+    "tel_max": 376.0,
+    "tel_traverse": 371.0,
+    "tine_below_plate": 0.6,
+    "tip_park": -161.0,
+    "wash": {
+      "chamber": 19.0,
+      "drive_depth": 57.0,
+      "end_right": 9.0,
+      "partition": 5.0,
+      "roller_x": [
+        272.25,
+        487.25
+      ],
+      "shaft_x": 502.75,
+      "x": [
+        261.25,
+        521.25
+      ],
+      "y": [
+        -23.0,
+        139.0
+      ]
+    },
+    "wash_waypoints": [
+      {
+        "hook_mm": 0.0,
+        "magnet": false,
+        "step": "extend_park",
+        "x": 391.25,
+        "y": 371.0,
+        "z": 151.5
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": false,
+        "step": "lift_slot",
+        "x": 391.25,
+        "y": 371.0,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 263.0,
+        "magnet": false,
+        "step": "approach_slot",
+        "x": 391.25,
+        "y": 353.5,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 263.0,
+        "magnet": true,
+        "step": "grip_dirty",
+        "x": 391.25,
+        "y": 353.5,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": true,
+        "step": "pull_dirty",
+        "x": 391.25,
+        "y": 353.5,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": true,
+        "step": "clear_slot",
+        "x": 391.25,
+        "y": 371.0,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": true,
+        "step": "lower_wash",
+        "x": 391.25,
+        "y": 371.0,
+        "z": 95.0
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": true,
+        "step": "enter_wash",
+        "x": 391.25,
+        "y": 353.5,
+        "z": 95.0
+      },
+      {
+        "hook_mm": 263.0,
+        "magnet": true,
+        "step": "push_to_rollers",
+        "x": 391.25,
+        "y": 353.5,
+        "z": 95.0
+      },
+      {
+        "hook_mm": 263.0,
+        "magnet": true,
+        "step": "wash_osc_fwd",
+        "x": 391.25,
+        "y": 375.5,
+        "z": 95.0
+      },
+      {
+        "hook_mm": 263.0,
+        "magnet": true,
+        "step": "wash_osc_back",
+        "x": 391.25,
+        "y": 339.5,
+        "z": 95.0
+      },
+      {
+        "hook_mm": 263.0,
+        "magnet": true,
+        "step": "wash_center",
+        "x": 391.25,
+        "y": 353.5,
+        "z": 95.0
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": true,
+        "step": "pull_from_rollers",
+        "x": 391.25,
+        "y": 353.5,
+        "z": 95.0
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": true,
+        "step": "exit_wash",
+        "x": 391.25,
+        "y": 371.0,
+        "z": 95.0
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": true,
+        "step": "lift_clean",
+        "x": 391.25,
+        "y": 371.0,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": true,
+        "step": "dip_clean",
+        "x": 391.25,
+        "y": 353.5,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 263.0,
+        "magnet": false,
+        "step": "place_clean",
+        "x": 391.25,
+        "y": 353.5,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": false,
+        "step": "hook_back",
+        "x": 391.25,
+        "y": 353.5,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": false,
+        "step": "retreat_slot",
+        "x": 391.25,
+        "y": 371.0,
+        "z": "slot"
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": false,
+        "step": "lower_park",
+        "x": 391.25,
+        "y": 371.0,
+        "z": 151.5
+      },
+      {
+        "hook_mm": 0.0,
+        "magnet": false,
+        "step": "park",
+        "x": 391.25,
+        "y": 0.0,
+        "z": 151.5
+      }
+    ],
+    "y_stage_back": -164.0,
+    "z_carriage": {
+      "dz": -45.0,
+      "dz_left": -33.599999999999994,
+      "half": 22.7,
+      "x": {
+        "left": [
+          203.5,
+          230.5
+        ],
+        "right": [
+          555.2,
+          582.2
+        ]
+      },
+      "y": 176.5
+    }
+  },
   "tower": {
     "guide": 258.5,
     "profile": 20.0,
@@ -465,11 +1794,14 @@ const PLATE = 128.5;              // halbe Plattenkante (257 × 257 mm für 256�
 const NOZZLE_Z = 356;             // Düsenspitze P2S DynaSense Hotend
 const HOME_Z = 310;               // Bett-Ruheposition P2S
 const SLOT_Z = [185, 220, 255, 290];  // Plattenoberkante je Magazinfach (oben im Kompakt-Turm, Fach 2 = Betthöhe 220 mm)
-const MAG_X = 360, MAG_Y = 0;         // Kompakt-Turm (Plattenregal + Waschstation darunter) rechts neben dem P2S
-const TRANSFER_Y = 355, RAIL_Y = 575; // Vorzone (+Y) und Shuttle-Schiene (17 mm vor P2S Tür-Radius 558 mm)
-const PARK = { cx: MAG_X, gy: 540, sz: 220 };
+const Z_SWAP = 220;                // Übergabehöhe am Heizbett (= Fach 2)
+const DATA = JSON.parse(document.getElementById('plate-changer-data').textContent);
+const TEL = DATA.telescope;           // Schrank-Teleskop (Standard), Maße und Wegpunkte aus plate_changer_telescope.py
+const MAG_X = TEL.plate.x, MAG_Y = TEL.plate.y;   // Plattenmitte in Regal und Wäsche
+const PARK = { cx: MAG_X, tel: 0, sz: TEL.park_z };
+const tipY = tel => TEL.tip_park + tel;           // Zinkenspitze, das hinterste Ende der Gabel
 const DEMO_PART_H = 25;               // Beispielteil: passt in Fach 1–3 (höchstens 29,5 mm), nicht ins oberste (17 mm)
-const WASH = JSON.parse(document.getElementById('plate-changer-data').textContent).wash;
+const WASH = DATA.wash;
 const WASH_Z = WASH.z;                // Waschhöhe auf den Walzen (Wanne auf Sockel, siehe plate_changer.WASH_BASE_LIFT)
 
 const PLATE_TYPES = {
@@ -495,8 +1827,7 @@ let speed = 1;
 let paused = false, cycleOpen = false, showPath = false, showClear = true;
 
 // Daten des Plattenwechslers: Kopie aus backend/app/services/plate_changer.py (ein Test hält sie gleich).
-const DATA = JSON.parse(document.getElementById('plate-changer-data').textContent);
-const PHASES = DATA.phases, CHECKS = DATA.checks;
+const PHASES = DATA.phases, CHECKS = TEL.checks;
 const JAW_OFFSET = DATA.plate_half + 6;   // Backe sitzt 6 mm hinter der Plattenvorderkante
 const phaseIndex = t => { const i = PHASES.findIndex(p => t < p.t1); return i < 0 ? PHASES.length - 1 : i; };
 
@@ -504,14 +1835,14 @@ const phaseIndex = t => { const i = PHASES.findIndex(p => t < p.t1); return i < 
 // Kamera
 // ============================================================================
 const PRESETS = {
-  iso:      { yaw: 0.40,  pitch: 0.44, dist: 1840, t: [130, 95, 195] },
+  iso:      { yaw: 0.40,  pitch: 0.44, dist: 1740, t: [130, 120, 195] },
   door:     { yaw: -0.28, pitch: 0.32, dist: 1020, t: [-65, 215, 310] },
-  magazine: { yaw: 0.45,  pitch: 0.36, dist: 980,  t: [360, 0, 235] },
-  shuttle:  { yaw: 0.25,  pitch: 0.50, dist: 1320, t: [180, 330, 205] },
-  cycle:    { yaw: 0.30,  pitch: 0.62, dist: 1950, t: [190, 300, 130] },
-  washer:   { yaw: 0.48,  pitch: 0.42, dist: 920,  t: [360, 20, 55] },
+  magazine: { yaw: 0.45,  pitch: 0.36, dist: 980,  t: [391, 58, 235] },
+  shuttle:  { yaw: 0.55,  pitch: 0.40, dist: 1250, t: [300, 250, 190] },
+  cycle:    { yaw: 0.32,  pitch: 0.64, dist: 1800, t: [180, 320, 130] },
+  washer:   { yaw: 0.48,  pitch: 0.42, dist: 920,  t: [391, 58, 70] },
 };
-const cam = { yaw: 0.40, pitch: 0.44, dist: 1840, tx: 130, ty: 95, tz: 195 };
+const cam = { yaw: 0.40, pitch: 0.44, dist: 1740, tx: 130, ty: 120, tz: 195 };
 let camGoal = null;
 
 function setPreset(name) {
@@ -535,11 +1866,11 @@ function setPreset(name) {
     document.getElementById('d-hw').textContent = s.hw;
     document.getElementById('d-path').textContent = s.p;
   } else {
-    document.getElementById('d-title').textContent = 'Gesamtansicht · Bambu Lab P2S';
-    document.getElementById('d-desc').textContent = 'Gesamtaufbau mit allen 4 Baugruppen: Türöffner (links über 5"-Display), Kompakt-Turm rechts (4-Fach-Magazin oben + IPA-Waschstation unten) und 3-Achs-Shuttle bei Y = 575 mm. Die fertigen Teile bleiben auf der Platte und wandern mit ihr ins Regal.';
-    document.getElementById('d-dim').textContent = 'Drucker 392×406×478 mm · Turm 280×290×320 mm · Portal Y=575 mm';
-    document.getElementById('d-hw').textContent = 'Alu 2020 Profile + MGN12H + MG90S + NEMA17';
-    document.getElementById('d-path').textContent = 'werkzeuge/automation_hardware/models_stl/';
+    document.getElementById('d-title').textContent = 'Gesamtansicht · Bambu Lab P2S + Schrank-Teleskop';
+    document.getElementById('d-desc').textContent = 'Gesamtaufbau mit allen 4 Baugruppen: Türöffner (links über 5"-Display) und ein Schrank rechts neben dem Drucker mit 4-Fach-Plattenregal oben, IPA-Waschstation unten und dem Schrank-Teleskop (Z-Hub an den Frontpfosten, zweistufiges Y-Teleskop, X-Querauszug, flacher Gabelwagen). In Ruhe steckt das Teleskop im Parkfach: Vor dem Drucker steht nichts heraus. Nur während eines Wechsels fährt es aus. Die fertigen Teile bleiben auf der Platte und wandern mit ihr ins Regal.';
+    document.getElementById('d-dim').textContent = `Drucker 392×406×478 mm · Schrank ${(TEL.cabinet.x[1] - TEL.cabinet.x[0]).toFixed(1)}×${(TEL.cabinet.y[1] - TEL.cabinet.y[0]).toFixed(0)}×320 mm, Front bündig mit dem P2S (Y = ${TEL.cabinet.y[1]}) · Gesamttiefe in Ruhe 406 mm`;
+    document.getElementById('d-hw').textContent = 'Alu 2020 + MGN12H + 3× NEMA17 + 1× STS3215 (Haken) + MG90S';
+    document.getElementById('d-path').textContent = 'werkzeuge/automation_hardware/models_stl/bauteile/';
   }
 }
 
@@ -686,7 +2017,7 @@ function pw(t, keys) { // stückweise: [[t0, v0], [t1, v1], ...] mit weichem Üb
 function idlePose() {
   return {
     door: world.door, bedZ: world.bedZ, th: [-100, -120],
-    cx: PARK.cx, gy: PARK.gy, sz: PARK.sz,
+    cx: PARK.cx, tel: PARK.tel, gy: tipY(PARK.tel), sz: PARK.sz, hook: 0, magnet: false,
     slots: world.slots.map(s => s && { ...s }), bedPlate: world.bedPlate && { ...world.bedPlate },
     moving: null, part: world.part === 'bed' ? { x: 0, y: -20, z: world.bedZ, h: world.partH, where: 'bed' } : null,
     roll: 0, spray: 0, fan: 0, phase: '',
@@ -705,69 +2036,84 @@ function printPose(A, t) {
   return p;
 }
 
+// Wegpunkte des Treibers (DATA.telescope.swap je Phase, DATA.telescope.wash_waypoints) als Zeitplan. Dauer je
+// Abschnitt aus den Fahrwegen (X/Y 150 mm/s, Z 40 mm/s, Haken 200 mm/s) plus Pause beim Schalten des Magneten.
+const DWELL = { push_to_rollers: 0.6, wash_osc_fwd: 1.6, wash_osc_back: 1.6, wash_center: 1.6 };
+function segDur(a, b) {
+  return Math.max(Math.abs(b.x - a.x) / 150, Math.abs(b.y - a.y) / 150, Math.abs(b.z - a.z) / 40, Math.abs(b.hook_mm - a.hook_mm) / 200)
+    + (a.magnet !== b.magnet ? 0.35 : 0) + (DWELL[b.step] || 0) + 0.05;
+}
+const resolveZ = (z, A) => z === 'empty' ? SLOT_Z[A.empty] : z === 'fresh' ? SLOT_Z[A.fresh] : z === 'slot' ? SLOT_Z[A.dirty] : z;
+function buildKeys(A) {
+  const keys = [{ step: 'park', x: MAG_X, y: 0, z: TEL.park_z, hook_mm: 0, magnet: false, t: 0 }];
+  const addKeys = (wps, t0, t1) => {
+    const list = wps.map(w => ({ ...w, z: resolveZ(w.z, A) }));
+    let prev = keys[keys.length - 1];
+    const durs = list.map(w => { const d = segDur(prev, w); prev = w; return d; });
+    const sum = durs.reduce((a, d) => a + d, 0) || 1;
+    let acc = 0;
+    list.forEach((w, i) => { acc += durs[i]; keys.push({ ...w, t: t0 + (t1 - t0) * acc / sum }); });
+  };
+  if (A.type === 'swap') PHASES.forEach(ph => addKeys(TEL.swap[ph.id], ph.t0, ph.t1));
+  else addKeys(TEL.wash_waypoints, 0.02, 0.98);
+  return keys;
+}
+
+// Teleskop und Platten zur Zeit t. Magnet an: die Platte unter dem Haken übernehmen (Bett bei X 0, sonst das Fach auf
+// dieser Höhe); Magnet aus: dort ablegen. Auf der Gabel gilt: Plattenmitte = Spitze − Backenversatz + (Hakenhub − Haken).
+function seqPose(A, t) {
+  const keys = A.keys || (A.keys = buildKeys(A));
+  let i = keys.findIndex(k => k.t > t); if (i < 0) i = keys.length;
+  const a = keys[Math.max(0, i - 1)], b = keys[Math.min(keys.length - 1, i)];
+  const k = b.t > a.t ? ss(t, a.t, b.t) : 1;
+  const out = { x: lerp(a.x, b.x, k), tel: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k), hook: lerp(a.hook_mm, b.hook_mm, k), magnet: a.magnet, reached: i - 1, keys };
+  let bed = A.type === 'swap' ? A.oldPlate : world.bedPlate, carried = null;
+  const slots = world.slots.map(s => s && { ...s });
+  for (let j = 1; j <= out.reached; j++) {
+    const p0 = keys[j - 1], p1 = keys[j], si = SLOT_Z.indexOf(p1.z);
+    if (!p0.magnet && p1.magnet) {
+      if (p1.x < 1) { carried = bed; bed = null; } else if (si >= 0) { carried = slots[si]; slots[si] = null; }
+    } else if (p0.magnet && !p1.magnet && carried) {
+      if (p1.x < 1) bed = { ...carried, state: 'ready' };
+      else if (si >= 0) {
+        const old = carried === A.oldPlate;
+        slots[si] = { ...carried, state: A.type === 'wash' ? 'ready' : old ? (A.hasPart ? 'full' : carried.state === 'used' ? 'dirty' : carried.state) : carried.state };
+      }
+      carried = null;
+    }
+  }
+  Object.assign(out, { bed, slots, carried, platePos: [out.x, tipY(out.tel) - TEL.jaw_offset + TEL.hook_stroke - out.hook, out.z] });
+  return out;
+}
+const reachedStep = (s, name) => s.reached >= s.keys.findIndex(k => k.step === name);
+
 function swapPose(A, t) {
-  const p = idlePose();
-  const zE = SLOT_Z[A.empty], zF = SLOT_Z[A.fresh], zBed = 220;
-  p.door = DOOR.open * ss(t, 0, 0.08) * (1 - ss(t, 0.92, 1));
-  // Das Bett senkt sich auf Wechselhöhe; der Werkzeugkopf bleibt in der Parkposition, die Teile bleiben auf der Platte
-  p.bedZ = pw(t, [[0.04, A.z0], [0.22, zBed], [0.90, zBed], [1, HOME_Z]]);
+  const p = idlePose(), s = seqPose(A, t);
+  Object.assign(p, { cx: s.x, tel: s.tel, gy: tipY(s.tel), sz: s.z, hook: s.hook, magnet: s.magnet, slots: s.slots, bedPlate: s.bed });
+  // Tür erst zu, wenn die Gabel wieder vor dem Schrank steht; das Bett bleibt bis dahin auf Wechselhöhe
+  p.door = DOOR.open * ss(t, 0, 0.08) * (1 - ss(t, 0.95, 1));
+  p.bedZ = pw(t, [[0.08, A.z0], [0.20, Z_SWAP], [0.92, Z_SWAP], [1, HOME_Z]]);
   p.th = [-100, -120];
-  p.part = A.hasPart && t < 0.28 ? { x: 0, y: -20, z: p.bedZ, h: A.partH, where: 'bed' } : null;
-  // Shuttle (X-Schlitten vor Drucker & Kompakt-Turm, Y-Teleskoparm, Z-Hub)
-  p.cx = pw(t, [[0.22, MAG_X], [0.28, 0], [0.38, 0], [0.48, MAG_X], [0.72, MAG_X], [0.82, 0], [0.90, 0], [0.96, MAG_X]]);
-  p.sz = pw(t, [[0.22, PARK.sz], [0.28, zBed], [0.38, zBed], [0.48, zE], [0.56, zE], [0.62, zF], [0.72, zF], [0.82, zBed], [0.90, zBed], [0.96, PARK.sz]]);
-  const oldY   = pw(t, [[0.28, 0], [0.38, TRANSFER_Y], [0.48, TRANSFER_Y], [0.56, MAG_Y]]);
-  const freshY = pw(t, [[0.62, MAG_Y], [0.72, TRANSFER_Y], [0.82, TRANSFER_Y], [0.90, 0]]);
-  p.gy = t < 0.25 ? PARK.gy : t < 0.28 ? lerp(PARK.gy, PLATE + 6, ss(t, 0.25, 0.28))
-       : t < 0.56 ? oldY + PLATE + 6
-       : t < 0.59 ? lerp(PLATE + 6, PLATE + 60, ss(t, 0.56, 0.59))
-       : t < 0.62 ? lerp(PLATE + 60, PLATE + 6, ss(t, 0.59, 0.62))
-       : t < 0.90 ? freshY + PLATE + 6
-       : t < 0.95 ? lerp(PLATE + 6, PARK.gy, ss(t, 0.90, 0.95)) : PARK.gy;
-  // Platten
-  const old = A.oldPlate, fresh = A.freshPlate;
-  if (t < 0.28) p.bedPlate = old;
-  else if (t < 0.56) { p.bedPlate = null; p.moving = { plate: old, pos: [p.cx, oldY, p.sz] }; }
-  else { p.bedPlate = null; p.slots[A.empty] = { ...old, state: A.hasPart ? 'full' : old.state === 'used' ? 'dirty' : old.state }; }
-  if (t >= 0.62 && t < 0.90) { p.slots[A.fresh] = null; p.moving = { plate: fresh, pos: [p.cx, freshY, p.sz] }; }
-  if (t >= 0.90) { p.slots[A.fresh] = null; p.bedPlate = fresh; }
-  p.phase = t < 0.08 ? 'Tür öffnet (115°)' : t < 0.22 ? 'Bett fährt auf Wechselhöhe, Teile bleiben auf der Platte'
-          : t < 0.38 ? `Shuttle zieht die Platte${A.hasPart ? ' samt Teilen' : ''} aus dem Drucker` : t < 0.56 ? `Alte Platte${A.hasPart ? ' samt Teilen' : ''} → Plattenregal Fach ${A.empty + 1} (Z ${zE})`
-          : t < 0.62 ? `Hub auf Fach ${A.fresh + 1} (Z ${zF})` : t < 0.90 ? `Frische Platte aus Fach ${A.fresh + 1} → Heizbett`
-          : 'Shuttle parkt & Tür schließt';
+  p.part = A.hasPart && s.bed === A.oldPlate ? { x: 0, y: -20, z: p.bedZ, h: A.partH, where: 'bed' } : null;
+  if (s.carried) p.moving = { plate: s.carried, pos: s.platePos };
+  const ph = PHASES[phaseIndex(t)];
+  p.phase = ph.label + (ph.id === 'store_old' ? ` (Fach ${A.empty + 1})` : ph.id === 'lift_fresh' || ph.id === 'pull_fresh' ? ` (Fach ${A.fresh + 1})` : '');
   return p;
 }
 
 function washPose(A, t) {
-  const p = idlePose();
-  const zD = SLOT_Z[A.dirty];
-  // Shuttle bleibt vor dem Kompakt-Turm (cx = MAG_X): zieht Platte aus Fach, senkt sie direkt in die Waschstation darunter ab
-  p.cx = MAG_X;
-  p.sz = pw(t, [[0, PARK.sz], [0.06, zD], [0.20, zD], [0.30, WASH_Z], [0.78, WASH_Z], [0.88, zD], [0.96, zD], [1, PARK.sz]]);
-  const osc = (t > 0.38 && t < 0.70) ? 26 * Math.sin(lin(t, 0.38, 0.70) * Math.PI * 6) : 0;
-  const py = t < 0.08 ? MAG_Y
-           : t < 0.20 ? lerp(MAG_Y, TRANSFER_Y, ss(t, 0.08, 0.20))
-           : t < 0.30 ? TRANSFER_Y
-           : t < 0.38 ? lerp(TRANSFER_Y, MAG_Y, ss(t, 0.30, 0.38))
-           : t < 0.70 ? MAG_Y + osc
-           : t < 0.80 ? lerp(MAG_Y, TRANSFER_Y, ss(t, 0.70, 0.80))
-           : t < 0.88 ? TRANSFER_Y
-           : t < 0.96 ? lerp(TRANSFER_Y, MAG_Y, ss(t, 0.88, 0.96)) : MAG_Y;
-  p.gy = t < 0.05 ? PARK.gy : t < 0.08 ? lerp(PARK.gy, PLATE + 6, ss(t, 0.05, 0.08))
-       : t < 0.96 ? py + PLATE + 6
-       : lerp(PLATE + 6, PARK.gy, ss(t, 0.96, 1));
-  const plate = A.plate;
-  const cleanNow = t > 0.62;
-  if (t >= 0.08 && t < 0.96) { p.slots[A.dirty] = null; p.moving = { plate, pos: [MAG_X, py, p.sz], state: cleanNow ? 'ready' : 'dirty' }; }
-  if (t >= 0.96) p.slots[A.dirty] = { ...plate, state: 'ready' };
-  p.roll = (t > 0.38 && t < 0.70) ? (t - 0.38) * 140 : 0;
-  p.spray = (t > 0.40 && t < 0.56) ? 1 : 0;
-  p.fan = (t > 0.56 && t < 0.70) ? 1 : 0;
-  p.phase = t < 0.20 ? `Platte aus Fach ${A.dirty + 1} nach vorne ausziehen`
-          : t < 0.38 ? 'Direktes Absenken in die Waschstation unter dem Regal'
-          : t < 0.56 ? 'IPA-Sprühung + Mikrofaser-Walzen'
-          : t < 0.70 ? 'Trocknen (5015 Gebläse)'
-          : `Saubere Platte zurück in Fach ${A.dirty + 1}`;
+  const p = idlePose(), s = seqPose(A, t);
+  Object.assign(p, { cx: s.x, tel: s.tel, gy: tipY(s.tel), sz: s.z, hook: s.hook, magnet: s.magnet, slots: s.slots });
+  const inWash = reachedStep(s, 'push_to_rollers') && !reachedStep(s, 'pull_from_rollers');
+  p.roll = inWash ? (t - s.keys.find(k => k.step === 'push_to_rollers').t) * 140 : 0;
+  p.spray = inWash && !reachedStep(s, 'wash_osc_back') ? 1 : 0;
+  p.fan = inWash && reachedStep(s, 'wash_osc_back') ? 1 : 0;
+  if (s.carried) p.moving = { plate: s.carried, pos: s.platePos, state: reachedStep(s, 'wash_center') ? 'ready' : s.carried.state };
+  p.phase = !reachedStep(s, 'clear_slot') ? `Teleskop zieht die Platte aus Fach ${A.dirty + 1}`
+          : !reachedStep(s, 'push_to_rollers') ? `Hub senkt die Platte auf die Waschwalzen (Z ${WASH_Z}), Haken schiebt sie darüber`
+          : !reachedStep(s, 'wash_osc_back') ? 'IPA-Sprühung + Mikrofaser-Walzen, das Teleskop pendelt'
+          : !reachedStep(s, 'pull_from_rollers') ? 'Trocknen (5015 Gebläse)'
+          : `Saubere Platte zurück in Fach ${A.dirty + 1}, Teleskop parkt`;
   return p;
 }
 
@@ -859,84 +2205,147 @@ function buildScene(P, e) {
   box(hx - 4, hy + 30, 422, hx + 4, hy + 30.5, 426, '#22c55e');                        // Status-LED
   cyl([hx, hy, NOZZLE_Z], 'z', 3, 12, '#f59e0b', {}, 10);                              // Messingdüse
 
-  // ---- 5. Schritt 2 & 4: Kompakt-Turm (Rechts neben dem P2S, 2020-Alurahmen) ----
+  // ---- 5. Schritt 2 & 4: Schrank rechts neben dem P2S (2020-Rahmen, Maße aus plate_changer_telescope.py) ----
   const mx = 140 * e, mz = 65 * e;
-  // 4 tragende 2020 Alu-Eckpfosten von Z = 0 bis Z = 320 mm (Maße aus plate_changer.TOWER_X/Y, lichte Weite 266 mm)
-  const [TX0, TX1] = DATA.tower.x, [TY0, TY1] = DATA.tower.y, TP = DATA.tower.profile;
-  [[TX0, TY0], [TX0, TY1 - TP], [TX1 - TP, TY0], [TX1 - TP, TY1 - TP]].forEach(([lx, ly]) =>
-    box(lx + mx, ly, 0, lx + TP + mx, ly + TP, 320 + mz, '#475569'));
-  // Grundplatte (Z = 0..8 mm)
-  box(TX0 + mx, TY0, 0, TX1 + mx, TY1, 8, '#1e293b');
-  // Trennboden / Dampfsperre (Z = 153..161 mm)
-  box(TX0 + mx, TY0, 153 + mz, TX1 + mx, TY1, 161 + mz, '#1e293b');
-  // Deckplatte (Z = 312..320 mm)
-  box(TX0 + mx, TY0, 312 + mz, TX1 + mx, TY1, 320 + mz, '#1e293b');
-  // Acryl-Seitenverkleidung (grün transparent), außen an den Stehern
-  box(TX0 - 4 + mx, TY0, 161 + mz, TX0 + mx, TY1, 312 + mz, '#047857', { alpha: 0.35 });
-  box(TX1 + mx, TY0, 161 + mz, TX1 + 4 + mx, TY1, 312 + mz, '#047857', { alpha: 0.35 });
-  box(TX0 + mx, TY0 - 4, 161 + mz, TX1 + mx, TY0, 312 + mz, '#047857', { alpha: 0.35 });
+  const [CX0, CX1] = TEL.cabinet.x, [CY0, CY1] = TEL.cabinet.y, TP = TEL.profile, LID = TEL.cabinet.lid_z;
+  // Frontpfosten (tragen den Z-Hub) und hintere Steher, Grundplatte, Bodenrahmen, Deckel
+  [[TEL.posts.left[0], CY1 - TP], [TEL.posts.right[0], CY1 - TP], [CX0, CY0], [CX1 - TP, CY0]].forEach(([lx, ly]) =>
+    box(lx + mx, ly, 0, lx + TP + mx, ly + TP, LID + 8 + mz, '#475569'));
+  box(CX0 + mx, CY0, 0, CX1 + mx, CY1, 8, '#1e293b');
+  box(CX0 + mx, CY0, 8, CX1 + mx, CY0 + TP, TEL.cabinet.floor_top, '#334155');
+  box(CX0 + mx, CY0, TEL.park_z - 10 + mz, CX1 + mx, CY0 + TP, TEL.park_z + 10 + mz, '#334155');   // hinterer Querholm
+  box(CX0 + mx, CY0, LID + mz, CX1 + mx, CY1, LID + 8 + mz, '#1e293b');
+  // Trennboden (Dampfsperre) zwischen den Kämmen: Seitlich fahren die Y-Teleskope auf und ab
+  box(TEL.combs.left[0] + mx, CY0 + TP, TEL.divider_z[0] + mz, TEL.combs.right[1] + mx, CY1 - TP, TEL.divider_z[1] + mz, '#1e293b');
+  // Acryl-Verkleidung außen an den Stehern (seitlich und hinten)
+  box(CX0 - 4 + mx, CY0, TEL.divider_z[1] + mz, CX0 + mx, CY1, LID + mz, '#047857', { alpha: 0.30 });
+  box(CX1 + mx, CY0, TEL.divider_z[1] + mz, CX1 + 4 + mx, CY1, LID + mz, '#047857', { alpha: 0.30 });
+  box(CX0 + mx, CY0 - 4, TEL.divider_z[1] + mz, CX1 + mx, CY0, LID + mz, '#047857', { alpha: 0.30 });
 
-  // 4 Regalfächer (Raster 35 mm: Z = 185, 220, 255, 290 mm); Fachleisten führen auf DATA.tower.guide
-  const GI = DATA.tower.guide / 2;
+  // 4 Regalfächer (Raster 35 mm): Fachkämme innen neben den Y-Teleskopen, Leisten 6 mm unter die Plattenkante
+  const combY0 = MAG_Y - PLATE - 6, combY1 = MAG_Y + PLATE;
+  box(TEL.combs.left[0] + mx, combY0, SLOT_Z[0] - 10 + mz, TEL.combs.left[1] + mx, combY1, SLOT_Z[3] + 10 + mz, '#10b981', { alpha: 0.55 });
+  box(TEL.combs.right[0] + mx, combY0, SLOT_Z[0] - 10 + mz, TEL.combs.right[1] + mx, combY1, SLOT_Z[3] + 10 + mz, '#10b981', { alpha: 0.55 });
   SLOT_Z.forEach((z, k) => {
-    // Auflageleisten der vier Fachkämme (2a/2b), 6 mm unter die Plattenkante
-    box(TX0 + TP + mx, TY0 + TP, z - 4.5 + mz, MAG_X - PLATE + 6 + mx, TY1 - TP, z - 1.5 + mz, '#34d399');
-    box(MAG_X + PLATE - 6 + mx, TY0 + TP, z - 4.5 + mz, TX1 - TP + mx, TY1 - TP, z - 1.5 + mz, '#34d399');
-    box(TX0 + TP + mx, TY0 + TP, z - 1.5 + mz, MAG_X - GI + mx, TY1 - TP, z + 6 + mz, '#10b981', { alpha: 0.6 });
-    box(MAG_X + GI + mx, TY0 + TP, z - 1.5 + mz, TX1 - TP + mx, TY1 - TP, z + 6 + mz, '#10b981', { alpha: 0.6 });
+    box(TEL.combs.left[1] + mx, combY0, z - 4.5 + mz, MAG_X - PLATE + 6 + mx, combY1, z - 1.5 + mz, '#34d399');
+    box(MAG_X + PLATE - 6 + mx, combY0, z - 4.5 + mz, TEL.combs.right[0] + mx, combY1, z - 1.5 + mz, '#34d399');
     if (P.slots[k]) plateMesh(MAG_X + mx, MAG_Y, z + mz, P.slots[k]);
   });
-  pin([MAG_X + mx, 140, 320 + mz], '2 · Plattenregal (oben)', '4 Fächer · rechts neben P2S', 2);
-  if (e > 0.03) guide([MAG_X, 0, 320], [MAG_X + mx, 0, 320 + mz], '#10b981');
+  pin([MAG_X + mx, MAG_Y + 140, LID + 8 + mz], '2 · Plattenregal (oben)', '4 Fächer · im Schrank', 2);
+  if (e > 0.03) guide([MAG_X, MAG_Y, LID], [MAG_X + mx, MAG_Y, LID + mz], '#10b981');
 
-  // ---- Schritt 4: IPA-Waschstation (im Kompakt-Turm unten, Wanne auf Sockel) ----
+  // ---- Schritt 4: IPA-Waschstation (im Schrank unten, Wanne auf Sockel) ----
+  { // eigener Block für die Hilfsgrößen der Wäsche
   const WL = WASH.base_lift;
   const wx = 140 * e, wy = 160 * e;
-  // PETG-Waschwanne aus zwei Hälften (4a/4b, zusammen 266 × 162 × 64 mm, Fuge bei X = 360)
-  box(227 + wx, -81 + wy, 0, 493 + wx, 81 + wy, WL, '#7c3aed', { alpha: 0.35 });          // Wannensockel (6 Füße 4g)
-  box(227 + wx, -81 + wy, WL, 493 + wx, 81 + wy, WL + 42, '#4c1d95', { alpha: 0.75 });
-  box(227 + wx, 75 + wy, WL, 493 + wx, 81 + wy, WL + 32, '#4c1d95');             // Abgesenkte Einlauflippe vorne
-  box(237 + wx, -75 + wy, 4, 483 + wx, 75 + wy, 12, '#06b6d4', { alpha: 0.45, edge: false }); // IPA-Rest in der Wanne
-  // 2 gegenläufige Mikrofaser-Walzen (Ø 24 × 246 mm, Achse Z = 32 mm)
-  cyl([237 + wx, -45 + wy, WL + 32], 'x', 12, 246, '#c084fc', { stripe: '#7e22ce', rot: P.roll }, 16);
-  cyl([237 + wx,  45 + wy, WL + 32], 'x', 12, 246, '#c084fc', { stripe: '#7e22ce', rot: -P.roll }, 16);
-  // Anbauten rechts außen: Peristaltikpumpe, IPA-Vorratsflasche, 5015 Radiallüfter
-  box(519 + wx, -65 + wy, 0, 559 + wx, -5 + wy, 48, '#6d28d9');                  // 12V Dosierpumpe (außen am Turm)
-  cyl([539 + wx, 30 + wy, 0], 'z', 18, 64, '#e0f2fe', { alpha: 0.65 }, 14);        // 250 ml IPA-Flasche
-  box(519 + wx, 65 + wy, WL + 12, 559 + wx, 130 + wy, WL + 66, '#4c1d95');       // 5015 Lüfter + Düse
-  [-45, 45].forEach(ry => box(493 + wx, ry - 6 + wy, WL + 27, 543 + wx, ry + 6 + wy, WL + 37, '#111827')); // 2× N20 rechts
-  if (P.spray) effects.push({ type: 'spray', x: wx, y: wy });
-  if (P.fan) effects.push({ type: 'fan', x: wx, y: wy });
-  pin([MAG_X + wx, 140 + wy, WL + 64], '4 · Waschstation (unten)', 'direkt unter Plattenregal', 4);
-  if (e > 0.03) guide([MAG_X, 140, WL + 32], [MAG_X + wx, 140 + wy, WL + 32], '#a855f7');
+  // Die Teile sind um die alte Turmmitte X 360 gezeichnet; im Schrank steht die Wanne unter der Plattenmitte.
+  const ox = TEL.wash.x[0] - 230 + wx, oy = MAG_Y + wy;
+  // PETG-Waschwanne aus zwei Hälften (4a/4b, zusammen 260 × 162 × 64 mm, Fuge bei X = 360)
+  box(230 + ox, -81 + oy, 0, 490 + ox, 81 + oy, WL, '#7c3aed', { alpha: 0.35 });          // Wannensockel (6 Füße 4g)
+  box(230 + ox, -81 + oy, WL, 490 + ox, 81 + oy, WL + 42, '#4c1d95', { alpha: 0.75 });
+  box(230 + ox, 75 + oy, WL, 490 + ox, 81 + oy, WL + 32, '#4c1d95');             // Abgesenkte Einlauflippe vorne
+  box(240 + ox, -75 + oy, WL + 9, 457 + ox, 75 + oy, WL + 17, '#06b6d4', { alpha: 0.45, edge: false }); // IPA im Bad
+  box(457 + ox, -81 + oy, WL, 462 + ox, 81 + oy, WL + 42, '#4c1d95');           // Trennwand mit 2 Wellendichtringen
+  // 2 gegenläufige Mikrofaser-Walzen (Ø 24 × 215 mm, Achse Z = 32 mm über dem Wannenboden)
+  cyl([241 + ox, -45 + oy, WL + 32], 'x', 12, 215, '#c084fc', { stripe: '#7e22ce', rot: P.roll }, 16);
+  cyl([241 + ox,  45 + oy, WL + 32], 'x', 12, 215, '#c084fc', { stripe: '#7e22ce', rot: -P.roll }, 16);
+  // Trockene Getriebekammer rechts: Querwelle Ø5 (Y) mit 2 gekreuzten Schrägradpaaren 1:1, N20 hinter der Rückwand
+  cyl([471.5 + ox, -100 + oy, WL + 17.9], 'y', 2.5, 180, '#9ca3af', {}, 10);
+  [-45, 45].forEach(ry => {
+    cyl([468.5 + ox, ry + oy, WL + 32], 'x', 8, 6, '#f59e0b', {}, 12);                  // Walzenrad 4i/4j
+    cyl([471.5 + ox, ry - 3 + oy, WL + 17.9], 'y', 8, 6, '#f59e0b', {}, 12);            // Wellenrad 4k/4l
+  });
+  box(454.5 + ox, -111 + oy, WL + 6, 488.5 + ox, -85 + oy, WL + 30, '#4c1d95');   // N20-Halter 4c am Lagerbock
+  box(465.5 + ox, -138 + oy, WL + 12, 477.5 + ox, -111 + oy, WL + 24, '#111827'); // N20 (ein Motor für beide Walzen)
+  // Pumpe und IPA-Flasche rechts außen am Schrank (innen fahren die Y-Teleskope), 5015-Lüfter hinter der Wanne unter
+  // dem Trennboden, er bläst nach vorne über die Platte (Lage gezeichnet, noch nicht konstruiert)
+  const CX1 = TEL.cabinet.x[1];
+  box(CX1 + 6 + wx, MAG_Y - 125 + wy, 0, CX1 + 46 + wx, MAG_Y - 65 + wy, 48, '#6d28d9');          // 12V Dosierpumpe
+  cyl([CX1 + 26 + wx, MAG_Y - 30 + wy, 0], 'z', 18, 64, '#e0f2fe', { alpha: 0.65 }, 14);           // 250 ml IPA-Flasche
+  box(MAG_X - 75 + wx, TEL.cabinet.y[0] + TEL.profile + 4 + wy, WASH_Z + 6, MAG_X + 75 + wx, MAG_Y - PLATE - 25 + wy, TEL.divider_z[0] - 2, '#4c1d95'); // 5015 + Breitschlitzdüse
+  if (P.spray) effects.push({ type: 'spray', x: wx, y: oy });
+  if (P.fan) effects.push({ type: 'fan', x: wx, y: oy });
+  pin([MAG_X + wx, MAG_Y + 120 + wy, WL + 64], '4 · Waschstation (unten)', 'unter dem Trennboden', 4);
+  if (e > 0.03) guide([MAG_X, MAG_Y, WL + 32], [MAG_X + wx, MAG_Y + wy, WL + 32], '#a855f7');
+  }
 
-  // ---- 6. Schritt 3: 3-Achs-Wechsler-Shuttle (Stabiler Portalrahmen bei Y = 575 mm) ----
-  const sy = 140 * e, cx = P.cx, sz = P.sz, gy = P.gy;
-  // Bodenverbindung & Maschinenfüße (verbindet Drucker- und Portalstand)
-  box(-162, 360, 0, -142, RAIL_Y + 10 + sy, 20, '#334155');
-  box(505, 360, 0, 525, RAIL_Y + 10 + sy, 20, '#334155');
-  box(-162, RAIL_Y - 10 + sy, 0, 525, RAIL_Y + 10 + sy, 20, '#334155');
-  // 2 Vertikal-Steher (2020 Alu, 335 mm)
-  box(-162, RAIL_Y - 10 + sy, 20, -142, RAIL_Y + 10 + sy, 335, '#475569');
-  box(505, RAIL_Y - 10 + sy, 20, 525, RAIL_Y + 10 + sy, 335, '#475569');
-  // Oberer Portal-Querträger (Sturzbalken bei Z = 335 mm)
-  box(-162, RAIL_Y - 10 + sy, 315, 525, RAIL_Y + 10 + sy, 335, '#334155');
-  // MGN12H Linearschienen an beiden Stehern
-  box(-142, RAIL_Y - 6 + sy, 30, -136, RAIL_Y + 6 + sy, 315, '#cbd5e1');
-  box(499, RAIL_Y - 6 + sy, 30, 505, RAIL_Y + 6 + sy, 315, '#cbd5e1');
-  // Fahrbarer horizontaler X-Querträger (fährt in Z mit)
-  box(-158, RAIL_Y - 10 + sy, sz + 6, 521, RAIL_Y + 10 + sy, sz + 26, '#64748b');
-  box(-150, RAIL_Y - 14 + sy, sz + 12, 510, RAIL_Y - 10 + sy, sz + 20, '#cbd5e1'); // MGN12H Führung
-  // X-Schlitten
-  box(cx - 24, RAIL_Y - 20 + sy, sz - 6, cx + 24, RAIL_Y + 16 + sy, sz + 32, '#1e293b');
-  // Y-Teleskoparm
-  box(cx - 8, gy + sy, sz + 2, cx + 8, RAIL_Y - 20 + sy, sz + 8, '#cbd5e1');
-  // Greifbacke mit 12V Elektromagnet
-  box(cx - 30, gy - 8 + sy, sz - 4, cx + 30, gy + sy, sz + 8, '#0284c7');
-  cyl([cx, gy - 4 + sy, sz + 2], 'z', 9, 8, '#e2e8f0', {}, 12);                     // Haftmagnet
-  if (P.moving) plateMesh(P.moving.pos[0], P.moving.pos[1], P.moving.pos[2], P.moving.plate, P.moving.state);
-  pin([cx, RAIL_Y + sy, sz + 34], '3 · Wechsler-Shuttle', 'X-Schlitten · Y-Arm · Z-Hub (Y = 575)', 3);
-  if (e > 0.03) guide([180, RAIL_Y, 150], [180, RAIL_Y + sy, 150], '#38bdf8');
+  // ---- 6. Schritt 3: Schrank-Teleskop (Z-Hub an den Frontpfosten, Y-Teleskop, X-Querauszug, Gabelwagen) ----
+  // In Ruhe steckt alles im Parkfach unter Fach 1 und schließt bündig mit der Schrankfront ab.
+  const S = TEL.stack, sy = 230 * e;
+  const tel = P.tel ?? 0, tine = P.sz - TEL.tine_below_plate, tip = tipY(tel) + sy, fx = P.cx;
+  const [cy0f, cy1f] = TEL.cabinet.y;
+  // Z-Schienen und Z-Wagen an der Rückseite der Frontpfosten
+  const zyB = cy1f - TEL.profile, ZC = TEL.z_carriage;
+  ['left', 'right'].forEach(side => {
+    const [px0, px1] = TEL.posts[side], [zx0, zx1] = ZC.x ? ZC.x[side] : [px0 - 2, px1 + 2];
+    const zc = tine + (side === 'left' && ZC.dz_left !== undefined ? ZC.dz_left : ZC.dz);
+    box(px0 + 4, zyB - 8, TEL.cabinet.floor_top, px1 - 4, zyB, TEL.cabinet.floor_top + 300, '#cbd5e1');
+    box(zx0, zyB - 21 + sy, zc - ZC.half, zx1, zyB - 8 + sy, zc + ZC.half, '#0f172a');
+  });
+  // Y-Teleskope je Seite: drei Stufen nebeneinander mit MGN9H dazwischen. Stufe 0 sitzt am Hubwerk und endet hinter
+  // dem Z-Wagen, Stufe 1 fährt den halben Weg, Stufe 2 mit der Brücke den ganzen.
+  const [sz0, sz1] = TEL.stages.z, D = TEL.drive;
+  ['left', 'right'].forEach(side => {
+    const bars = TEL.stages['bars_' + side];
+    if (!bars) {
+      const [x0, x1] = TEL.stages[side], band = (sz1 - sz0) / 3;
+      [0, 1, 2].forEach(n => box(x0, TEL.y_stage_back + tel * n / 2 + sy, tine + sz0 + band * n, x1, cy1f + tel * n / 2 + sy,
+        tine + sz0 + band * (n + 1) - 1, ['#64748b', '#94a3b8', '#cbd5e1'][n]));
+      return;
+    }
+    bars.forEach(([x0, x1], n) => {
+      const y1 = n === 0 ? TEL.stages.bar0_front : cy1f;
+      box(x0, TEL.y_stage_back + tel * n / 2 + sy, tine + sz0, x1, y1 + tel * n / 2 + sy, tine + sz1,
+        ['#64748b', '#94a3b8', '#cbd5e1'][n]);
+    });
+    // 1:2-Umlenkrollen unter beiden Enden von Stufe 1 (an den Alu-Endwinkeln)
+    if (D && D.pulley) {
+      const px = D.pulley.x[side === 'left' ? 0 : 1];
+      D.pulley.y.forEach(py => cyl([px, py + tel / 2 + sy, tine + D.pulley.z[0]], 'z', D.pulley.r, D.pulley.z[1] - D.pulley.z[0], '#ef4444', {}, 20));
+    }
+    // Zahnstange auf Stufe 1 (außen, oberes Band)
+    const [r0, r1] = bars[1], rx = side === 'left' ? [r0 - 1.4, r0] : [r1, r1 + 1.4];
+    box(rx[0], TEL.y_stage_back + tel / 2 + sy, tine + D.rack_z[0] + 3.5, rx[1], cy1f + tel / 2 + sy, tine + D.rack_z[1] - 3.5, '#f59e0b');
+  });
+  if (D) {
+    // feste Sechskantwellen (Y-Antrieb) und Z-Spindeln vom Boden bis ins Dachfach, Ritzel fährt an der Hubwange mit
+    const zTop = TEL.cabinet.roof_z ? TEL.cabinet.roof_z[1] : TEL.cabinet.lid_z;
+    D.hex.forEach(([hx, hy]) => {
+      cyl([hx, hy + sy, TEL.cabinet.floor_top], 'z', D.hex_r, zTop - TEL.cabinet.floor_top, '#a3a3a3', {}, 6);
+      cyl([hx, hy + sy, tine + D.rack_z[0]], 'z', D.pinion_r, D.rack_z[1] - D.rack_z[0], '#f59e0b', {}, 24);
+    });
+    D.screw.forEach(([qx, qy]) => cyl([qx, qy + sy, TEL.cabinet.floor_top], 'z', D.screw_r, zTop - TEL.cabinet.floor_top, '#d4d4d8', {}, 14));
+    // Dachfach mit den Riemen für Z und Y, darauf zwei NEMA17
+    if (TEL.cabinet.roof_z) {
+      const [rz0, rz1] = TEL.cabinet.roof_z, [cx0, cx1] = TEL.cabinet.x;
+      box(cx0, cy0f + sy, rz1 - 6, cx1, cy1f + sy, rz1, '#334155', { alpha: 0.5 });
+      [[D.hex[0][1], '#f59e0b'], [D.screw[0][1], '#22d3ee']].forEach(([by, col], k) =>
+        box(D.screw[0][0] - 8, by - 3 + sy, rz0 + 6 + k * 10, D.screw[1][0] + 8, by + 3 + sy, rz0 + 12 + k * 10, col));
+      [MAG_X - 60, MAG_X + 20].forEach(mx => box(mx, D.hex[0][1] - 21 + sy, rz1, mx + 42, D.hex[0][1] + 21 + sy, TEL.cabinet.height, '#111827'));
+    }
+  }
+  // Brücke (2020) vorne über beide Teleskope, davor der zweistufige X-Querauszug
+  const yX = tip + S.tine + S.carrier, yB = yX + S.x_tel;
+  const bx0 = TEL.stages.bars_left ? TEL.stages.bars_left[2][0] : TEL.stages.left[0];
+  const bx1 = D && D.bridge_x ? D.bridge_x[1] : (TEL.stages.bars_right ? TEL.stages.bars_right[2][1] : TEL.stages.right[1]);
+  box(bx0, yB, tine + S.bridge_z[0], bx1, yB + S.bridge, tine + S.bridge_z[1], '#475569');
+  if (D) box(D.x_motor_x[0], yB + D.x_motor_dy[0], tine + D.x_motor_z[0], D.x_motor_x[1], yB + D.x_motor_dy[1],
+    tine + D.x_motor_z[1], '#111827');   // NEMA11 für X hinten auf der Brücke
+  const xl = TEL.stages.left[1], xr = TEL.stages.right[0], shift = MAG_X - fx;
+  [0, 1, 2].forEach(n => box(xl - shift * n / 2, yX + S.x_tel * n / 3, tine + S.x_tel_z[0], xr - shift * n / 2,
+    yX + S.x_tel * (n + 1) / 3 - 1, tine + S.x_tel_z[1], ['#64748b', '#94a3b8', '#cbd5e1'][n]));
+  // Flacher Gabelwagen, Haken-Servo liegt flach daneben, zwei Alu-Zinken nach hinten
+  const [fh0, fh1] = S.fork_half;
+  box(fx - fh0, tip + S.tine, tine + S.fork_z[0], fx + fh1, yX, tine + S.fork_z[1], '#1e293b');
+  box(fx + fh1 - 46, tip + S.tine - 26, tine, fx + fh1 - 6, tip + S.tine, tine + 24.7, '#2563eb');   // STS3215 flach
+  [-76, 76].forEach(off => box(fx + off - 10, tip, tine - 5, fx + off + 10, tip + S.tine, tine, '#cbd5e1'));
+  // Hakenschlitten mit Haftmagnet: greift die Plattenvorderkante, Hub 263 mm
+  const magY = tip - TEL.jaw_offset + TEL.hook_stroke - (P.hook ?? 0) + PLATE - 12;
+  box(fx - 30, magY - 14, tine, fx + 30, magY + 26, tine + 10, '#d97706');
+  cyl([fx, magY, tine + 0.6], 'z', 12.5, 20, P.magnet ? '#f87171' : '#e2e8f0', {}, 14);
+  if (P.moving) plateMesh(P.moving.pos[0], P.moving.pos[1] + sy, P.moving.pos[2], P.moving.plate, P.moving.state);
+  pin([TEL.stages.right[1], cy1f + tel + sy, tine + 40], '3 · Schrank-Teleskop', 'parkt bündig · 2× NEMA17 im Dach, NEMA11 für X', 3);
+  if (e > 0.03) guide([MAG_X, cy1f, tine], [MAG_X, cy1f + sy, tine], '#38bdf8');
 }
 
 // ============================================================================
@@ -999,43 +2408,41 @@ function getDimensions(P) {
       { p0: [-PW, PD, 0], p1: [PW, PD, 0], off: [0, 60, 0], label: '392 mm (P2S Breite)', col: '#38bdf8' },
       { p0: [-PW, -PD, 0], p1: [-PW, PD, 0], off: [-70, 0, 0], label: '406 mm (P2S Tiefe)', col: '#38bdf8' },
       { p0: [-PW, -PD, 0], p1: [-PW, -PD, PH], off: [-70, -40, 0], label: '478 mm (P2S Höhe)', col: '#38bdf8' },
-      { p0: [207, 145, 0], p1: [513, 145, 0], off: [0, 60, 0], label: 'Turmbreite 306 mm (innen 266)', col: '#34d399' },
-      { p0: [513, 145, 0], p1: [513, 145, 320], off: [60, 0, 0], label: 'Turmhöhe 320 mm', col: '#34d399' },
-      { p0: [PW, 145, 0], p1: [207, 145, 0], off: [0, 60, 0], label: '11 mm Freiraum', col: '#a7f3d0' },
-      { p0: [0, PD, 0], p1: [0, RAIL_Y, 0], off: [-55, 0, 0], label: 'Schiene Y = 575 mm', col: '#38bdf8' },
-      { p0: [-160, RAIL_Y, 335], p1: [525, RAIL_Y, 335], off: [0, 45, 25], label: 'Portalbreite 685 mm', col: '#38bdf8' }
+      { p0: [TEL.cabinet.x[0], TEL.cabinet.y[1], 0], p1: [TEL.cabinet.x[1], TEL.cabinet.y[1], 0], off: [0, 60, 0], label: `Schrankbreite ${(TEL.cabinet.x[1] - TEL.cabinet.x[0]).toFixed(1).replace('.', ',')} mm`, col: '#34d399' },
+      { p0: [TEL.cabinet.x[1], TEL.cabinet.y[1], 0], p1: [TEL.cabinet.x[1], TEL.cabinet.y[1], TEL.cabinet.lid_z + 8], off: [60, 0, 0], label: 'Schrankhöhe 320 mm', col: '#34d399' },
+      { p0: [PW, TEL.cabinet.y[1], 0], p1: [TEL.cabinet.x[0], TEL.cabinet.y[1], 0], off: [0, 60, 0], label: '11 mm Freiraum', col: '#a7f3d0' },
+      { p0: [TEL.cabinet.x[1], TEL.cabinet.y[0], 0], p1: [TEL.cabinet.x[1], TEL.cabinet.y[1], 0], off: [70, 0, 0], label: `Schranktiefe ${(TEL.cabinet.y[1] - TEL.cabinet.y[0]).toFixed(0)} mm, Front bündig mit dem P2S`, col: '#34d399' },
+      { p0: [-PW, -PD, 0], p1: [-PW, PD, 0], off: [-95, 0, 0], label: 'Gesamttiefe in Ruhe 406 mm: vorne steht nichts heraus', col: '#38bdf8' }
     );
   } else if (activeStep === 1) { // 2. Baugruppe 1: Tür & Servo
     dims.push(
       { p0: [DOOR.hinge[0], DOOR.hinge[1], DOOR.z1], p1: [DOOR.hinge[0] + DOOR.width, DOOR.hinge[1], DOOR.z1], off: [0, 20, 45], label: 'Türbreite: 353 mm (0°→115°)', col: '#f59e0b' },
       { p0: [-176.5, 205, 0], p1: [-176.5, 558, 0], off: [-55, 0, 0], label: 'Schwenkbogen R = 353 mm (bis Y = 558)', col: '#f59e0b' },
-      { p0: [-176.5, 558, 0], p1: [-176.5, RAIL_Y, 0], off: [-55, 0, 0], label: '17 mm bis Schienenmitte · 7 mm bis Profilkante', col: '#fbbf24' },
+      { p0: [176.5, TEL.cabinet.y[1], 0], p1: [TEL.cabinet.x[0], TEL.cabinet.y[1], 0], off: [0, 45, 0], label: `${(TEL.cabinet.x[0] - 176.5).toFixed(1).replace('.', ',')} mm Tür-Schwenkbogen ↔ Schrank`, col: '#34d399' },
       { p0: [-148, PD, PH + 30], p1: [-148, 210, PH + 30], off: [-110, 0, 15], label: 'Horn schwenkt über die Front, Display frei', col: '#f59e0b' },
       { p0: [-148, 210, PH + 30], p1: [-176.5 + 75, 205, DOOR.z1], off: [20, 35, 30], label: 'Kniehebelstange: 90 mm', col: '#fbbf24' }
     );
   } else if (activeStep === 2) { // 3. Baugruppe 2: Plattenregal
     dims.push(
-      { p0: [207, 145, 153], p1: [513, 145, 153], off: [0, 50, 0], label: 'Regal-Außenbreite: 306 mm (lichte Weite 266)', col: '#34d399' },
-      { p0: [513, -145, 153], p1: [513, 145, 153], off: [55, 0, 0], label: 'Regal-Tiefe: 290 mm', col: '#34d399' },
-      { p0: [513, 0, 153], p1: [513, 0, 320], off: [55, 0, 0], label: 'Regal-Bauhöhe: 167 mm', col: '#34d399' },
-      { p0: [493, -80, 185], p1: [493, -80, 220], off: [45, 0, 0], label: 'Rastermaß: ΔZ = 35 mm', col: '#34d399' },
-      { p0: [MAG_X - PLATE, 0, 220], p1: [MAG_X + PLATE, 0, 220], off: [0, 45, 20], label: 'Federstahlplatte: 257 × 257 mm', col: '#fbbf24' }
+      { p0: [TEL.combs.left[1], MAG_Y + PLATE, SLOT_Z[3] + 10], p1: [TEL.combs.right[0], MAG_Y + PLATE, SLOT_Z[3] + 10], off: [0, 45, 0], label: `Plattenführung zwischen den Kämmen: ${(TEL.combs.right[0] - TEL.combs.left[1]).toFixed(1).replace('.', ',')} mm`, col: '#34d399' },
+      { p0: [TEL.combs.right[1], MAG_Y - 80, 185], p1: [TEL.combs.right[1], MAG_Y - 80, 220], off: [45, 0, 0], label: 'Rastermaß: ΔZ = 35 mm', col: '#34d399' },
+      { p0: [TEL.cabinet.x[1], TEL.cabinet.y[1], TEL.divider_z[1]], p1: [TEL.cabinet.x[1], TEL.cabinet.y[1], SLOT_Z[0] - 4.5], off: [55, 0, 0], label: `Parkfach Z ${TEL.divider_z[1]}–${SLOT_Z[0] - 4.5} unter Fach 1`, col: '#38bdf8' },
+      { p0: [MAG_X - PLATE, MAG_Y, 220], p1: [MAG_X + PLATE, MAG_Y, 220], off: [0, 45, 20], label: 'Federstahlplatte: 257 × 257 mm', col: '#fbbf24' }
     );
-  } else if (activeStep === 3) { // 4. Baugruppe 3: Wechsler-Shuttle
+  } else if (activeStep === 3) { // 4. Baugruppe 3: Schrank-Teleskop
+    const cf = TEL.cabinet.y[1], zt = TEL.park_z;
     dims.push(
-      { p0: [-160, RAIL_Y, 335], p1: [525, RAIL_Y, 335], off: [0, 40, 35], label: 'Portalbreite: 685 mm', col: '#38bdf8' },
-      { p0: [525, RAIL_Y, 0], p1: [525, RAIL_Y, 335], off: [50, 0, 0], label: 'Portalhöhe: 335 mm', col: '#38bdf8' },
-      { p0: [0, RAIL_Y, 280], p1: [MAG_X, RAIL_Y, 280], off: [0, -55, -20], label: 'Verfahrweg X = 360 mm (Drucker ↔ Turm)', col: '#38bdf8' },
-      { p0: [MAG_X, 134.5, 240], p1: [MAG_X, 540, 240], off: [50, 0, 0], label: 'Teleskophub Y = 405,5 mm', col: '#38bdf8' },
-      { p0: [0, 558, 20], p1: [0, RAIL_Y, 20], off: [-40, 0, 0], label: '17 mm bis Schienenmitte · 7 mm bis Profilkante', col: '#fbbf24' }
+      { p0: [TEL.stages.right[1], cf, zt], p1: [TEL.stages.right[1], cf + TEL.tel_max, zt], off: [70, 0, 0], label: `Y-Teleskop 2 Stufen: fährt nur beim Wechsel bis Y ${(cf + TEL.tel_max).toFixed(0)} aus`, col: '#38bdf8' },
+      { p0: [0, cf + TEL.tel_traverse, Z_SWAP], p1: [MAG_X, cf + TEL.tel_traverse, Z_SWAP], off: [0, 60, 30], label: `X-Querauszug bis Bettmitte (Hub ${MAG_X.toFixed(0)} mm)`, col: '#38bdf8' },
+      { p0: [TEL.stages.left[0], TEL.tip_park, zt], p1: [TEL.stages.left[0], cf, zt], off: [-70, 0, 0], label: 'Geparkt: Gabel, Querauszug und Brücke im Schrank, bündig mit der Front', col: '#34d399' },
+      { p0: [TEL.cabinet.x[0], cf, 0], p1: [TEL.cabinet.x[0], cf, TEL.cabinet.floor_top + 300], off: [-45, 30, 0], label: 'Z-Hub MGN12H 300 mm an den Frontpfosten', col: '#38bdf8' }
     );
   } else if (activeStep === 4) { // 5. Baugruppe 4: Waschstation
     dims.push(
-      { p0: [230, 140, 0], p1: [490, 140, 0], off: [0, 50, 0], label: 'Wannenbreite: 260 mm', col: '#c084fc' },
-      { p0: [490, -140, 0], p1: [490, 140, 0], off: [55, 0, 0], label: 'Wannentiefe: 280 mm', col: '#c084fc' },
-      { p0: [490, -70, 0], p1: [490, -70, 64], off: [55, 0, 0], label: 'Wannenhöhe: 64 mm', col: '#c084fc' },
-      { p0: [237, 45, 32], p1: [483, 45, 32], off: [0, 40, 20], label: '2× Schrubbwalzen: Ø 24 × 246 mm', col: '#c084fc' },
-      { p0: [360, 45, 0], p1: [360, 45, WASH_Z], off: [-45, 0, 0], label: `Wasch-Arbeitshöhe Z = ${WASH_Z} mm (Sockel ${WASH.base_lift} mm)`, col: '#c084fc' }
+      { p0: [TEL.wash.x[0], TEL.wash.y[1], WASH.base_lift], p1: [TEL.wash.x[1], TEL.wash.y[1], WASH.base_lift], off: [0, 50, 0], label: `Wannenbreite: ${TEL.wash.x[1] - TEL.wash.x[0]} mm`, col: '#c084fc' },
+      { p0: [TEL.wash.x[1], TEL.wash.y[0], WASH.base_lift], p1: [TEL.wash.x[1], TEL.wash.y[1], WASH.base_lift], off: [55, 0, 0], label: `Wannentiefe: ${TEL.wash.y[1] - TEL.wash.y[0]} mm`, col: '#c084fc' },
+      { p0: [TEL.wash.roller_x[0], MAG_Y + 45, WASH.base_lift + 32], p1: [TEL.wash.roller_x[1], MAG_Y + 45, WASH.base_lift + 32], off: [0, 40, 20], label: `2× Schrubbwalzen: Ø 24 × ${(TEL.wash.roller_x[1] - TEL.wash.roller_x[0]).toFixed(0)} mm`, col: '#c084fc' },
+      { p0: [MAG_X, MAG_Y + 45, 0], p1: [MAG_X, MAG_Y + 45, WASH_Z], off: [-45, 0, 0], label: `Wasch-Arbeitshöhe Z = ${WASH_Z} mm (Sockel ${WASH.base_lift} mm)`, col: '#c084fc' }
     );
 
   }
@@ -1150,21 +2557,21 @@ const STEPS = [
     dim: 'Halter 54×42 mm bündig mit der Front, Servo stehend · Schubstange 90 mm Stichmaß · Clip nur außen am Glas · Winkel 0°→115°',
     hw: 'VHB-Band, 2× M3-Kugelgelenk + Mutter, Klemmclip auf der Glasoberkante, KW12 „Tür offen“, GPIO 18 PWM',
     p: 'models_stl/bauteile/tuer_servohalter.stl, tuer_schubstange.stl, tuer_klemmclip.stl, tuer_endschalterhalter.stl' },
-  { t: 'Plattenregal (Kompakt-Turm oben)', c: 'text-emerald-300', tag: '4 Fächer · X = +360', preset: 'magazine',
-    d: 'Oberes Modul des Kompakt-Turms rechts neben dem Bambu Lab P2S (Mitte X = +360 mm, 11 mm Abstand zur rechten P2S-Seitenwand bei X = +196 mm). Vier gedruckte Fachkämme an den Stehern tragen 4 Federstahlplatten (257 × 257 mm); Fach 2 liegt exakt auf der P2S-Bettübergabehöhe (Z = 220 mm). Lichte Weite zwischen den Stehern 266 mm, damit die Platte nach vorne hinausfährt.',
-    dim: 'Außen 306×290 mm (Steher X = 207..513) · 4 Fächer: Z = 185 / 220 / 255 / 290 mm (Raster 35 mm)',
-    hw: '4× Alu-Profil 2020 (L = 320 mm), 8× M5×10 Senkkopf + Nutenstein, 4× Gabellichtschranke TCST2103',
-    p: 'models_stl/bauteile/fachkamm_vorne_rechts/_links.stl, fachkamm_hinten_rechts/_links.stl' },
-  { t: '3-Achs-Wechsler-Shuttle (P2S)', c: 'text-cyan-300', tag: 'X/Y/Z-Portal · Y = 575', preset: 'shuttle',
-    d: 'Wegen der größeren P2S-Gehäusetiefe (406 mm, Türschwenkradius bis Y = 558 mm) auf Y = 575 mm positioniert (17 mm bis zur Schienenmitte, nur 7 mm bis zur Profilkante: siehe Konstruktionsprüfung). X-Achse verfährt zwischen P2S-Mitte (X = 0) und Kompakt-Turm (X = +360 mm); Y-Teleskoparm (Hub 405,5 mm auf MGN9H 500 mm) greift die Plattenvorderkante.',
-    dim: 'X-Träger 685 mm (X = −160..+525) · Z-Steher 2× 335 mm · Y-Teleskoparm: Hub 405,5 mm',
-    hw: 'Alu 2020 (1× 685 mm, 2× 335 mm), MGN12H (600 mm + 2× 300 mm), MGN9H (500 mm), 2× Tr8×2 mit Messingmutter und Reibbremse, 4× NEMA17',
-    p: 'models_stl/bauteile/z_wagenplatte, z_mutterhalter, x_schlitten, y_wagen, greiferkopf, riemenklemme, riemenspanner, motorhalter, endschalterhalter, schaltfahne, kettenaufnahme, z_reibbremse' },
-  { t: 'IPA-Waschstation (Kompakt-Turm unten)', c: 'text-purple-300', tag: 'Sockel 51 mm · Wanne bis Z 93', preset: 'washer',
-    d: 'Sitzt im Untergeschoss des rechten Kompakt-Turms (X = +360 mm, Y = 0 mm) direkt unter dem Plattenregal. Shuttle senkt die verschmutzte Platte auf Z = 95 mm ab und führt sie über 2 Mikrofaser-Walzen (Ø 24 × 246 mm), je eine N20 gegenläufig an der rechten Stirnwand. Die Wanne steht auf sechs 51-mm-Sockeln, sonst läge der X-Träger beim Waschen im Bodenquerholm. Die Wannenwände enden 2 mm unter der Walzenoberkante, damit die Platte darüber läuft.',
-    dim: 'Wanne 266×162×42 mm aus zwei PETG-Hälften (Fuge X = 360) auf 6 Sockeln (51 mm) · 2× Walze Ø24×246 mm (Y = −45 / +45 mm, Achse Z = 83 mm)',
-    hw: '4× Kugellager 608ZZ (8×22×7 mm), 12V Peristaltikpumpe (Relais BCM 6), 2× N20 Getriebemotor (Relais BCM 19), 5015 Lüfter (BCM 13), neutrales Silikon für die Fuge',
-    p: 'models_stl/bauteile/waschwanne_links.stl, waschwanne_rechts.stl, n20_halter.stl, walzenkupplung.stl, luefterduese.stl, schlauchclip.stl, wannensockel_ecke.stl, wannensockel_fuge.stl' },
+  { t: 'Plattenregal (Schrank oben)', c: 'text-emerald-300', tag: '4 Fächer · X = 391', preset: 'magazine',
+    d: 'Oberes Geschoss des Schranks rechts neben dem Bambu Lab P2S (Plattenmitte X = 391,25 mm, Y = 58 mm; 11 mm Abstand zur rechten P2S-Seitenwand). Zwei Fachkämme innen neben den Y-Teleskopen tragen 4 Federstahlplatten (257 × 257 mm); Fach 2 liegt exakt auf der P2S-Bettübergabehöhe (Z = 220 mm). Darunter liegt das Parkfach des Teleskops, darunter der Trennboden zur Wäsche.',
+    dim: 'Schrank 368,5 × 389 × 320 mm (X = 207..575,5, Y = −186..203) · 4 Fächer: Z = 185 / 220 / 255 / 290 mm (Raster 35 mm) · Plattenführung 258,5 mm',
+    hw: '2020-Rahmen, 2 Fachkämme mit Leisten, Trennboden 6 mm, 4× Gabellichtschranke TCST2103',
+    p: 'Die Fachkämme 2a/2b stehen noch auf der alten Turmmitte X = 360 (models_stl/bauteile/fachkamm_*.stl) und werden für den Schrank neu gezeichnet.' },
+  { t: 'Schrank-Teleskop (Standard)', c: 'text-cyan-300', tag: 'parkt bündig · 3× NEMA17', preset: 'shuttle',
+    d: 'Ein Hubwerk (Z, MGN12H und Tr8×2 an der Rückseite der beiden Frontpfosten) trägt je Seite ein zweistufiges Y-Teleskop. Vorne verbindet eine 2020-Brücke beide Teleskope; an ihr hängt der zweistufige X-Querauszug mit dem flachen Gabelwagen, zwei Alu-Zinken (300 mm) und dem Hakenschlitten mit Haftmagnet. Ablauf: Y ausfahren, Z auf Fach-, Wasch- oder Betthöhe, X zur Plattenmitte, Y bis zur Greifstellung, der Haken zieht oder schiebt die Platte. Z und X fahren nur, wenn Gabel und Platte vor Schrank und Drucker stehen. In Ruhe steckt alles im Parkfach unter Fach 1: Vor dem Drucker steht nichts heraus.',
+    dim: `Y-Hub ${TEL.tel_max} mm (bis Y ${(TEL.cabinet.y[1] + TEL.tel_max).toFixed(0)}, nur beim Wechsel) · X-Hub 391 mm bis Bettmitte · Gabel 300 mm + Hakenhub 263 mm · Parkfach Z 126..180,5`,
+    hw: 'Alu 2020, MGN12H (Z an den Frontpfosten, Y-Stufen, X-Querauszug), 2× Tr8×2 über einen Riemen, 3× NEMA17 (X, Y, Z), 1× STS3215 Haken, 12V-Haftmagnet Ø25, Z-Reibbremse',
+    p: 'Maßmodell plate_changer_telescope.py (38 Prüfungen), Treiber TelescopicCabinetDriver. Druckteile gegen das Modell: hubwange_links/rechts, ritzel_44z, lagerkopf_links/rechts, motorhalter_nema11, brueckenwinkel, riemenklemme_teleskop; die Enden von Stufe 1 tragen Alu-Endwinkel mit den 1:2-Rollen (rot). Kleinteile: z_reibbremse, motorhalter, riemenspanner, riemenklemme, endschalterhalter, schaltfahne, kettenaufnahme. Der SCARA-Arm bleibt als Option im Treiber, wird hier aber nicht mehr gezeigt.' },
+  { t: 'IPA-Waschstation (Schrank unten)', c: 'text-purple-300', tag: 'Sockel 51 mm · Wanne bis Z 93', preset: 'washer',
+    d: 'Sitzt im Untergeschoss des Schranks unter dem Trennboden, mittig unter den Platten (X = 391,25 mm, Y = 58 mm). Das Teleskop senkt die verschmutzte Platte auf Z = 95 mm, der Haken schiebt sie über 2 Mikrofaser-Walzen (Ø 24 × 215 mm) und hält sie, während das Teleskop pendelt. Ein N20 hinter der Rückwand treibt eine Querwelle; zwei gekreuzte Schrägradpaare 1:1 in der trockenen Kammer am rechten Ende drehen die Walzen gegenläufig (neben der Wanne fahren die Y-Teleskope). Rechts bleiben 32,5 mm der Platte ungewaschen. Die Wanne steht auf sechs 51-mm-Sockeln, sonst lägen die Y-Teleskope beim Waschen im Bodenrahmen. Die Wannenwände enden 2 mm unter der Walzenoberkante, damit die Platte darüber läuft.',
+    dim: 'Wanne 260×162×42 mm aus zwei PETG-Hälften auf 6 Sockeln (51 mm) · 2× Walze Ø24×215 mm (Y = −45 / +45 mm, Achse Z = 83 mm) · Getriebekammer 19 mm, Trennwand 5 mm',
+    hw: '4× Kugellager 608ZZ (8×22×7 mm), 2× 625ZZ, 2× Wellendichtring 8×14×4 FKM, Querwelle Ø5×180, 12V Peristaltikpumpe (Relais BCM 6), 1× N20 Getriebemotor (Relais BCM 19), 5015 Lüfter (BCM 13), neutrales Silikon für die Fuge',
+    p: 'models_stl/bauteile/waschwanne_links.stl, waschwanne_rechts.stl, n20_halter.stl, antriebskupplung.stl, walzenrad_rechts/links.stl, wellenrad_rechts/links.stl, luefterduese.stl, schlauchclip.stl, wannensockel_ecke.stl, wannensockel_fuge.stl' },
 ];
 
 const stepsEl = document.getElementById('steps');
@@ -1300,10 +2707,11 @@ function liveGaps(pose) {
   if (pose.bedPlate) plates.push([-h, -h, h, h]);
   if (pose.moving) { const [mx, my] = pose.moving.pos; plates.push([mx - h, my - h, mx + h, my + h]); }
   const min = boxes => boxes.length ? Math.min(...boxes.map(bx => segBoxDist(a, b, bx))) : null;
+  const tip = tipY(pose.tel ?? 0), S = TEL.stack, front = S.tine + S.carrier + S.x_tel + S.bridge;
   return {
     plate: min(plates),
-    jaw: min([[pose.cx - 30, pose.gy - 8, pose.cx + 30, pose.gy]]),
-    portal: min([DATA.portal_front]),
+    jaw: min([[pose.cx - S.fork_half[0], tip, pose.cx + S.fork_half[1], tip + front]]),
+    portal: min([[TEL.stages.left[0], TEL.cabinet.y[1], TEL.cabinet.x[1], TEL.cabinet.y[1] + (pose.tel ?? 0)]]),
   };
 }
 
@@ -1319,12 +2727,21 @@ function drawClearance() {
     ctx.fillStyle = 'rgba(245, 158, 11, 0.07)'; ctx.fill();
     ctx.setLineDash([6, 5]); ctx.lineWidth = 1.3; ctx.strokeStyle = 'rgba(245, 158, 11, 0.75)'; ctx.stroke();
   }
-  const f = DATA.portal_front, p0 = project([f[0], f[1], 0.6]), p1 = project([f[2], f[1], 0.6]);
-  if (p0 && p1) { ctx.setLineDash([6, 4]); ctx.strokeStyle = 'rgba(248, 113, 113, 0.9)'; ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke(); }
+  // Fläche, die das ausgefahrene Teleskop vor dem Schrank belegt: nur während eines Wechsels und in Schritt 3
+  if (action || activeStep === 3) {
+    const x0 = TEL.stages.left[0], x1 = TEL.cabinet.x[1], y0 = TEL.cabinet.y[1], y1 = y0 + TEL.tel_max;
+    const pts = [[x0, y0, 0.6], [x1, y0, 0.6], [x1, y1, 0.6], [x0, y1, 0.6]].map(project);
+    if (pts.every(Boolean)) {
+      ctx.setLineDash([6, 4]); ctx.strokeStyle = 'rgba(52, 211, 153, 0.9)';
+      ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.closePath(); ctx.stroke();
+    }
+  }
   ctx.restore();
-  const door = CHECKS.find(c => c.id === 'door_portal');
-  if (door) drawDim([f[0], f[1] - door.value, 0.6], [f[0], f[1], 0.6], `${door.value} mm Tür ↔ Profil`,
-    { offset: [-70, 0, 0], color: door.status === 'ok' ? '#34d399' : '#fbbf24' });
+  const doorChk = CHECKS.find(c => c.id === 'cabinet_door');
+  if (doorChk) {
+    drawDim([TEL.cabinet.x[0] - doorChk.value, TEL.cabinet.y[1], 0.6], [TEL.cabinet.x[0], TEL.cabinet.y[1], 0.6], `${doorChk.value} mm Tür ↔ Schrank`,
+      { offset: [0, -45, 0], color: doorChk.status === 'ok' ? '#34d399' : '#fbbf24' });
+  }
 }
 
 let pathCache = null;
@@ -1384,7 +2801,7 @@ PHASES.forEach((p, i) => {
   phaseList.appendChild(li);
 });
 
-const LIVE_ROWS = [['x', 'Shuttle X'], ['y', 'Backe Y'], ['z', 'Shuttle Z'], ['bed', 'Bett Z'], ['door', 'Tür'], ['gplate', 'Tür ↔ Platte'], ['gjaw', 'Tür ↔ Backe'], ['gportal', 'Tür ↔ Profil']];
+const LIVE_ROWS = [['x', 'Gabel X'], ['y', 'Gabelspitze Y'], ['z', 'Hub Z'], ['bed', 'Bett Z'], ['door', 'Tür'], ['gplate', 'Tür ↔ Platte'], ['gjaw', 'Tür ↔ Gabel'], ['gportal', 'Tür ↔ Teleskop']];
 const liveEl = {};
 for (const [id, label] of LIVE_ROWS) {
   const k = document.createElement('span'); k.className = 'k'; k.textContent = label;

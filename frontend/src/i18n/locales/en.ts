@@ -2357,6 +2357,7 @@ export default {
       doorStatusCheck: 'Check door sensor',
       autoOnlyWithQueue: 'Only when a job is waiting',
       autoConfirmClear: 'Confirm plate clear automatically (camera)',
+      autoUsePlateStation: 'Use telescopic cabinet / plate station',
       firstLayerInspector: 'First-layer inspector (camera)',
       firstLayerAutoPause: 'Pause the print on warning',
     },

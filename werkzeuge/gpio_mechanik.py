@@ -54,9 +54,9 @@ DEFAULT_PINS = {
     "motor_z_step": 22,
     "motor_z_dir": 10,
     "motors_enable": 9,  # HIGH = Motoren stromlos
-    "washer_pump": 6,    # Relais fuer IPA-Peristaltikpumpe (Pin 31; frueher 26, doppelt mit dem Not-Halt)
-    "washer_roller": 19, # Relais/Treiber fuer Reinigungswalzen (Pin 35)
-    "washer_fan": 13,    # Relais fuer Trocknungsgeblaese (Pin 33)
+    "washer_pump": 6,  # Relais fuer IPA-Peristaltikpumpe (Pin 31; frueher 26, doppelt mit dem Not-Halt)
+    "washer_roller": 19,  # Relais/Treiber fuer Reinigungswalzen (Pin 35)
+    "washer_fan": 13,  # Relais fuer Trocknungsgeblaese (Pin 33)
 }
 
 SERVO_DEFAULTS = {
@@ -122,7 +122,17 @@ class Mechanik:
         g.setwarnings(False)
         for name in ("endstop_open", "endstop_closed", "plate_sensor"):
             g.setup(p[name], g.IN, pull_up_down=g.PUD_UP)
-        out_names = ("door_servo", "motor_x_step", "motor_x_dir", "motor_z_step", "motor_z_dir", "motors_enable", "washer_pump", "washer_roller", "washer_fan")
+        out_names = (
+            "door_servo",
+            "motor_x_step",
+            "motor_x_dir",
+            "motor_z_step",
+            "motor_z_dir",
+            "motors_enable",
+            "washer_pump",
+            "washer_roller",
+            "washer_fan",
+        )
         for name in out_names:
             if name in p:
                 g.setup(p[name], g.OUT)
@@ -235,17 +245,25 @@ class Mechanik:
         self._pwm.ChangeDutyCycle(0)
         print("STOP:OK")
 
-    def swap(self) -> bool:
-        """Plattenwechsel: bewusst verweigert, bis die Mechanik vermessen ist.
+    def swap(self, *, use_station: bool = False) -> bool:
+        """Plattenwechsel: bewusst verweigert für reine GPIO-Blindspeisung, oder über PlateStation/Teleskop."""
+        if use_station:
+            import asyncio
 
-        Die Bewegungsfolge (Wege, Schrittzahlen, Reihenfolge) hängt von der fertigen Mechanik ab. Früher
-        standen hier erfundene Schrittzahlen; die würden Motoren blind gegen Anschläge fahren lassen.
-        Der Ablauf samt Sperren ist in ``backend/app/services/plate_changer.py`` beschrieben und läuft
-        bisher nur als Simulation.
-        """
+            from backend.app.services.plate_station_service import get_plate_station
+
+            station = get_plate_station()
+            try:
+                res = asyncio.run(station.swap_plate())
+                print(f"SWAP:OK {res.get('status', 'ok')}")
+                return True
+            except Exception as exc:
+                print(f"FEHLER: Schrank-Teleskop-Wechsel fehlgeschlagen: {exc}", file=sys.stderr)
+                return False
+
         print(
-            "FEHLER: Plattenwechsel ist für die GPIO-Variante noch nicht umgesetzt. Die Bewegungsfolge hängt von der "
-            "fertigen Mechanik ab und muss erst vermessen werden; bis dahin bewegt das Skript keine Motoren blind.",
+            "FEHLER: Plattenwechsel ist für die reine GPIO-Variante noch nicht umgesetzt. Nutzen Sie die voll "
+            "integrierte Schrank-Teleskop-Station (in auto_plate_change use_plate_station: true oder CLI swap --station).",
             file=sys.stderr,
         )
         return False
@@ -280,9 +298,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="GPIO-Treiber für Tür und Plattenwechsler (PrintLab)")
     parser.add_argument(
         "command",
-        choices=["door_open", "door_close", "door_check", "stop", "swap", "wash", "status", "pins", "servo", "selftest"],
+        choices=[
+            "door_open",
+            "door_close",
+            "door_check",
+            "stop",
+            "swap",
+            "wash",
+            "status",
+            "pins",
+            "servo",
+            "selftest",
+        ],
     )
     parser.add_argument("value", nargs="?", type=float, help="servo: Winkel in Grad")
+    parser.add_argument("--station", action="store_true", help="swap über Telescopic PlateStation ausführen")
     args = parser.parse_args(argv)
 
     try:
@@ -306,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
             mech.stop()
             return 0
         if args.command == "swap":
-            return 0 if mech.swap() else 1
+            return 0 if mech.swap(use_station=bool(getattr(args, "station", False))) else 1
         if args.command == "selftest":
             mech.selftest()
             return 0
