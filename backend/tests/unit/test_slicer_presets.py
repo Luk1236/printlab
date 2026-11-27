@@ -526,6 +526,30 @@ class TestFetchCloudPresets:
         assert names == ["My X1C", "Bambu X1C Stock"]
 
     @pytest.mark.asyncio
+    async def test_null_sections_do_not_crash_the_slice_dialog(self):
+        """Die Cloud liefert leere Bereiche als null; das ließ die Preset-Liste mit 500 abstürzen (Pi, 27.11.2026)."""
+        sp._cloud_cache.clear()
+        cloud_mock = MagicMock()
+        cloud_mock.set_token = MagicMock()
+        cloud_mock.get_slicer_settings = AsyncMock(
+            return_value={
+                "printer": None,
+                "print": {"private": None, "public": [{"setting_id": "GP1", "name": "0.20mm Standard"}]},
+                "filament": {"private": [{"setting_id": "PFU1", "name": "Mein PLA"}], "public": None},
+            }
+        )
+        cloud_mock.close = AsyncMock()
+        with (
+            patch.object(sp, "get_stored_token", AsyncMock(return_value=("tok", None, None))),
+            patch.object(sp, "BambuCloudService", return_value=cloud_mock),
+        ):
+            slots, status = await sp._fetch_cloud_presets(MagicMock(), _user_with_cloud_auth())
+        assert status == "ok"
+        assert slots["printer"] == []
+        assert [p.name for p in slots["process"]] == ["0.20mm Standard"]
+        assert [p.name for p in slots["filament"]] == ["Mein PLA"]
+
+    @pytest.mark.asyncio
     async def test_cache_hit_skips_cloud_call(self):
         """A second call within TTL must reuse the cached slots and NOT
         hit Bambu Cloud again."""

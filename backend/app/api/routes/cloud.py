@@ -1282,7 +1282,7 @@ async def get_filament_id_map(
 
     try:
         data = await cloud.get_slicer_settings()
-        custom_presets = data.get("filament", {}).get("private", [])
+        custom_presets = (data.get("filament") or {}).get("private") or []  # die Cloud liefert auch null
 
         result: dict[str, str] = {}
         for preset in custom_presets:

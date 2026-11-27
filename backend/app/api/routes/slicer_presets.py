@@ -150,7 +150,8 @@ async def _fetch_cloud_presets(
 
         slots = _empty_slots()
         for cloud_type, slot in _CLOUD_TYPE_TO_SLOT.items():
-            type_data = raw.get(cloud_type, {})
+            # Leere Bereiche kommen von der Cloud als null statt {} oder []: Das ließ den Slice-Dialog abstürzen.
+            type_data = raw.get(cloud_type) or {}
             # The cloud splits presets into "private" (the user's own) and "public"
             # (Bambu's stock cloud presets). Both are valid choices — surface them
             # in the natural order private → public so a user's customisations
@@ -158,7 +159,7 @@ async def _fetch_cloud_presets(
             # that share names with private ones get deduped out within the cloud
             # tier itself.
             seen_names: set[str] = set()
-            for entry in type_data.get("private", []) + type_data.get("public", []):
+            for entry in (type_data.get("private") or []) + (type_data.get("public") or []):
                 name = entry.get("name")
                 setting_id = entry.get("setting_id") or entry.get("id")
                 if not name or not setting_id or name in seen_names:
