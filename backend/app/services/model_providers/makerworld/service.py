@@ -624,7 +624,9 @@ class MakerWorldService(ProviderService):
                     raise MakerWorldForbiddenError(upstream or f"Bambu Lab verweigerte Zugriff auf Profil {profile_id}")
                 if response.status_code == 200:
                     break
-                if response.status_code not in (400, 404):
+                # 400/422 ("Invalid input parameters") heißt: diese Form der Anfrage passt nicht zum Profil, also die
+                # nächste Variante probieren. Früher brach 422 sofort ab, ohne die übrigen Varianten zu versuchen.
+                if response.status_code not in (400, 404, 422):
                     break
             if response is not None and response.status_code == 200:
                 break

@@ -1050,3 +1050,37 @@ class TestSharedHttpClient:
         assert svc._owns_client is True
         await svc.close()
         assert svc._client.is_closed
+
+
+class TestProfileDownloadFallbackOn422:
+    """Bambu lehnt eine Form der Anfrage mit 422 "Invalid input parameters" ab (gemeldet für Profil 2806910).
+
+    Früher brach PrintLab dann sofort ab, statt die übrigen Varianten (design_id, profile_id, ohne Parameter) zu probieren.
+    """
+
+    @pytest.mark.asyncio
+    async def test_422_tries_the_next_query_variant(self):
+        svc = MakerWorldService(client=MagicMock(spec=httpx.AsyncClient), auth_token="tok")
+        rejected = MagicMock(status_code=422)
+        rejected.json.return_value = {"error": "Invalid input parameters"}
+        ok = MagicMock(status_code=200)
+        ok.json.return_value = {"url": "https://makerworld.bblmw.com/x.3mf", "name": "x.3mf"}
+        svc._client.get = AsyncMock(side_effect=[rejected, ok])
+
+        data = await svc.get_profile_download(2806910, "US2bb73b106683e5")
+
+        assert data["url"].endswith("x.3mf")
+        first, second = svc._client.get.call_args_list
+        assert first.kwargs["params"] == {"model_id": "US2bb73b106683e5"}
+        assert second.kwargs["params"] == {"design_id": "US2bb73b106683e5"}
+
+    @pytest.mark.asyncio
+    async def test_422_on_every_variant_still_reports_the_upstream_error(self):
+        svc = MakerWorldService(client=MagicMock(spec=httpx.AsyncClient), auth_token="tok")
+        rejected = MagicMock(status_code=422)
+        rejected.json.return_value = {"error": "Invalid input parameters"}
+        svc._client.get = AsyncMock(return_value=rejected)
+
+        with pytest.raises(MakerWorldUnavailableError, match="422"):
+            await svc.get_profile_download(2806910, "US2bb73b106683e5")
+        assert svc._client.get.await_count == 8  # 4 Parameter-Varianten × 2 Kopfzeilen-Varianten
