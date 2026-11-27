@@ -2265,6 +2265,7 @@ export default {
       doorStatusCheck: '도어 센서 확인',
       autoOnlyWithQueue: '대기 중인 작업이 있을 때만',
       autoConfirmClear: '플레이트 비움 자동 확인(카메라)',
+      autoUsePlateStation: '텔레스코픽 캐비닛 / 플레이트 스테이션 사용',
       firstLayerInspector: '첫 레이어 검사 (카메라)',
       firstLayerAutoPause: '경고 시 인쇄 일시 정지',
     },

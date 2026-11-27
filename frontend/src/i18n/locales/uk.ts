@@ -2355,6 +2355,7 @@ export default {
       doorStatusCheck: 'Перевірити датчик дверей',
       autoOnlyWithQueue: 'Лише якщо є завдання в черзі',
       autoConfirmClear: 'Підтверджувати «пластина вільна» автоматично (камера)',
+      autoUsePlateStation: 'Використовувати телескопічну шафу / станцію пластин',
       firstLayerInspector: 'Інспектор першого шару (камера)',
       firstLayerAutoPause: 'При попередженні поставити друк на паузу',
     },

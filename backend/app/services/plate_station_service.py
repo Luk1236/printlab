@@ -311,18 +311,36 @@ class PlateStationService:
                 active_slot = printing.slot_id if printing else None
                 if printing:
                     self._clear_slot(printing, "migrated_to_bed")
+            interrupted = [
+                name
+                for name, flag in (("Plattenwechsel", data.get("is_swapping")), ("Waschgang", data.get("is_washing")))
+                if flag
+            ]
+            error_message = data.get("error_message")
+            if interrupted:
+                # Ein Absturz mitten im Vorgang ließ die Station für immer "beschäftigt". Jetzt wird die Sperre gelöst,
+                # aber der Fehler bleibt sichtbar: Wo die Platten liegen, ist nicht sicher.
+                for slot in slots:
+                    if slot.status == PlateSlotStatus.WASHING:
+                        slot.status = PlateSlotStatus.DIRTY
+                        slot.last_action = "wash_interrupted"
+                error_message = (
+                    f"{' und '.join(interrupted)} wurde unterbrochen (Neustart). Lage der Platten prüfen, Magazin "
+                    "korrigieren und Referenzfahrt ausführen."
+                )
+                logger.warning("Plattenstation: %s", error_message)
             return PlateStationState(
                 door_state=DoorState(data.get("door_state", DoorState.CLOSED)),
                 door_angle_deg=float(data.get("door_angle_deg", 0.0)),
                 active_plate_slot=active_slot,
                 bed_plate=bed_plate,
                 magazine_slots=slots or None,
-                is_swapping=bool(data.get("is_swapping", False)),
-                is_washing=bool(data.get("is_washing", False)),
+                is_swapping=False,
+                is_washing=False,
                 ipa_level_pct=float(data.get("ipa_level_pct", 85.0)),
                 last_swap_timestamp=data.get("last_swap_timestamp", ""),
                 last_wash_timestamp=data.get("last_wash_timestamp", ""),
-                error_message=data.get("error_message"),
+                error_message=error_message,
             )
         except Exception as exc:
             logger.warning("Konnte Stationszustand nicht laden (%s), nutze Standardwerte.", exc)
@@ -702,6 +720,8 @@ class PlateStationService:
                 }
 
             except Exception as exc:
+                # Wie beim Wechsel: Antriebe stromlos und neu referenzieren lassen, die Platte kann auf der Gabel liegen.
+                await self.driver.abort()
                 target_slot.status = PlateSlotStatus.DIRTY
                 self.state.error_message = f"Waschfehler: {exc}"
                 self._broadcast_progress("wash_error", slot_id=target_slot.slot_id, error=self.state.error_message)
@@ -733,14 +753,27 @@ plate_station_service = PlateStationService()
 _STATION_REGISTRY: dict[int, PlateStationService] = {}
 
 
+def station_config_path(printer_id: int) -> Path:
+    """Konfiguration einer eigenen Station für diesen Drucker (gibt es nur, wenn mehrere Stationen eingerichtet sind)."""
+    return STATION_CONFIG_PATH.with_name(f"plate_station_config_{int(printer_id)}.json")
+
+
 def get_plate_station(printer_id: int | None = None) -> PlateStationService:
-    """Liefert die Plattenstation eines Druckers (oder den globalen Dienst ohne ``printer_id``)."""
+    """Liefert die Plattenstation eines Druckers.
+
+    Eine eigene Station mit eigenem Magazin und eigenem Treiber hat ein Drucker nur, wenn dafür
+    ``plate_station_config_<id>.json`` angelegt ist. Sonst ist es die eine Station, die auch Oberfläche und API bedienen:
+    Früher bekam die Automatik hier stillschweigend eine zweite, simulierte Station mit eigenem Magazin.
+    """
     if printer_id is None:
         return plate_station_service
     pid = int(printer_id)
     if pid not in _STATION_REGISTRY:
+        config_file = station_config_path(pid)
+        if not config_file.is_file():
+            return plate_station_service
         _STATION_REGISTRY[pid] = PlateStationService(
             state_file=STATION_STATE_PATH.with_name(f"plate_station_state_{pid}.json"),
-            config_file=STATION_CONFIG_PATH.with_name(f"plate_station_config_{pid}.json"),
+            config_file=config_file,
         )
     return _STATION_REGISTRY[pid]

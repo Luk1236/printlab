@@ -43,6 +43,18 @@ _ADDR_PRESENT_TEMPERATURE = 63
 _STEPS_PER_REV = 4096
 _STEPS_PER_DEG = _STEPS_PER_REV / 360.0
 _MULTITURN_MAX_STEPS = 32766  # Bit 15 ist beim STS3215 das Vorzeichenbit
+HOMING_TIMEOUT_S = 120.0  # Referenzfahrt einer Achse über den ganzen Weg mit Suchgeschwindigkeit
+MOVE_TIMEOUT_MARGIN = 1.5  # Reserve auf die rechnerische Fahrzeit (Beschleunigung, Board-Puffer)
+
+
+def move_timeout_s(distance_mm: float, feedrate_mm_min: float, base_s: float) -> float:
+    """Wie lange auf das ``ok`` nach ``M400`` gewartet wird: Fahrzeit mit Reserve plus das normale Zeitlimit.
+
+    ``M400`` antwortet erst, wenn die Bewegung fertig ist. Mit festen 5 s brachen lange Z-Fahrten ab (195 mm bei
+    900 mm/min dauern 13 s).
+    """
+    return base_s + MOVE_TIMEOUT_MARGIN * abs(distance_mm) / max(1.0, float(feedrate_mm_min)) * 60.0
+
 
 # Maße des Schrank-Teleskops aus dem Maßmodell ``plate_changer_telescope``. ``Y`` ist der Weg der Brücke ab dem Parkfach,
 # ``X`` die Plattenmitte (Gabelmitte), ``Z`` die Plattenoberkante.
@@ -345,7 +357,14 @@ class GcodeStepperController:
             self._serial = self._serial_factory(self.port, self.baud, self.timeout)
         return self._serial
 
-    def send(self, command: str, *, wait_ok: bool = True, abort_event: threading.Event | None = None) -> list[str]:
+    def send(
+        self,
+        command: str,
+        *,
+        wait_ok: bool = True,
+        abort_event: threading.Event | None = None,
+        timeout_s: float | None = None,
+    ) -> list[str]:
         if abort_event is not None and abort_event.is_set():
             raise HardwareDriverError("Stepper-Befehl durch Abbruch/Not-Halt gestoppt.")
         line = command.strip()
@@ -360,7 +379,7 @@ class GcodeStepperController:
             if not wait_ok:
                 return []
             lines: list[str] = []
-            deadline = time.monotonic() + self.timeout
+            deadline = time.monotonic() + (self.timeout if timeout_s is None else float(timeout_s))
             while time.monotonic() < deadline:
                 if abort_event is not None and abort_event.is_set():
                     raise HardwareDriverError("Stepper-Antwort durch Abbruch/Not-Halt unterbrochen.")
@@ -382,26 +401,27 @@ class GcodeStepperController:
         """Referenzfahrt SCARA in sicherer Reihenfolge: erst Z ganz nach oben, dann Y zur Home-Station."""
         self.send("G90")
         self.send("G21")
-        self.send("G28 Z")
-        self.send("G28 Y")
+        self.send("G28 Z", timeout_s=HOMING_TIMEOUT_S)
+        self.send("G28 Y", timeout_s=HOMING_TIMEOUT_S)
         self.send(f"G92 Y{arm.HOME_Y:.1f} Z{max(pc.SLOT_Z) + 2.0:.1f}")
 
     def home_telescopic(self) -> None:
         """Sichere Referenzfahrt für das Schrank-Teleskop (X -> Y -> vorfahren -> Z oben -> Parkfach)."""
         self.send("G90")
         self.send("G21")
-        self.send("G28 X")
-        self.send("G28 Y")
+        self.send("G28 X", timeout_s=HOMING_TIMEOUT_S)
+        self.send("G28 Y", timeout_s=HOMING_TIMEOUT_S)
         self.send(f"G92 X{TELESCOPIC_PLATE_X:.1f} Y0.0 Z{TELESCOPIC_PARK_Z:.1f}")
-        # Erst in Parkbucht vorfahren (Y=390), damit G28 Z frei vor allen Fächern verfährt
+        # Erst ganz vorfahren, damit G28 Z frei vor allen Fächern verfährt
         self.send(f"G1 Y{TELESCOPIC_MAX_Y:.2f} F6000")
-        self.send("M400")
-        self.send("G28 Z")
-        self.send(f"G92 X{TELESCOPIC_PLATE_X:.1f} Y{TELESCOPIC_MAX_Y:.1f} Z{max(pc.SLOT_Z) + 2.0:.1f}")
+        self.send("M400", timeout_s=move_timeout_s(TELESCOPIC_MAX_Y, 6000, self.timeout))
+        self.send("G28 Z", timeout_s=HOMING_TIMEOUT_S)
+        z_top = max(pc.SLOT_Z) + 2.0
+        self.send(f"G92 X{TELESCOPIC_PLATE_X:.1f} Y{TELESCOPIC_MAX_Y:.1f} Z{z_top:.1f}")
         self.send(f"G1 Z{TELESCOPIC_PARK_Z:.2f} F900")
-        self.send("M400")
+        self.send("M400", timeout_s=move_timeout_s(z_top - TELESCOPIC_PARK_Z, 900, self.timeout))
         self.send("G1 Y0.00 F6000")
-        self.send("M400")
+        self.send("M400", timeout_s=move_timeout_s(TELESCOPIC_MAX_Y, 6000, self.timeout))
         self._tel_x, self._tel_y, self._tel_z = TELESCOPIC_PLATE_X, 0.0, TELESCOPIC_PARK_Z
 
     def move(
@@ -428,7 +448,9 @@ class GcodeStepperController:
         parts.append(f"F{max(60, int(feedrate_mm_min))}")
         self.send(" ".join(parts), abort_event=abort_event)
         if wait:
-            self.send("M400", abort_event=abort_event)
+            # Die Ist-Lage führt dieser Weg nicht mit: mit dem längsten möglichen Weg rechnen.
+            longest = max(arm.WORK_Y - arm.HOME_Y if y_mm is not None else 0.0, max(pc.SLOT_Z) - pc.WASH_Z)
+            self.send("M400", abort_event=abort_event, timeout_s=move_timeout_s(longest, feedrate_mm_min, self.timeout))
 
     def move_telescopic(
         self,
@@ -492,7 +514,8 @@ class GcodeStepperController:
         parts.append(f"F{max(60, int(feedrate_mm_min))}")
         self.send(" ".join(parts), abort_event=abort_event)
         if wait:
-            self.send("M400", abort_event=abort_event)
+            dist = max(abs(tgt_x - self._tel_x), abs(tgt_y - self._tel_y), abs(tgt_z - self._tel_z))
+            self.send("M400", abort_event=abort_event, timeout_s=move_timeout_s(dist, feedrate_mm_min, self.timeout))
         self._tel_x, self._tel_y, self._tel_z = tgt_x, tgt_y, tgt_z
 
     def set_magnet(self, enabled: bool, *, hold_pwm: int | None = None) -> None:
@@ -951,12 +974,42 @@ class TelescopicCabinetDriver(_BasePlateHardwareDriver):
         await asyncio.to_thread(self._run_phase_sync, phase, empty_slot, fresh_slot)
 
     def _wash_plate_sync(self, slot_id: int) -> None:
+        """Waschgang: Pumpe und Walzen laufen, solange der Haken die Platte über den Walzen hin und her fährt.
+
+        Früher lief das ganze GPIO-Programm schon beim Einfahren, als die Platte noch auf der Gabel vor dem Schrank lag.
+        """
         self._abort_event.clear()
         self._require_ready()
-        for wp in telescopic_wash_waypoints(slot_id - 1):
-            self._execute_waypoint_sync(wp)
-            if wp["step"] == "enter_wash":
-                self._run_wash_cycle_gpio()
+        mech = None
+        try:
+            for wp in telescopic_wash_waypoints(slot_id - 1):
+                if wp["step"] == "pull_from_rollers" and mech is not None:
+                    done, mech = mech, None
+                    self._wash_end(done)
+                self._execute_waypoint_sync(wp)
+                if wp["step"] == "push_to_rollers":
+                    mech = self._wash_begin()
+        finally:
+            if mech is not None:  # Fehler oder Abbruch über den Walzen: Relais aus, keine Trocknung
+                mech.cleanup()
+
+    def _wash_begin(self) -> Any:
+        if not self.config.get("use_gpio_mechanik", True):
+            return None
+        mech = self._gpio_factory()
+        if not mech.wash_begin():
+            mech.cleanup()
+            raise HardwareDriverError("Waschstation meldet Fehler beim Start (Pumpe/Walzen).")
+        return mech
+
+    @staticmethod
+    def _wash_end(mech: Any) -> None:
+        try:
+            ok = mech.wash_end()
+        finally:
+            mech.cleanup()
+        if not ok:
+            raise HardwareDriverError("Waschstation meldet Fehler beim Trocknen.")
 
     async def wash_plate(self, slot_id: int) -> None:
         await asyncio.to_thread(self._wash_plate_sync, slot_id)

@@ -2340,6 +2340,7 @@ export default {
       doorStatusCheck: 'Kapı sensörünü kontrol et',
       autoOnlyWithQueue: 'Yalnızca bekleyen iş varsa',
       autoConfirmClear: 'Plaka boş onayını otomatik ver (kamera)',
+      autoUsePlateStation: 'Teleskopik dolap / plaka istasyonunu kullan',
       firstLayerInspector: 'İlk katman denetçisi (kamera)',
       firstLayerAutoPause: 'Uyarıdan ardından yazıcıyı duraklat',
     },

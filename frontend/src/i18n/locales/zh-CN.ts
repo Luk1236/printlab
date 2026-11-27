@@ -2338,6 +2338,7 @@ export default {
       doorStatusCheck: '检查门传感器',
       autoOnlyWithQueue: '仅在有任务等待时',
       autoConfirmClear: '自动确认平台已清空（摄像头）',
+      autoUsePlateStation: '使用伸缩柜 / 打印板工作站',
       firstLayerInspector: '首层检查（摄像头）',
       firstLayerAutoPause: '警告时暂停打印',
     },

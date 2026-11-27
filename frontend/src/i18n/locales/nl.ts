@@ -2357,6 +2357,7 @@ export default {
       doorStatusCheck: 'Deursensor controleren',
       autoOnlyWithQueue: 'Alleen als er een opdracht wacht',
       autoConfirmClear: 'Plaat-vrij automatisch bevestigen (camera)',
+      autoUsePlateStation: 'Telescoopkast / plaatstation gebruiken',
       firstLayerInspector: 'Eerste-laaginspectie (camera)',
       firstLayerAutoPause: 'De afdruk pauzeren bij een waarschuwing',
     },

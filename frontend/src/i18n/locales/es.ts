@@ -2340,6 +2340,7 @@ export default {
       doorStatusCheck: 'Comprobar el sensor de la puerta',
       autoOnlyWithQueue: 'Solo cuando haya un trabajo en espera',
       autoConfirmClear: 'Confirmar placa libre automáticamente (cámara)',
+      autoUsePlateStation: 'Usar armario telescópico / estación de placas',
       firstLayerInspector: 'Inspector de primera capa (cámara)',
       firstLayerAutoPause: 'Pausar la impresión al avisar',
     },

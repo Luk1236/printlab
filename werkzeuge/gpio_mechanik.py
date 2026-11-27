@@ -268,8 +268,11 @@ class Mechanik:
         )
         return False
 
-    def wash(self) -> bool:
-        """Aktiviert die Plattenwaschstation (IPA-Pumpe, Buerstenwalzen, Trocknungsgeblaese)."""
+    def wash_begin(self) -> bool:
+        """IPA dosieren und Walzen einschalten; die Walzen laufen weiter, bis ``wash_end`` sie stoppt.
+
+        So kann der Plattenwechsler die Platte über den laufenden Walzen hin und her fahren.
+        """
         print("WASH:STARTING")
         p = self.pins
         if "washer_pump" in p:
@@ -278,7 +281,12 @@ class Mechanik:
             self.gpio.output(p["washer_pump"], self.gpio.LOW)
         if "washer_roller" in p:
             self.gpio.output(p["washer_roller"], self.gpio.HIGH)
-            self.sleep(2.5)
+        return True
+
+    def wash_end(self) -> bool:
+        """Walzen aus, dann trocknen (Gebläse)."""
+        p = self.pins
+        if "washer_roller" in p:
             self.gpio.output(p["washer_roller"], self.gpio.LOW)
         if "washer_fan" in p:
             self.gpio.output(p["washer_fan"], self.gpio.HIGH)
@@ -286,6 +294,12 @@ class Mechanik:
             self.gpio.output(p["washer_fan"], self.gpio.LOW)
         print("WASH:OK")
         return True
+
+    def wash(self) -> bool:
+        """Ganzer Waschgang ohne Bewegung der Platte (Einrichten, Kommandozeile)."""
+        started = self.wash_begin()
+        self.sleep(2.5)
+        return self.wash_end() and started
 
     def selftest(self) -> dict:
         result = {name: self.switch_active(name) for name in ("endstop_open", "endstop_closed", "plate_sensor")}
@@ -337,6 +351,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "swap":
             return 0 if mech.swap(use_station=bool(getattr(args, "station", False))) else 1
+        if args.command == "wash":
+            return 0 if mech.wash() else 1
         if args.command == "selftest":
             mech.selftest()
             return 0

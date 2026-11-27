@@ -21,11 +21,12 @@ from pydantic import BaseModel, Field
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled, get_current_user_optional
 from backend.app.core.permissions import Permission
-from backend.app.services import audit_log, plate_changer
+from backend.app.services import audit_log, auto_plate_change, plate_changer
 from backend.app.services.gpio_hardware import gpio_service
 from backend.app.services.plate_station_service import (
     PlateSlotStatus,
     PlateType,
+    get_plate_station,
     plate_station_service,
 )
 from backend.app.services.printer_manager import printer_manager
@@ -82,12 +83,8 @@ class DriverConfigRequest(BaseModel):
 
 
 def _bed_temp(state: Any) -> float | None:
-    temperatures = getattr(state, "temperatures", None)
-    raw = temperatures.get("bed") if isinstance(temperatures, dict) else None
-    try:
-        return float(raw) if raw is not None else None
-    except (TypeError, ValueError):
-        return None
+    # Gleiche Feldnamen wie die Wechsel-Automatik: Das Feld heißt je nach Quelle bed_temp, bedTemp oder bed.
+    return auto_plate_change._bed_temp(state)
 
 
 def _resolve_printer(printer_id: int | None) -> tuple[int | None, str | None]:
@@ -137,7 +134,7 @@ def _finish(action: str, res: dict[str, Any], printer_id: int | None, user: Any)
         str(res.get("message", "")),
         printer_id,
         getattr(user, "username", None),
-        {"simulated": plate_station_service.driver.simulated},
+        {"simulated": get_plate_station(printer_id).driver.simulated},
     )
     if not ok:
         raise HTTPException(status_code=400, detail=res.get("message"))
@@ -160,9 +157,8 @@ async def open_door(
 ) -> dict[str, Any]:
     """Öffnet die Kammertür mit Sanftanlauf (nicht während eines Drucks)."""
     resolved, problems = blockers(printer_id, check_printer=True)
-    return _finish(
-        "plate_station_door_open", await plate_station_service.open_door(blocked_by=problems), resolved, user
-    )
+    station = get_plate_station(resolved)
+    return _finish("plate_station_door_open", await station.open_door(blocked_by=problems), resolved, user)
 
 
 @router.post("/door/close")
@@ -187,7 +183,7 @@ async def execute_plate_swap(
     with_parts = req.with_parts if req else True
     part_height = req.part_height_mm if req else None
     resolved, problems = blockers(printer_id, check_printer=True)
-    res = await plate_station_service.swap_plate(
+    res = await get_plate_station(resolved).swap_plate(
         target_plate_type=p_type, blocked_by=problems, with_parts=with_parts, part_height_mm=part_height
     )
     return _finish("plate_station_swap", res, resolved, user)
@@ -287,5 +283,5 @@ async def home_plate_station(
 ) -> dict[str, Any]:
     """Fährt die Referenzpunkte des SCARA-Plattenwechslers an (Z → Y → Parkstellung)."""
     resolved, problems = blockers(printer_id, check_printer=True)
-    res = await plate_station_service.home_station(blocked_by=problems)
+    res = await get_plate_station(resolved).home_station(blocked_by=problems)
     return _finish("plate_station_home", res, resolved, user)

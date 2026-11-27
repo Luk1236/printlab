@@ -115,6 +115,14 @@ class FakeGpioMechanik:
         self.calls.append("wash")
         return self.wash_ok
 
+    def wash_begin(self) -> bool:
+        self.calls.append("wash_begin")
+        return self.wash_ok
+
+    def wash_end(self) -> bool:
+        self.calls.append("wash_end")
+        return True
+
     def stop(self) -> None:
         self.calls.append("stop")
 
@@ -373,7 +381,7 @@ class TestTelescopicAndEnhancements:
         assert "door_open" in gpio.calls and "door_close" in gpio.calls
 
         await drv.wash_plate(1)
-        assert "wash" in gpio.calls
+        assert gpio.calls.index("wash_begin") < gpio.calls.index("wash_end") and "wash" not in gpio.calls
 
         # Sub-Phasen-Sofortabbruch (V3): gesetztes _abort_event blockiert direkt nächste Bewegung
         await drv.abort()
@@ -385,12 +393,34 @@ class TestTelescopicAndEnhancements:
             )
 
     @pytest.mark.asyncio
+    async def test_rollers_run_while_the_plate_oscillates_over_them(self, tmp_path: Path):
+        """Früher lief das Waschprogramm schon beim Einfahren, als die Platte noch auf der Gabel lag."""
+        drv, _bus_ser, _stp_ser, gpio = self._make_telescopic(tmp_path)
+        await drv.home()
+        original = drv._execute_waypoint_sync
+
+        def logged(wp):
+            original(wp)
+            gpio.calls.append(wp["step"])
+
+        drv._execute_waypoint_sync = logged
+        await drv.wash_plate(1)
+        log = gpio.calls
+        begin, end = log.index("wash_begin"), log.index("wash_end")
+        assert log.index("push_to_rollers") < begin < log.index("wash_osc_fwd") < log.index("wash_osc_back") < end
+        assert end < log.index("pull_from_rollers")
+        assert log.count("cleanup") >= 1
+
+    @pytest.mark.asyncio
     async def test_v6_v8_unload_and_wash_and_multi_printer_registry(self, tmp_path: Path, monkeypatch):
         from backend.app.services import plate_station_service as pss
 
         monkeypatch.setattr(pss, "STATION_STATE_PATH", tmp_path / "plate_station_state.json")
         monkeypatch.setattr(pss, "STATION_CONFIG_PATH", tmp_path / "plate_station_config.json")
         pss._STATION_REGISTRY.clear()
+        # Eigene Stationen gibt es nur, wenn sie je Drucker eingerichtet sind
+        for pid in (7, 8):
+            pss.station_config_path(pid).write_text("{}", encoding="utf-8")
 
         s7 = get_plate_station(7)
         s8 = get_plate_station(8)
@@ -415,6 +445,9 @@ class TestTelescopicAndEnhancements:
         monkeypatch.setattr(audit_log, "LOG_PATH", tmp_path / "audit.jsonl")
         monkeypatch.setattr(pss, "STATION_STATE_PATH", tmp_path / "ps_state.json")
         monkeypatch.setattr(pss, "STATION_CONFIG_PATH", tmp_path / "ps_cfg.json")
+        monkeypatch.setattr(
+            pss, "plate_station_service", pss.PlateStationService(state_file=tmp_path / "ps_state.json")
+        )
         pss._STATION_REGISTRY.clear()
 
         async def _no_notify(pid, entry):
@@ -437,4 +470,104 @@ class TestTelescopicAndEnhancements:
         last = auto_plate_change.last_run(5)
         assert last["ok"] is True
         station = pss.get_plate_station(5)
+        assert station is pss.plate_station_service  # dieselbe Station wie Oberfläche und API
         assert station.state.bed_plate.plate_type == PlateType.SMOOTH_PEI
+
+    def test_without_own_station_the_printer_uses_the_shared_one(self, tmp_path: Path, monkeypatch):
+        """Früher bekam die Automatik eine zweite, simulierte Station mit eigenem Magazin (Befund 27.11.2026)."""
+        from backend.app.services import plate_station_service as pss
+
+        monkeypatch.setattr(pss, "STATION_STATE_PATH", tmp_path / "plate_station_state.json")
+        monkeypatch.setattr(pss, "STATION_CONFIG_PATH", tmp_path / "plate_station_config.json")
+        shared = pss.PlateStationService(state_file=tmp_path / "plate_station_state.json")
+        monkeypatch.setattr(pss, "plate_station_service", shared)
+        pss._STATION_REGISTRY.clear()
+        shared.update_driver_config({"mode": "hardware", "kinematics": "telescopic"})
+        station = get_plate_station(1)
+        assert station is shared
+        assert station.driver.simulated is False
+
+    def test_automatic_swap_respects_the_emergency_stop(self, tmp_path: Path, monkeypatch):
+        import asyncio
+        from types import SimpleNamespace
+
+        from backend.app.services import audit_log, auto_plate_change, gpio_hardware, plate_station_service as pss
+
+        monkeypatch.setattr(auto_plate_change, "_config_path", lambda pid=None: tmp_path / f"hw_{pid}.json")
+        monkeypatch.setattr(audit_log, "LOG_PATH", tmp_path / "audit.jsonl")
+        monkeypatch.setattr(pss, "plate_station_service", pss.PlateStationService(state_file=tmp_path / "s.json"))
+        pss._STATION_REGISTRY.clear()
+
+        async def _no_notify(pid, entry):
+            return None
+
+        monkeypatch.setattr(auto_plate_change, "_notify", _no_notify)
+        monkeypatch.setattr(auto_plate_change, "_broadcast", lambda p: None)
+        monkeypatch.setattr(gpio_hardware.gpio_service, "is_estop_active", lambda: True)
+        monkeypatch.setattr(
+            "backend.app.services.printer_manager.printer_manager",
+            SimpleNamespace(
+                get_status=lambda pid: SimpleNamespace(connected=True, state="FINISH", temperatures={"bed_temp": 30.0})
+            ),
+        )
+        cfg = auto_plate_change.write_config({"enabled": True, "use_plate_station": True}, printer_id=3)
+        asyncio.run(auto_plate_change._run_change(3, "job", cfg))
+        last = auto_plate_change.last_run(3)
+        assert last["ok"] is False and "Not-Halt" in last["message"]
+        assert pss.plate_station_service.state.last_swap_timestamp == ""
+
+
+def test_long_moves_wait_longer_than_the_fixed_timeout():
+    """M400 antwortet erst nach der Fahrt: 195 mm Z bei 900 mm/min dauern 13 s, länger als die festen 5 s."""
+    from backend.app.services import plate_changer_driver as d
+
+    stepper = d.GcodeStepperController("COMx", serial_factory=lambda *a: None)
+    calls: list[tuple[str, float | None]] = []
+    stepper.send = lambda cmd, **kw: calls.append((cmd, kw.get("timeout_s"))) or []
+    stepper._tel_y = d.TELESCOPIC_TRAVERSE_Y
+    stepper._tel_z = pc.WASH_Z
+    stepper.move_telescopic(z_mm=max(pc.SLOT_Z), feedrate_mm_min=900)
+    timeout = next(t for c, t in calls if c == "M400")
+    assert timeout >= (max(pc.SLOT_Z) - pc.WASH_Z) / 900 * 60 + stepper.timeout
+    stepper.home_telescopic()
+    assert all(t == d.HOMING_TIMEOUT_S for c, t in calls if c.startswith("G28"))
+
+
+def test_an_interrupted_swap_does_not_lock_the_station_forever(tmp_path: Path):
+    """Nach einem Absturz mitten im Wechsel antwortete die Station für immer „läuft bereits“ (Befund 27.11.2026)."""
+    import asyncio
+
+    from backend.app.services import plate_station_service as pss
+
+    state = tmp_path / "state.json"
+    first = pss.PlateStationService(state_file=state, driver=pss.SimulatedDriver())
+    first.state.is_swapping = True
+    first.state.magazine_slots[0].status = pss.PlateSlotStatus.WASHING
+    first._save_state()
+
+    after = pss.PlateStationService(state_file=state, driver=pss.SimulatedDriver())
+    assert after.state.is_swapping is False
+    assert "unterbrochen" in (after.state.error_message or "")
+    assert after.state.magazine_slots[0].status == pss.PlateSlotStatus.DIRTY
+    assert asyncio.run(after.swap_plate())["status"] == "ok"
+
+
+def test_a_failing_wash_switches_the_drives_off(tmp_path: Path):
+    import asyncio
+
+    from backend.app.services import plate_station_service as pss
+
+    class Failing(pss.SimulatedDriver):
+        simulated = False
+        aborted = False
+
+        async def wash_plate(self, slot_id):
+            raise RuntimeError("Walze klemmt")
+
+        async def abort(self):
+            Failing.aborted = True
+
+    station = pss.PlateStationService(state_file=tmp_path / "s.json", driver=Failing())
+    station.state.magazine_slots[0].status = pss.PlateSlotStatus.DIRTY
+    res = asyncio.run(station.wash_plate(slot_id=1))
+    assert res["status"] == "error" and Failing.aborted is True

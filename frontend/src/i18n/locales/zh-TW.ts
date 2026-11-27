@@ -2338,6 +2338,7 @@ export default {
       doorStatusCheck: '檢查門感應器',
       autoOnlyWithQueue: '僅在有工作等待時',
       autoConfirmClear: '自動確認平台已清空（攝影機）',
+      autoUsePlateStation: '使用伸縮櫃 / 列印板工作站',
       firstLayerInspector: '首層檢查（攝影機）',
       firstLayerAutoPause: '警告時暫停列印',
     },

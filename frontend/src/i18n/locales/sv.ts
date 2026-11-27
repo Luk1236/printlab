@@ -2356,6 +2356,7 @@ export default {
       doorStatusCheck: 'Kontrollera dörrsensorn',
       autoOnlyWithQueue: 'Endast när ett jobb väntar',
       autoConfirmClear: 'Bekräfta platta fri automatiskt (kamera)',
+      autoUsePlateStation: 'Använd teleskopskåp / plattstation',
       firstLayerInspector: 'Första lagret-inspektör (kamera)',
       firstLayerAutoPause: 'Pausa utskriften vid varning',
     },

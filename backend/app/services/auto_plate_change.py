@@ -223,6 +223,16 @@ def _broadcast(payload: dict[str, Any]) -> None:
         logger.debug("[AutoPlateChange] Broadcast fehlgeschlagen: %s", exc)
 
 
+def _bed_temp(state: Any) -> float | None:
+    """Betttemperatur aus dem Druckerstatus; je nach Quelle heißt das Feld unterschiedlich."""
+    temps = getattr(state, "temperatures", None)
+    if isinstance(temps, dict):
+        for key in ("bed_temp", "bedTemp", "bed"):
+            if isinstance(temps.get(key), (int, float)):
+                return float(temps[key])
+    return None
+
+
 async def _run_change(printer_id: int, job_name: str, cfg: dict[str, Any]) -> None:
     from backend.app.services.hardware_extension import get_hardware
     from backend.app.services.printer_manager import printer_manager
@@ -256,6 +266,11 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
     max_wait = max(0, int(cfg["max_wait_seconds"]))
     poll = max(1, int(cfg["poll_seconds"]))
     threshold = float(cfg["cooldown_bed_temp"])
+    if cfg.get("use_plate_station"):
+        from backend.app.services import plate_changer
+
+        # Die Station sperrt über MAX_SWAP_BED_TEMP; so lange abwarten, statt nach 45 °C an der Sperre zu scheitern.
+        threshold = min(threshold, plate_changer.MAX_SWAP_BED_TEMP)
 
     waited = 0
     while True:
@@ -268,13 +283,7 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
         if getattr(state, "state", None) in ("RUNNING", "PREPARE", "PAUSE"):
             await record(False, "Neuer Druck hat begonnen — Plattenwechsel abgebrochen.")
             return
-        bed = None
-        temps = getattr(state, "temperatures", None)
-        if isinstance(temps, dict):
-            for key in ("bed_temp", "bedTemp", "bed"):
-                if isinstance(temps.get(key), (int, float)):
-                    bed = float(temps[key])
-                    break
+        bed = _bed_temp(state)
         if bed is None:
             # Fail-closed: ohne Betttemperatur ist die Abkühlung nicht belegt. Früher lief der Wechsel
             # hier trotzdem los — bei getrennter MQTT-Verbindung oder unbekanntem Feldnamen auch auf
@@ -301,11 +310,23 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
         return
 
     if cfg.get("use_plate_station"):
+        from backend.app.services import plate_changer
+        from backend.app.services.gpio_hardware import gpio_service
         from backend.app.services.plate_station_service import PlateType, get_plate_station
 
         station = get_plate_station(printer_id)
         if station.state.is_swapping or station.state.is_washing:
             await record(False, "Hardware-Vorgang läuft bereits — kein automatischer Wechsel.")
+            return
+        # Dieselben Sperren wie beim Wechsel über die Oberfläche: Not-Halt, Druck läuft, Bett zu heiß.
+        now = printer_manager.get_status(printer_id)
+        problems = plate_changer.interlock_problems(
+            printer_state=getattr(now, "state", None),
+            bed_temp=_bed_temp(now),
+            estop_active=gpio_service.is_estop_active(),
+        )
+        if problems:
+            await record(False, f"{' '.join(problems)} Plattenwechsel nicht angetreten.")
             return
         raw_type, part_h = await _resolve_swap_params(printer_id, cfg)
         plate_enum = None
@@ -314,7 +335,7 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
                 plate_enum = PlateType(raw_type)
             except ValueError:
                 plate_enum = None
-        res = await station.swap_plate(target_plate_type=plate_enum, part_height_mm=part_h)
+        res = await station.swap_plate(target_plate_type=plate_enum, part_height_mm=part_h, blocked_by=problems)
         ok = res.get("status") == "ok"
         message = str(res.get("message", ""))
         mag = station.get_status()["magazine"]

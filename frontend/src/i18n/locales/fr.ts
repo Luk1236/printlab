@@ -2338,6 +2338,7 @@ export default {
       doorStatusCheck: 'Vérifier le capteur de porte',
       autoOnlyWithQueue: 'Seulement si un travail attend',
       autoConfirmClear: 'Confirmer automatiquement plaque libre (caméra)',
+      autoUsePlateStation: "Utiliser l'armoire télescopique / la station de plaques",
       firstLayerInspector: 'Inspecteur de première couche (caméra)',
       firstLayerAutoPause: 'Mettre l\'impression en pause en cas d\'alerte',
     },

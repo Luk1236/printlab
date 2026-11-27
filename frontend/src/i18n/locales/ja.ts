@@ -2338,6 +2338,7 @@ export default {
       doorStatusCheck: 'ドアセンサーを確認',
       autoOnlyWithQueue: 'ジョブが待機中の場合のみ',
       autoConfirmClear: 'プレート空きを自動確認（カメラ）',
+      autoUsePlateStation: 'テレスコープ式キャビネット／プレートステーションを使用',
       firstLayerInspector: 'ファーストレイヤー検査（カメラ）',
       firstLayerAutoPause: '警告時に印刷を一時停止',
     },

@@ -2338,6 +2338,7 @@ export default {
       doorStatusCheck: 'Verifica il sensore della porta',
       autoOnlyWithQueue: 'Solo se un lavoro è in attesa',
       autoConfirmClear: 'Conferma piastra libera automaticamente (telecamera)',
+      autoUsePlateStation: 'Usa armadio telescopico / stazione piastre',
       firstLayerInspector: 'Ispettore del primo strato (fotocamera)',
       firstLayerAutoPause: 'Metti in pausa la stampa in caso di avviso',
     },

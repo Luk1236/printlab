@@ -230,3 +230,21 @@ def test_missing_gpio_library_aborts_instead_of_simulating(tmp_path, capsys, mon
 def test_pins_command_needs_no_gpio(capsys):
     assert gm.main(["pins"]) == 0
     assert "door_servo: GPIO 18" in capsys.readouterr().out
+
+
+def test_rollers_keep_running_between_wash_begin_and_wash_end(tmp_path):
+    mech, gpio = make(tmp_path)
+    assert mech.wash_begin() is True
+    assert gpio.outputs[PINS["washer_roller"]] == gpio.HIGH
+    assert gpio.outputs[PINS["washer_pump"]] == gpio.LOW  # nur kurz dosiert
+    assert mech.wash_end() is True
+    assert gpio.outputs[PINS["washer_roller"]] == gpio.LOW
+    assert gpio.outputs[PINS["washer_fan"]] == gpio.LOW
+
+
+def test_cli_wash_runs_the_wash_program(monkeypatch, tmp_path):
+    """Der Befehl ``wash`` stand in der Liste, hatte aber keinen Zweig und endete immer mit Exit 1."""
+    mech, _ = make(tmp_path)
+    monkeypatch.setattr(gm, "load_config", lambda: mech.cfg)
+    monkeypatch.setattr(gm, "Mechanik", lambda config: mech)
+    assert gm.main(["wash"]) == 0
