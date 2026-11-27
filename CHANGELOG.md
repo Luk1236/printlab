@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.57 (27.11.2026) — Slice-Dialog wieder mit Profilen, Plattenwechsler als Schrank-Teleskop
+
+- **Slice-Dialog:** Die Liste der Druck-, Prozess- und Filamentprofile stürzte ab (Fehler 500), sobald die Bambu Cloud für
+  einen leeren Bereich `null` statt einer leeren Liste lieferte. Der Dialog bot dann keine Profile an, und es wurde nur mit
+  den Einstellungen aus der Datei geslict. Gleiches beim Abgleich der Filamentnamen und bei den Cloud-Einstellungen.
+- **MakerWorld-Download:** Antwortet Bambu für ein Profil mit 422 („Invalid input parameters“), probiert PrintLab jetzt die
+  übrigen Varianten der Anfrage, statt sofort abzubrechen.
+- **Plattenwechsler** (Planung und Treiber, noch keine gebaute Hardware): Schrank-Teleskop rechts neben dem Drucker statt
+  SCARA-Arm, mit Maßmodell (38 Prüfungen), neuen Druckteilen (Hubwangen, Ritzel, Lagerköpfe, Motorhalter, Brückenwinkel,
+  Riemenklemmen) und Alu-Endwinkeln; die 3D-Ansicht zeigt den Schrank. Treiber und Plattenstation:
+  - Automatik und Bedienung nutzen dieselbe Station (vorher lief die Automatik still in einer zweiten, simulierten Station).
+  - Die Automatik prüft vor dem Wechsel Not-Halt, Druckerzustand und Betttemperatur wie die Oberfläche.
+  - Lange Fahrten brechen nicht mehr nach 5 s ab; die Wartezeit richtet sich nach Strecke und Vorschub.
+  - Waschgang: Pumpe und Walzen laufen erst, wenn die Platte auf den Walzen liegt; ein Fehler schaltet die Antriebe ab.
+  - Nach einem Absturz mitten im Vorgang bleibt die Station nicht mehr dauerhaft gesperrt.
+- **Wechsel-Automatik:** neuer Schalter „Plattenstation verwenden“ (in allen Sprachen).
+- **Tests:** TOTP-Tests mit ausreichend langen Geheimnissen (pyotp 2.12 lehnt kürzere ab).
+
 ## v2.0.56 (15.11.2026) — Plattenprüfung hält den Auftrag sichtbar, KI meldet einen fehlenden Modell-Server
 
 - **Überwachung von außen** (`printlab-watch`): prüft bei eingeschaltetem Assistenten oder eingeschalteter KI-Fehlererkennung
