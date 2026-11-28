@@ -1,6 +1,6 @@
 # TODO — PrintLab
 
-**Stand:** 07.11.2026, Version 2.0.30 · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
+**Stand:** 27.11.2026, Version 2.0.57 · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
 
 Was fertig ist, steht mit Datum im `CHANGELOG.md`. Die ausführliche Bewertung (Risiken R1–R16, Verbesserungen, Erweiterungen)
 steht in `docs/ANALYSE-2026-10-28.md`, die Abnahme in `docs/ABNAHME.md`.
@@ -9,6 +9,27 @@ steht in `docs/ANALYSE-2026-10-28.md`, die Abnahme in `docs/ABNAHME.md`.
 
 PrintLab (Pi 5, nativ, systemd-Benutzerdienst), Fernzugriff über Tailscale, Updates aus der Oberfläche, Sicherung vor dem
 Update mit Rückbau, Überwachung mit Meldung, Angebote mit PDF, Kamera-Einmessung, Zustand des Geräts, Anmeldung vorgeschrieben.
+
+## Zuletzt erledigt (08.11. bis 27.11.2026, v2.0.31 bis v2.0.57)
+
+Alle Einzelheiten stehen im `CHANGELOG.md`; die Kurzfassung:
+
+| Version | Tag | Inhalt |
+|---|---|---|
+| v2.0.57 | 27.11. | Slice-Dialog: Cloud-Profile mit `null`-Bereichen stürzten nicht mehr ab (500); MakerWorld 422 probiert weitere Anfragevarianten; Plattenwechsler als **Schrank-Teleskop** (Maßmodell, Druckteile, eine Station für Automatik und Bedienung, Waschgang, Crash-Sperre) |
+| v2.0.56 | 15.11. | `printlab-watch` überwacht den Modell-Server (Ollama) mit klarer Meldung; Plattenprüfung hält den Auftrag sichtbar und startet nach Entwarnung allein; Rechnungen: Stichtag „überfällig“ in `totals()` |
+| v2.0.55 | 11.11. | Sicherheitskorrekturen aus der Code-Analyse (T3–T6): API-Schlüssel-Druckerlisten überall geprüft, virtueller Druckerserver gehärtet, Upload/Zip-Grenzen, Bewegungsbefehle ohne `nan`/`inf`, Warteschlangen-Budgets aufgeräumt (Belege in `docs/analyse/`) |
+| v2.0.53–54 | 08.11. | ERP- und E-Commerce-Webhook-Brücke (Shopify, WooCommerce, SAP); Multi-Location Farm Mesh & Cloud-Relay |
+| v2.0.41–52 | 08.11. | Erweiterungswelle: automatischer Bett-Auswurf, KI-Beträumung, HX711-Spulenwaage, Barcode-Handscanner, ZUGFeRD-2.2-Hybrid-PDF, DATEV-Export, Live-Kundenverfolgung, Preisstufen, Qualitätszertifikate, Kiosk-Modus, SD-Wear-Guard, Verschleißprognose für abrasive Filamente, Spül-Mengenoptimierer, Nesting/Seriensplit, OOM-/Boot-Härtung, Barrierefreiheit, Dateigrößen-Budgets, Kundenportal 2.0 |
+| v2.0.31–40 | 07.–08.11. | Slicer-Preset-Manager, Rollentausch, AMS Auto-Fallback, GPIO-Taster/Not-Halt/Servo-Justierung, Schichtanalyse-Edge-Detektor |
+
+Davor, am 07.11.2026, das Gesamtaudit: `docs/GESAMTAUDIT-2026-11-07.md`.
+
+**Code-Analyse (Tranchen):** T1–T7 erledigt; **T7 (Inventar und Verbrauch) ist am 27.11.2026 analysiert und am
+28.11.2026 komplett umgesetzt** (v2.0.58, 55 Befunde — Spoolman-Outbox gegen verlorene Buchungen, Parser aus dem
+Event-Loop, ehrliche Scanner-/Waagen-Stubs, Gerätegeheimnis für SpoolBuddy, Wallet-Sperre). Belege und Kompromisse:
+`docs/analyse/T7-inventar-verbrauch.md` (Umsetzungsabschnitt). Nächste offene Tranchen: T8 (Integrationen und
+Betrieb), T9 (Frontend), T10 (Hardware), T11 (Querschnitt).
 
 ## Zuletzt erledigt (03.11.2026, Code-Review auf v2.0.1)
 
@@ -159,20 +180,26 @@ dieser Reihenfolge, mit Erwartungen, Abbruchkriterien und Protokoll.
 
 ## Technisch offen
 
+- [x] **T7-Befunde umsetzen** (55, davon 3 hoch) — erledigt in v2.0.58 (28.11.2026), Eintrag im `CHANGELOG.md`;
+      Nebenbefunde/Kompromisse im Umsetzungsabschnitt von `docs/analyse/T7-inventar-verbrauch.md`.
+- [ ] **Analyse fortführen:** T8 (Integrationen und Betrieb), T9 (Frontend), T10 (Hardware: Plattenwechsler, GPIO),
+      T11 (Querschnitt und Gesamtbericht) — Übersicht in `docs/analyse/README.md`.
+
 - [ ] Große Dateien weiter zerlegen; der Test `test_file_size_budget.py` verhindert nur das Wachsen. Stand
-      05.11.2026: `main.py` 1 985 Zeilen (weit UNTER der 2 600-Fallgrenze — kein Eintrag mehr im Budget-Wächter; die
+      27.11.2026: `main.py` 1 997 Zeilen (Grenze 2 600 — kein Eintrag mehr im Budget-Wächter; die
       Abflüsse liegen in dreizehn Dienstmodulen: timelapse, spool_linkage, history_runtime, background_services,
       expected_prints, mqtt_status_flow, print_start_flow, completion_photo_plate, print_complete_flow,
-      mqtt_print_complete, printer_telemetry_flow, lifespan_flow), `print_scheduler.py` 3 928 Zeilen (Grenze 3 950; die Verfügbarkeits- und Wecker-Logik
-      liegt in `scheduler/availability.py`), `queue_pass.py` 582 (Vorgabe 2 600, Auswahl in `selection.py`, 483),
-      `PrintersPage.tsx` 1 614 (Grenze 1 650, Leiste in `PrinterToolbar.tsx`, 497),
-      `PrinterCard.tsx` 5 232 (Grenze 5 300, Dialoge in `PrinterCardModals.tsx`, 1 225, Bausteine in
-      `PrinterCardParts.tsx`, 1 134, Grenze 1 150), `client.ts` 1 016 (Grenze 1 050),
-      `types.ts` 19 Zeilen (Grenze 400; die API-Typen liegen nach Bereichen in `types_*.ts`),
-      `endpoints.ts` 4 005 (Grenze 4 050), `QueuePage.tsx` 2 814 (Grenze 2 825, vorher 3 091 ohne Puffer).
+      mqtt_print_complete, printer_telemetry_flow, lifespan_flow), `print_scheduler.py` 3 950 Zeilen (**genau auf der Grenze** 3 950;
+      die Verfügbarkeits- und Wecker-Logik liegt in `scheduler/availability.py`), `queue_pass.py` 629 (Vorgabe 2 600, Auswahl in `selection.py`),
+      `PrintersPage.tsx` 1 615 (Grenze 1 650, Leiste in `PrinterToolbar.tsx`),
+      `PrinterCard.tsx` 4 980 (Grenze 5 300, Dialoge in `PrinterCardModals.tsx`, Bausteine in
+      `PrinterCardParts.tsx`), `client.ts` 1 019 (Grenze 1 050),
+      `types.ts` 20 Zeilen (Grenze 400; die API-Typen liegen nach Bereichen in `types_*.ts`),
+      `endpoints.ts` 4 036 (Grenze 4 050, Puffer schrumpft), `QueuePage.tsx` 2 815 (Grenze 2 825).
       **Erledigt (Welle 11):** Lifespan-Orchestrierung (`setup_cloud_http_clients`, `run_startup_fixups`, `setup_printer_manager_callbacks`, `setup_mqtt_and_connections`, `start_background_services`, `stop_background_services`) in `lifespan_flow.py` (373 Zeilen) ausgelagert; `main.py` von 2 282 auf 1 985 Zeilen geschrumpft (erstmals unter 2 000 Zeilen).
       **Erledigt (Frontend):** `QueuePage.tsx` ausgedünnt (3 091 → 2 814 Zeilen, Grenze auf 2 825 gesenkt): `QueueHistorySection.tsx` (242) und `GroupBatchModal.tsx` (64) ausgelagert.
-      **Nächster Schnitt:** Hauptstück `mqtt_print_complete` (1 605 Zeilen) oder Frontend-Dateien (`PrinterCard.tsx`, `endpoints.ts`).
+      **Nächster Schnitt:** `print_scheduler.py` sitzt jetzt auf der Budget-Grenze (3 950/3 950) — der nächste Schnitt
+      dort ist Pflicht; danach `endpoints.ts` (15 Zeilen Puffer) oder `mqtt_print_complete` (1 605 Zeilen).
 - [ ] Volle E2E-Prüfung MakerWorld → PC-Slicer → Warteschlange. Die inneren Glieder sind abgesichert
       (566 Integrationstests zu MakerWorld, Bibliothek und Warteschlange, alle grün); der Slicer-Upload und der
 druckende Drucker brauchen Gerät und Slicer.

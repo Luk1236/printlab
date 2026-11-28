@@ -3,6 +3,56 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.58 (28.11.2026) — Inventar/Verbrauch: verlorene Buchungen verhindert, Spoolman-Outbox, ehrliche Hardware-Stubs
+
+Umsetzung der Code-Analyse T7 „Inventar und Verbrauch" (`docs/analyse/T7-inventar-verbrauch.md`, 55 Befunde:
+3 hoch, 23 mittel, 22 niedrig, 7 Hinweise — alle umgesetzt, rund 90 neue Tests).
+
+- **Verbrauchsmeldung verliert nichts mehr (T7b-01)**: Die Spoolman-Buchung läuft über eine Outbox — die Tracking-Zeile
+  eines Drucks bleibt bestehen, bis Spoolman die Buchung bestätigt hat (Status `recording`/`pending`, Versuchszähler,
+  Backoff 60 s bis 30 min, Übernahme beim nächsten Druckstart oder Druckabschluss desselben Druckers). Nach 8 Versuchen
+  wird verworfen — mit lauter Warnung statt still. Schlägt `use_spool` wegen 4xx dauerhaft fehl, wird der Schlüssel
+  „vergiftet" (kein Re-Abzug). Migration: fünf Spalten auf `active_print_spoolman`.
+- **Buchung idempotent und im Hintergrund (T7b-02, T7b-03)**: `use_spool_idempotent` quittiert jeden Abzug unter
+  `spool.extra.bambu_last_use_note`; Wiederholungen greifen in der Quittung ab. Die Buchung verlässt den
+  MQTT-Ende-Handler (`spawn_background_task`) — ein langsames Spoolman verzögert die Abschlussverarbeitung nicht mehr.
+- **Blockierende Parserei aus dem Ereignis-Loop (T7a-02, T7b-06, T7d-06)**: 3MF- und G-Code-Auswertungen laufen per
+  `asyncio.to_thread`; das G-Code-Member wird zeilenweise gestreamt (`iter_member_lines` mit Größe-Deckel) statt als
+  ganzer String (bis 768 MB) in den Speicher. Gleiches für den Dispatch-Pfad des Plattenwechslers/Queue-Starts und
+  SpoolBuddy (3MF-Extraktion, Config-I/O, Keypair-I/O).
+- **Handscanner und HX711-Waage lügen nicht mehr (T7d-01, T7d-02)**: Beide Stub-Dienste stehen hinter
+  Einstellungs-Schaltern (`scanner_stub_enabled`, `scale_stub_enabled`, Standard **aus**); ausgeschaltet antworten die
+  Endpunkte 503 mit Handlungsvorschlag, es entstehen keine Bestandszeilen mehr. Eingeschaltet tragen Antworten ein
+  explizites `simulated: true` (auch im Protokoll). Die Vorabfreigabe `can_safely_print` meldet ohne echte Hardware
+  strikt `false` mit Grund.
+- **SpoolBuddy mit Gerätegeheimnis (T7d-03, T7d-04, T7d-05)**: Geräte bekommen ein Geheimnis (sha256-Digest,
+  Klartext nur einmal bei der Registrierung); Meldungen ohne Geheimnis tragen den Übergangsschalter
+  `spoolbuddy_legacy_devices_allowed`. Der Backend-API-Key wandert beim ersten Heartbeat aus dem Klartext-Payload in
+  einen Digest. Die SSH-Update-Pfade sind fail-closed: kann der Host-Key nicht verifiziert werden, bricht der Vorgang
+  mit klarer Meldung ab statt ohne Prüfung weiterzulaufen (auch für sudo-Schritte).
+- **Warteschlangen-/Planungs-Quellungen aufgeräumt (T7a-01, T7a-04, T7d-07, T7d-08)**: Verbrauchsbuchungen sind doppelt
+  beständig — Prozess-Guard (Replay-Fenster) und atomarer SQL-Akkumulator (`UPDATE … COALESCE(weight_used,0)+:g`);
+  die Debug-Route „Druckabschluss simulieren" bucht nichts mehr (Antwort mit `simulated: true`, Route zusätzlich hinter
+  `DEBUG=true`). Der Dispatch-Pfad lädt jeden Spool pro Lauf maximal einmal statt bis zu 2n Spoolman-Abfragen. Die
+  Prognose nutzt nach einem Baseline-Reset eine Reset-nahe Spanne und nennt in `rate_note` den Grund.
+- **Wallet-Abzug gesperrt (T7d-09)**: Prüfen und Schreiben unter `with_for_update()` (PostgreSQL) bzw.
+  je-Wallet-`asyncio.Lock` (SQLite, Ein-Prozess) — zwei parallele Entnahmen können kein negatives Guthaben erzeugen.
+- **Eigener Inventar konsolidiert (T7c-01 bis T7c-13)**: REST-Zuweisung/Entzug und Slot-Anlage laufen unter dem
+  je-Drucker-Zuweisungslock; RFID-Tags haben einen partiellen Unique-Index (ein Tag, eine aktive Spule; Bulk-Kopien
+  werden 422, PATCH 409 mit Träger-Spool-ID); das Fuzzy-Tag-Matching weist Mehrfachtreffer ab statt still die erste
+  Zeile zu nehmen; der CSV-Rundweg trägt BOM und liest cp1252-Dateien mit Warnung; Spool-Löschen mit laufender
+  Zuweisung verlangt `force`; `sync-ams-weights` (beide Varianten, intern und Spoolman) ist **nur noch Melden** —
+  geschrieben wird mit `apply: true`, präzise gelernte Spulen werden nie übergeschrieben (`blocked_precise_tracking`).
+- **Rechte und Meldungen (T7a-05, T7a-08, T7b-09, T7b-10, T7a-10)**: AMS-Historie-Löschen hat eine eigene Permission
+  (`ams_history:delete`), keine mehr unter Leserechten; Print-Log-GETs schreiben nicht mehr nebenbei; SSRF-Abweisungen
+  kommen als 400 statt 500; Fehltexte geben keine Internas und keine Fremdsystem-Rohdaten mehr weiter; 4xx werden
+  nicht mehr als „Spoolman nicht erreichbar" wiederholt; Diagnose-Protokoll sinkt auf DEBUG.
+- **Nebenfund**: `spool.archived_at` fehlte seit dem Inventar-Feature komplett im Migrationspfad — Bestandsdatenbanken
+  wären beim ersten Aufruf der Inventarliste mit „no such column" gelaufen. Spalte, Duplikat-Aufräumung und
+  Tag-Unique-Index sind nachgezogen.
+- **Wartung**: Die Finance-Migrationshelfer sind in `core/migrations_finance.py` ausgelagert (Dateigrößen-Budget von
+  `core/database.py` wieder eingehalten); Budget- und Migrations-Robustheitstests grün.
+
 ## v2.0.57 (27.11.2026) — Slice-Dialog wieder mit Profilen, Plattenwechsler als Schrank-Teleskop
 
 - **Slice-Dialog:** Die Liste der Druck-, Prozess- und Filamentprofile stürzte ab (Fehler 500), sobald die Bambu Cloud für
