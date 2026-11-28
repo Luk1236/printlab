@@ -382,7 +382,9 @@ async def generate(db) -> dict[str, Any]:
         )
         for row in sku_rows
     }
-    forecasts = stock_forecast.forecast_all(spools, history, sku_settings, global_lead, utcnow_naive(), forecast_tz_name)
+    forecasts = stock_forecast.forecast_all(
+        spools, history, sku_settings, global_lead, utcnow_naive(), forecast_tz_name
+    )
     proposals = build_proposals(forecasts, meta, cfg)
     return {
         "mode": "spoolman" if spoolman else "internal",

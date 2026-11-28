@@ -713,7 +713,7 @@ async def test_perform_ssh_update_tofu_import_failure_fails_closed(tmp_path):
         await perform_ssh_update("sb-test", "10.0.0.1")
 
     # Only the connectivity check ran; nothing after the failed import.
-    assert ssh_calls == ['echo ok']
+    assert ssh_calls == ["echo ok"]
     error_broadcasts = [c for c in mock_ws.broadcast.call_args_list if c[0][0].get("update_status") == "error"]
     assert len(error_broadcasts) == 1
     assert "host key" in error_broadcasts[0][0][0]["update_message"].lower()

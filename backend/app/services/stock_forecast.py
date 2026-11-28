@@ -390,9 +390,7 @@ def forecast_all(
         if settings is None and key[3] != "":
             settings = sku_settings.get((key[0], key[1], key[2], ""))
         out[key] = (
-            forecast_sku(
-                members, history_by_spool, settings or SkuSettings(), global_lead_time_days, now, tz_name
-            ),
+            forecast_sku(members, history_by_spool, settings or SkuSettings(), global_lead_time_days, now, tz_name),
             members[0],
         )
     return out

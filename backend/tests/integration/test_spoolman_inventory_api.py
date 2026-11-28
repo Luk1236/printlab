@@ -31,6 +31,8 @@ def legacy_spoolbuddy_devices(monkeypatch):
         return result.scalar_one_or_none()
 
     monkeypatch.setattr("backend.app.api.routes.spoolbuddy._authenticate_device", _allow_legacy_device)
+
+
 # ---------------------------------------------------------------------------
 # Shared fixtures
 # ---------------------------------------------------------------------------

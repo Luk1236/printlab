@@ -910,9 +910,7 @@ class TestScaleEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_update_spool_weight_full_spool(
-        self, async_client: AsyncClient, spool_factory, device_factory
-    ):
+    async def test_update_spool_weight_full_spool(self, async_client: AsyncClient, spool_factory, device_factory):
         # label=1000g, core=250g, scale reads 1250g (full spool)
         # net_filament = max(0, 1250 - 250) = 1000
         # weight_used = max(0, 1000 - 1000) = 0
@@ -1858,7 +1856,9 @@ class TestTagScannedSpoolmanFallback:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_malformed_spoolman_data_degrades_gracefully(self, async_client: AsyncClient, spoolman_settings, device_factory):
+    async def test_malformed_spoolman_data_degrades_gracefully(
+        self, async_client: AsyncClient, spoolman_settings, device_factory
+    ):
         """ValueError from _map_spoolman_spool (e.g. spool_id=0) must return matched=False without broadcasting unknown_tag."""
         await device_factory(device_id="sb-1")
         bad_spool = {
@@ -2618,7 +2618,9 @@ class TestSpoolmanClientOrNoneGraceful:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_returns_none_when_init_raises_value_error(self, async_client: AsyncClient, db_session, device_factory):
+    async def test_returns_none_when_init_raises_value_error(
+        self, async_client: AsyncClient, db_session, device_factory
+    ):
         """_get_spoolman_client_or_none returns None when init_spoolman_client raises ValueError,
         so the device endpoint degrades gracefully instead of propagating a 500 error."""
         await device_factory(device_id="sb-vale")

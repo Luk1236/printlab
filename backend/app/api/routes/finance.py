@@ -366,9 +366,7 @@ async def _create_wallet_adjustment_locked(
     # is only allowed while the resulting cent-rounded balances stay >= 0.
     amount = float(money(amount))
 
-    wallet_result = await db.execute(
-        select(UserWallet).where(UserWallet.user_id == target_user_id).with_for_update()
-    )
+    wallet_result = await db.execute(select(UserWallet).where(UserWallet.user_id == target_user_id).with_for_update())
     wallet = wallet_result.scalar_one_or_none()
     if wallet is None:
         wallet = UserWallet(user_id=target_user_id, balance=0.0)

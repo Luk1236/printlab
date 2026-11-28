@@ -462,9 +462,7 @@ class SlotMaterial:
 async def _load_slot_assignments(db: AsyncSession, printer_id: int, spoolman_mode: bool):
     """All slot assignment rows of the printer, exactly once per call (T7d-07)."""
     if spoolman_mode:
-        result = await db.execute(
-            select(SpoolmanSlotAssignment).where(SpoolmanSlotAssignment.printer_id == printer_id)
-        )
+        result = await db.execute(select(SpoolmanSlotAssignment).where(SpoolmanSlotAssignment.printer_id == printer_id))
         return list(result.scalars().all())
     result = await db.execute(
         select(SpoolAssignment)

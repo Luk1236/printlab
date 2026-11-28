@@ -370,9 +370,7 @@ async def test_history_of_a_reset_spool_left_out_of_the_history_rate_falls_back_
 
 
 @pytest.mark.asyncio
-async def test_a_reset_spool_without_any_history_keeps_the_purchase_span_and_stays_quiet(
-    db_session, scheduler, notify
-):
+async def test_a_reset_spool_without_any_history_keeps_the_purchase_span_and_stays_quiet(db_session, scheduler, notify):
     """Der Spoolman-Fall: ohne lokale Historie kann der Reset-Zeitpunkt nicht gedeutet
     werden — die Rate fällt auf die Kaufdatum-Spanne zurück (2 g/day), es bleibt still.
     Der fehlende Anker ist der dokumentierte Limit, bis die Baseline einen Zeitstempel

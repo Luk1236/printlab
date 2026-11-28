@@ -65,8 +65,7 @@ async def list_assignments_for_spools(db: AsyncSession, spool_ids: list[int]) ->
 def describe_assignment_blocks(assignments: list[SpoolAssignment]) -> str:
     """Human-readable (printer, slot) list for a 409 on a spool delete."""
     return "; ".join(
-        f"Printer {assignment.printer_id} AMS{assignment.ams_id}-T{assignment.tray_id}"
-        for assignment in assignments
+        f"Printer {assignment.printer_id} AMS{assignment.ams_id}-T{assignment.tray_id}" for assignment in assignments
     )
 
 
@@ -92,9 +91,7 @@ async def sync_weights_from_ams(
     from backend.app.models.spool_usage_history import SpoolUsageHistory
 
     result = await db.execute(
-        select(SpoolAssignment)
-        .options(selectinload(SpoolAssignment.spool))
-        .limit(_MAX_SYNC_ASSIGNMENTS)
+        select(SpoolAssignment).options(selectinload(SpoolAssignment.spool)).limit(_MAX_SYNC_ASSIGNMENTS)
     )
     assignments = list(result.scalars().all())
     logger.info("AMS weight sync: found %d assignments", len(assignments))

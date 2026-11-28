@@ -73,9 +73,7 @@ def _device_secret_key(plaintext: str) -> str:
 
 class TestLegacyDevicesWithoutSecret:
     @pytest.mark.asyncio
-    async def test_heartbeat_without_secret_is_401_by_default(
-        self, async_client: AsyncClient, device_factory
-    ):
+    async def test_heartbeat_without_secret_is_401_by_default(self, async_client: AsyncClient, device_factory):
         await device_factory(device_id="sb-legacy")
 
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
@@ -116,9 +114,7 @@ class TestDeviceSecretEnforcement:
     async def test_register_issues_secret_once_and_stores_hash_only(
         self, async_client: AsyncClient, db_session, monkeypatch
     ):
-        monkeypatch.setattr(
-            "backend.app.services.spoolbuddy_ssh.get_public_key", AsyncMock(return_value=None)
-        )
+        monkeypatch.setattr("backend.app.services.spoolbuddy_ssh.get_public_key", AsyncMock(return_value=None))
 
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
             mock_ws.broadcast = AsyncMock()
@@ -190,9 +186,7 @@ class TestDeviceSecretEnforcement:
         assert good.json()["pending_command"] is None
 
     @pytest.mark.asyncio
-    async def test_scale_reading_unverified_device_is_401(
-        self, async_client: AsyncClient, device_factory, db_session
-    ):
+    async def test_scale_reading_unverified_device_is_401(self, async_client: AsyncClient, device_factory, db_session):
         device = await device_factory(device_id="sb-sec-scale")
         device.device_secret_hash = _device_secret_key("correct-secret")
         await db_session.commit()
@@ -284,9 +278,7 @@ class TestQueuedApiKeyDigest:
         assert "api_key" not in parsed_stored
 
     @pytest.mark.asyncio
-    async def test_digest_is_delivered_again_until_acked(
-        self, async_client: AsyncClient, device_factory, monkeypatch
-    ):
+    async def test_digest_is_delivered_again_until_acked(self, async_client: AsyncClient, device_factory, monkeypatch):
         """Config payloads repeat until the daemon acks — with a digest that is safe."""
         await device_factory(device_id="sb-key2")
         monkeypatch.setattr(routes, "_legacy_devices_allowed", AsyncMock(return_value=True))

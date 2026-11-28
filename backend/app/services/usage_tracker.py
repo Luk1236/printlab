@@ -907,8 +907,7 @@ async def on_print_complete(
                 await db.commit()
             except Exception:
                 logger.exception(
-                    "[UsageTracker] Could not commit the partial bookings of failed Path 1 "
-                    "(printer %d archive %s)",
+                    "[UsageTracker] Could not commit the partial bookings of failed Path 1 (printer %d archive %s)",
                     printer_id,
                     archive_id,
                 )
@@ -1816,8 +1815,7 @@ async def _track_from_3mf(
                 # caller reports alongside the booking — but the failure itself
                 # must be visible, not swallowed (T7a-03).
                 logger.exception(
-                    "[UsageTracker] 3MF: per-layer G-code parse failed for archive %s — "
-                    "falling back to linear scaling",
+                    "[UsageTracker] 3MF: per-layer G-code parse failed for archive %s — falling back to linear scaling",
                     archive_id,
                 )
 

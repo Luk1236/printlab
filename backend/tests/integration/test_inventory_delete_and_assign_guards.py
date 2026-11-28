@@ -116,12 +116,12 @@ class TestDeleteSpoolWithActiveAssignment:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_delete_is_409_while_assigned(self, async_client: AsyncClient, printer_factory, spool_factory, db_session):
+    async def test_delete_is_409_while_assigned(
+        self, async_client: AsyncClient, printer_factory, spool_factory, db_session
+    ):
         printer = await printer_factory()
         spool = await spool_factory()
-        db_session.add(
-            SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=0, tray_id=0)
-        )
+        db_session.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=0, tray_id=0))
         await db_session.commit()
 
         resp = await async_client.delete(f"/api/v1/inventory/spools/{spool.id}")
@@ -137,12 +137,12 @@ class TestDeleteSpoolWithActiveAssignment:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_delete_with_force_drops_the_assignment(self, async_client: AsyncClient, printer_factory, spool_factory, db_session):
+    async def test_delete_with_force_drops_the_assignment(
+        self, async_client: AsyncClient, printer_factory, spool_factory, db_session
+    ):
         printer = await printer_factory()
         spool = await spool_factory()
-        db_session.add(
-            SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=0, tray_id=0)
-        )
+        db_session.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=0, tray_id=0))
         await db_session.commit()
 
         resp = await async_client.delete(f"/api/v1/inventory/spools/{spool.id}?force=true")
@@ -159,9 +159,7 @@ class TestDeleteSpoolWithActiveAssignment:
         printer = await printer_factory()
         assigned = await spool_factory()
         free = await spool_factory()
-        db_session.add(
-            SpoolAssignment(spool_id=assigned.id, printer_id=printer.id, ams_id=1, tray_id=2)
-        )
+        db_session.add(SpoolAssignment(spool_id=assigned.id, printer_id=printer.id, ams_id=1, tray_id=2))
         await db_session.commit()
 
         resp = await async_client.post(

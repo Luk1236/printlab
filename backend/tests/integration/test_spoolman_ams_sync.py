@@ -116,7 +116,9 @@ class TestSyncSpoolmanAmsWeights:
         ):
             pm_mock.get_status = MagicMock(return_value=printer_state)
 
-            response = response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
+            response = response = await async_client.post(
+                "/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"}
+            )
 
         assert response.status_code == 200
         body = response.json()
@@ -191,7 +193,9 @@ class TestSyncSpoolmanAmsWeights:
         ):
             pm_mock.get_status = MagicMock(return_value=printer_state)
 
-            response = response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
+            response = response = await async_client.post(
+                "/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"}
+            )
 
         assert response.status_code == 200
         body = response.json()
@@ -370,7 +374,9 @@ class TestSyncReportOnlyMode:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_default_is_report_only(self, async_client: AsyncClient, sync_settings, test_printer, slot_assignment):
+    async def test_default_is_report_only(
+        self, async_client: AsyncClient, sync_settings, test_printer, slot_assignment
+    ):
         """Without apply=true nothing is written; planned writes land in would_sync."""
         spoolman_client = _make_spoolman_client()
         printer_state = _make_printer_state(remain=75)
@@ -390,9 +396,7 @@ class TestSyncReportOnlyMode:
         body = response.json()
         assert body["synced"] == 0
         spoolman_client.update_spool_full.assert_not_called()
-        assert body["would_sync"] == [
-            {"spoolman_spool_id": 42, "remaining_weight": 750.0}
-        ]
+        assert body["would_sync"] == [{"spoolman_spool_id": 42, "remaining_weight": 750.0}]
 
     @pytest.mark.asyncio
     @pytest.mark.integration

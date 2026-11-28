@@ -322,6 +322,7 @@ def get_printer_wear(printer_id: str = "default") -> dict[str, Any]:
 # laufen. Routen rufen die ``*_async``-Umleitungen hier auf; die Sync-Versionen
 # bleiben für die bestehenden Sync-Aufrufer (Archiv-Lebenszyklus-Hooks).
 
+
 async def get_wear_overview_async(printer_id: str = "default") -> dict[str, Any]:
     """:func:`get_wear_overview` per ``asyncio.to_thread`` (T7a-06)."""
     return await asyncio.to_thread(get_wear_overview, printer_id)

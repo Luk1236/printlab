@@ -49,9 +49,7 @@ async def auth_headers(async_client: AsyncClient, db_session, admin_user):
 
 
 @pytest.mark.asyncio
-async def test_parallel_withdrawals_never_go_negative(
-    async_client: AsyncClient, auth_headers: dict, db_session
-):
+async def test_parallel_withdrawals_never_go_negative(async_client: AsyncClient, auth_headers: dict, db_session):
     created = await async_client.post(
         "/api/v1/users",
         json={
@@ -97,9 +95,7 @@ async def test_parallel_withdrawals_never_go_negative(
 
 
 @pytest.mark.asyncio
-async def test_parallel_withdrawal_with_enough_coverage_succeeds(
-    async_client: AsyncClient, auth_headers: dict
-):
+async def test_parallel_withdrawal_with_enough_coverage_succeeds(async_client: AsyncClient, auth_headers: dict):
     """Two withdrawals WITH combined coverage both pass (no false rejections)."""
     created = await async_client.post(
         "/api/v1/users",

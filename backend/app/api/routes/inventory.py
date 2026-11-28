@@ -2756,9 +2756,7 @@ async def clear_spool_usage_history(
     spool_result = await db.execute(select(Spool).where(Spool.id == spool_id))
     if not spool_result.scalar_one_or_none():
         raise HTTPException(404, "Spool not found")
-    result = await db.execute(
-        delete(SpoolUsageHistory).where(SpoolUsageHistory.spool_id == spool_id).returning(1)
-    )
+    result = await db.execute(delete(SpoolUsageHistory).where(SpoolUsageHistory.spool_id == spool_id).returning(1))
     deleted = len(result.fetchall())
     await db.commit()
     return {"status": "cleared", "deleted": deleted}

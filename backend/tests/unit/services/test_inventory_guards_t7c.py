@@ -26,12 +26,8 @@ from backend.app.services.spool_tag_matcher import get_spool_by_tag
 async def test_suffix_multiple_matches_refuse(db_session):
     """Zwei Spools können durch denselben Suffix-Hit treffen: keine automatische
     Zuweisung, Warnung statt stiller Treffer auf die erste Zeile (#T7c-03)."""
-    db_session.add(
-        Spool(material="PLA", tag_uid="AAAA112233445566", label_weight=1000, core_weight=250)
-    )
-    db_session.add(
-        Spool(material="PETG", tag_uid="BBBB112233445566", label_weight=1000, core_weight=250)
-    )
+    db_session.add(Spool(material="PLA", tag_uid="AAAA112233445566", label_weight=1000, core_weight=250))
+    db_session.add(Spool(material="PETG", tag_uid="BBBB112233445566", label_weight=1000, core_weight=250))
     db_session.add(Spool(material="PLA", tag_uid="AABB112233445566", label_weight=1000, core_weight=250))
     await db_session.commit()
 

@@ -138,7 +138,12 @@ async def test_create_spool_from_tray_does_not_inherit_across_products(db_sessio
     # database now, not silently created).
     other = await create_spool_from_tray(
         db_session,
-        {**SAMPLE_TRAY, "tray_type": "PETG", "tag_uid": "AABBCCDD11223345", "tray_uuid": "AABBCCDD11223344AABBCCDD11223345"},
+        {
+            **SAMPLE_TRAY,
+            "tray_type": "PETG",
+            "tag_uid": "AABBCCDD11223345",
+            "tray_uuid": "AABBCCDD11223344AABBCCDD11223345",
+        },
     )
     await db_session.commit()
 

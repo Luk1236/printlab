@@ -1271,8 +1271,6 @@ async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
         raise
 
 
-
-
 # Historical failure-reason labels, mapped to the canonical key that replaced
 # them (issue #2974).
 #

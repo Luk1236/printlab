@@ -102,7 +102,9 @@ async def get_budget_window_start_utc(db: AsyncSession) -> datetime:
     )
     values = {setting.key: setting.value for setting in result.scalars().all()}
     timezone_name = (values.get("finance_budget_reset_timezone") or "").strip() or None
-    return budget_window_start_utc(datetime.now(timezone.utc), reset_day=values.get("finance_budget_reset_day"), timezone_name=timezone_name)
+    return budget_window_start_utc(
+        datetime.now(timezone.utc), reset_day=values.get("finance_budget_reset_day"), timezone_name=timezone_name
+    )
 
 
 # Backwards-compatible alias for the previously private reader.

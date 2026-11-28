@@ -124,9 +124,7 @@ class TestLinkTagDuplicateHolders:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_patch_spool_writes_a_taken_tag_as_a_structured_409(
-        self, async_client: AsyncClient, spool_factory
-    ):
+    async def test_patch_spool_writes_a_taken_tag_as_a_structured_409(self, async_client: AsyncClient, spool_factory):
         """PATCH /spools/{id} got the same conflict check as link-tag (#T7c-02)."""
         holder = await spool_factory(tag_uid=TAG)
         target = await spool_factory()
