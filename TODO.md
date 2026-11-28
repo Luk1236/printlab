@@ -25,11 +25,12 @@ Alle Einzelheiten stehen im `CHANGELOG.md`; die Kurzfassung:
 
 Davor, am 07.11.2026, das Gesamtaudit: `docs/GESAMTAUDIT-2026-11-07.md`.
 
-**Code-Analyse (Tranchen):** T1–T7 erledigt; **T7 (Inventar und Verbrauch) ist am 27.11.2026 analysiert und am
-28.11.2026 komplett umgesetzt** (v2.0.58, 55 Befunde — Spoolman-Outbox gegen verlorene Buchungen, Parser aus dem
-Event-Loop, ehrliche Scanner-/Waagen-Stubs, Gerätegeheimnis für SpoolBuddy, Wallet-Sperre). Belege und Kompromisse:
-`docs/analyse/T7-inventar-verbrauch.md` (Umsetzungsabschnitt). Nächste offene Tranchen: T8 (Integrationen und
-Betrieb), T9 (Frontend), T10 (Hardware), T11 (Querschnitt).
+**Code-Analyse (Tranchen):** T1–T8 erledigt; **T8 (Integrationen und Betrieb) ist am 28.11.2026 analysiert** —
+`docs/analyse/T8-integrationen-betrieb.md`, 74 Befunde (1 hoch: komplette Sicherungs-/Restore-/ZIP-I/O synchron im
+Event-Loop; 28 mittel, u. a. Telegram erlaubt alle Chats bei leerer Freigabeliste, Mesh-Overview leakt Peer-Tokens,
+Steckdosen-API schickt Passwörter, MQTT-TLS ohne Zertifikatsprüfung, Update-Doppelstart-Race, Downgrade ohne
+Versionsvergleich). Umsetzung steht noch aus (Reihenfolge in Abschnitt 2 des Dokuments).
+Nächste offene Tranchen: T9 (Frontend), T10 (Hardware), T11 (Querschnitt).
 
 ## Zuletzt erledigt (03.11.2026, Code-Review auf v2.0.1)
 
@@ -182,8 +183,11 @@ dieser Reihenfolge, mit Erwartungen, Abbruchkriterien und Protokoll.
 
 - [x] **T7-Befunde umsetzen** (55, davon 3 hoch) — erledigt in v2.0.58 (28.11.2026), Eintrag im `CHANGELOG.md`;
       Nebenbefunde/Kompromisse im Umsetzungsabschnitt von `docs/analyse/T7-inventar-verbrauch.md`.
-- [ ] **Analyse fortführen:** T8 (Integrationen und Betrieb), T9 (Frontend), T10 (Hardware: Plattenwechsler, GPIO),
-      T11 (Querschnitt und Gesamtbericht) — Übersicht in `docs/analyse/README.md`.
+- [ ] **T8-Befunde umsetzen** (74, davon 1 hoch): `docs/analyse/T8-integrationen-betrieb.md` — Reihenfolge in
+      Abschnitt 2; Kernset: Mesh-Overview ohne Token, Plug-Response ohne Zugangsdaten, Telegram-Leerliste weist ab,
+      Digest-Restore aus der Queue, Werkseinstellungen fahren den Betrieb wieder an.
+- [ ] **Analyse fortführen:** T9 (Frontend), T10 (Hardware: Plattenwechsler, GPIO), T11 (Querschnitt und
+      Gesamtbericht) — Übersicht in `docs/analyse/README.md`.
 
 - [ ] Große Dateien weiter zerlegen; der Test `test_file_size_budget.py` verhindert nur das Wachsen. Stand
       27.11.2026: `main.py` 1 997 Zeilen (Grenze 2 600 — kein Eintrag mehr im Budget-Wächter; die

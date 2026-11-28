@@ -15,7 +15,7 @@ Abdeckungsstufen: **A** Datei vollständig gelesen und je Funktion beschrieben, 
 | T5 | Archiv, Bibliothek, Dateien | erledigt, Uploads und Pfade Stufe A, Rest Stufe B; Vertiefung T5b offen | 10 (3 hoch, 2 mittel; 3 hoch + F3D behoben) | [T5-archiv-bibliothek-dateien.md](T5-archiv-bibliothek-dateien.md) |
 | T6 | Drucker-Routen, Kamera, virtueller Drucker | erledigt, Server des virtuellen Druckers Stufe A, Rest Teile A und B; Vertiefung T6b offen | 15 (1 hoch, 6 mittel; behoben bis auf Teile von T6-04 und T6-08) | [T6-drucker-routen-kamera-virtueller-drucker.md](T6-drucker-routen-kamera-virtueller-drucker.md) |
 | T7 | Inventar und Verbrauch | erledigt, überwiegend Stufe A; **Umsetzung in v2.0.58** | 55 (3 hoch, 23 mittel; behoben) | [T7-inventar-verbrauch.md](T7-inventar-verbrauch.md) |
-| T8 | Integrationen und Betrieb | offen | | |
+| T8 | Integrationen und Betrieb | erledigt, überwiegend Stufe A; Umsetzung offen | 74 (1 hoch, 28 mittel) | [T8-integrationen-betrieb.md](T8-integrationen-betrieb.md) |
 | T9 | Frontend | offen | | |
 | T10 | Hardware (Plattenwechsler, GPIO) | offen | | |
 | T11 | Querschnitt und Gesamtbericht | offen | | |
