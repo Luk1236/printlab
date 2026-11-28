@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +25,8 @@ class ReorderConfigUpdate(BaseModel):
 async def get_reorder_config(
     _=RequirePermissionIfAuthEnabled(Permission.INVENTORY_FORECAST_READ),
 ):
-    return reorder_proposal.read_config()
+    # T7d-06: the JSON file (read) is disk I/O — keep it off the event loop.
+    return await asyncio.to_thread(reorder_proposal.read_config)
 
 
 @router.put("/config")
@@ -31,7 +34,10 @@ async def set_reorder_config(
     payload: ReorderConfigUpdate,
     _=RequirePermissionIfAuthEnabled(Permission.INVENTORY_FORECAST_WRITE),
 ):
-    return reorder_proposal.write_config(payload.model_dump(exclude_none=True))
+    # T7d-06: merge + temp-file write + atomic replace happen in a worker
+    # thread; the module-internal write lock (T7d-15) serializes parallel
+    # PUTs there.
+    return await asyncio.to_thread(reorder_proposal.write_config, payload.model_dump(exclude_none=True))
 
 
 @router.get("/proposals")

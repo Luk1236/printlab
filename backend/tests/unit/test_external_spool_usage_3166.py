@@ -129,8 +129,12 @@ def _db(spools: dict[int, MagicMock]):
     selected: list = []
 
     async def execute(stmt, *args, **kwargs):
-        entity = stmt.column_descriptions[0].get("entity")
         result = MagicMock()
+        if stmt.is_dml:
+            # The atomic weight_used accumulator (T7a-04) is an UPDATE with no
+            # result row to read back.
+            return result
+        entity = stmt.column_descriptions[0].get("entity")
         value = None
         if entity is PrintArchive:
             value = archive

@@ -12,6 +12,7 @@ from backend.app.models.finance import BudgetReservation, CostCenter, CostCenter
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
+from backend.app.utils.money import as_float, money
 
 
 async def is_billing_enabled(db: AsyncSession) -> bool:
@@ -35,40 +36,77 @@ async def is_printer_kill_switch_enabled(db: AsyncSession) -> bool:
     return values.get("billing_enabled") == "true" and values.get("printer_kill_switch_enabled") == "true"
 
 
-async def _get_budget_window_start_utc(db: AsyncSession) -> datetime:
-    result = await db.execute(
-        select(Settings).where(Settings.key.in_(["finance_budget_reset_day", "finance_budget_reset_timezone"]))
-    )
-    values = {setting.key: setting.value for setting in result.scalars().all()}
+def resolve_finance_timezone(tz_name: str | None) -> ZoneInfo:
+    """The project timezone (T7d-12/13): the single ZoneInfo fallback helper.
 
+    The budget window and (since T7d-12) the forecast day-bucketing use this
+    one helper instead of each maintaining their own copy. Unresolvable names
+    fall back to UTC, exactly as the budget window always did.
+    """
+    if not tz_name:
+        return ZoneInfo("UTC")
+    try:
+        return ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("UTC")
+
+
+def budget_window_start_utc(
+    now: datetime,
+    *,
+    reset_day: int | None,
+    timezone_name: str | None,
+) -> datetime:
+    """Monthly budget window start as a UTC instant, without touching storage (d.13).
+
+    Pure helper behind :func:`get_budget_window_start_utc`: reset day clamped
+    to the month length (1-31 accepted as user intent), timezone resolved
+    through :func:`resolve_finance_timezone`, current month when the reset day
+    lies in it, previous month otherwise.
+    """
     desired_day = 1
     try:
-        parsed = int(values.get("finance_budget_reset_day") or 1)
+        parsed = int(reset_day if reset_day is not None else 1)
         if 1 <= parsed <= 31:
             desired_day = parsed
     except (TypeError, ValueError):
         pass
 
-    timezone_name = values.get("finance_budget_reset_timezone") or "UTC"
-    try:
-        tz = ZoneInfo(timezone_name)
-    except ZoneInfoNotFoundError:
-        tz = ZoneInfo("UTC")
+    tz = resolve_finance_timezone(timezone_name)
+    now_local = now.astimezone(tz)
 
-    now = datetime.now(tz)
-    current_month_reset_day = min(desired_day, calendar.monthrange(now.year, now.month)[1])
-    if now.day < current_month_reset_day:
-        month = now.month - 1
-        year = now.year
+    current_month_reset_day = min(desired_day, calendar.monthrange(now_local.year, now_local.month)[1])
+    if now_local.day < current_month_reset_day:
+        month = now_local.month - 1
+        year = now_local.year
         if month == 0:
             month = 12
             year -= 1
     else:
-        month = now.month
-        year = now.year
+        month = now_local.month
+        year = now_local.year
 
-    reset_day = min(desired_day, calendar.monthrange(year, month)[1])
-    return datetime(year, month, reset_day, tzinfo=tz).astimezone(timezone.utc)
+    reset_day_clamped = min(desired_day, calendar.monthrange(year, month)[1])
+    return datetime(year, month, reset_day_clamped, tzinfo=tz).astimezone(timezone.utc)
+
+
+async def get_budget_window_start_utc(db: AsyncSession) -> datetime:
+    """Resolve monthly budget window start in UTC from the stored settings.
+
+    Defaults preserve current behavior: day=1, timezone=UTC. Same semantic
+    as the copy that used to live in ``api/routes/finance.py`` (T7d-13) —
+    there is now exactly one implementation.
+    """
+    result = await db.execute(
+        select(Settings).where(Settings.key.in_(["finance_budget_reset_day", "finance_budget_reset_timezone"]))
+    )
+    values = {setting.key: setting.value for setting in result.scalars().all()}
+    timezone_name = (values.get("finance_budget_reset_timezone") or "").strip() or None
+    return budget_window_start_utc(datetime.now(timezone.utc), reset_day=values.get("finance_budget_reset_day"), timezone_name=timezone_name)
+
+
+# Backwards-compatible alias for the previously private reader.
+_get_budget_window_start_utc = get_budget_window_start_utc
 
 
 async def _cost_center_spend(db: AsyncSession, cost_center_id: int, *, monthly: bool) -> float:
@@ -203,12 +241,14 @@ async def validate_print_budget(
         exclude_reservation_source_id=exclude_reservation_source_id,
     )
     reserved = reserved_map.get(cost_center_id, 0.0)
-    requested = estimated_cost * max(1, quantity)
-    available = float(budget_limit) - used - reserved
+    # T7d-13: compare on cent-rounded Decimals (utils/money) instead of raw
+    # float sums, so a long ledger's cent drift cannot flip the verdict.
+    requested = money(estimated_cost * max(1, quantity))
+    available = money(float(budget_limit) - float(used) - float(reserved))
     if requested > available:
         raise HTTPException(
             status_code=400,
-            detail=f"Estimated print cost exceeds available cost center budget ({requested:.2f} > {available:.2f})",
+            detail=f"Estimated print cost exceeds available cost center budget ({as_float(requested):.2f} > {as_float(available):.2f})",
         )
 
 

@@ -108,7 +108,7 @@ async def test_the_legacy_create_table_does_not_declare_it(tmp_path):
     declared the column independently of the model. Exercised on its own here,
     without the drop migration that would otherwise mask it.
     """
-    from backend.app.core.database import _migrate_create_finance_tables
+    from backend.app.core.migrations_finance import _migrate_create_finance_tables
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'wallet-legacy.db'}")
     try:

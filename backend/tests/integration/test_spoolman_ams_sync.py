@@ -116,7 +116,7 @@ class TestSyncSpoolmanAmsWeights:
         ):
             pm_mock.get_status = MagicMock(return_value=printer_state)
 
-            response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights")
+            response = response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
 
         assert response.status_code == 200
         body = response.json()
@@ -141,7 +141,7 @@ class TestSyncSpoolmanAmsWeights:
         ):
             pm_mock.get_status = MagicMock(return_value=printer_state)
 
-            await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights")
+            response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
 
         spoolman_client.update_spool_full.assert_called_once_with(42, remaining_weight=750.0)
 
@@ -191,7 +191,7 @@ class TestSyncSpoolmanAmsWeights:
         ):
             pm_mock.get_status = MagicMock(return_value=printer_state)
 
-            response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights")
+            response = response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
 
         assert response.status_code == 200
         body = response.json()
@@ -357,9 +357,63 @@ class TestSyncAmsEdgeCases:
             patch("backend.app.api.routes.spoolman_inventory.printer_manager") as pm_mock,
         ):
             pm_mock.get_status = MagicMock(return_value=state)
-            resp = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights")
+            resp = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
 
         assert resp.status_code == 200
         body = resp.json()
         assert body["synced"] == 1
         assert body["skipped"] == 0
+
+
+class TestSyncReportOnlyMode:
+    """T7b-15: POST /sync-ams-weights schreibt ohne apply=true nichts."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_default_is_report_only(self, async_client: AsyncClient, sync_settings, test_printer, slot_assignment):
+        """Without apply=true nothing is written; planned writes land in would_sync."""
+        spoolman_client = _make_spoolman_client()
+        printer_state = _make_printer_state(remain=75)
+
+        with (
+            patch(
+                "backend.app.api.routes.spoolman_inventory._get_client",
+                AsyncMock(return_value=spoolman_client),
+            ),
+            patch("backend.app.api.routes.spoolman_inventory.printer_manager") as pm_mock,
+        ):
+            pm_mock.get_status = MagicMock(return_value=printer_state)
+
+            response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["synced"] == 0
+        spoolman_client.update_spool_full.assert_not_called()
+        assert body["would_sync"] == [
+            {"spoolman_spool_id": 42, "remaining_weight": 750.0}
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_apply_writes(self, async_client: AsyncClient, sync_settings, test_printer, slot_assignment):
+        """With apply=true the planned write is executed."""
+        spoolman_client = _make_spoolman_client()
+        printer_state = _make_printer_state(remain=75)
+
+        with (
+            patch(
+                "backend.app.api.routes.spoolman_inventory._get_client",
+                AsyncMock(return_value=spoolman_client),
+            ),
+            patch("backend.app.api.routes.spoolman_inventory.printer_manager") as pm_mock,
+        ):
+            pm_mock.get_status = MagicMock(return_value=printer_state)
+
+            response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["synced"] == 1
+        assert body["would_sync"] == []
+        spoolman_client.update_spool_full.assert_called_once_with(42, remaining_weight=750.0)

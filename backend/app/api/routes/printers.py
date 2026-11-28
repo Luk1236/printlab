@@ -3525,11 +3525,18 @@ async def debug_simulate_print_complete(
     db: AsyncSession = Depends(get_db),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ):
-    """DEBUG: Simulate print completion to test freeze behavior.
+    """DEBUG: Simulate print completion to test the completion cascade.
 
-    This triggers the same code path as a real print completion,
-    without needing to wait for an actual print to finish.
+    Gated behind printers:control AND ``DEBUG=true`` (settings.debug, T7a-09).
+    Marks the completion simulated so the usage tracker discards its bookings
+    (T7a-01): running the path after the real completion must not debit spools
+    twice.
     """
+    from backend.app.core.config import settings
+
+    if not settings.debug:
+        raise HTTPException(status_code=404, detail="Debug routes are disabled (set DEBUG=true to enable them)")
+
     from backend.app.main import _active_prints, on_print_complete
     from backend.app.models.archive import PrintArchive
 
@@ -3551,12 +3558,14 @@ async def debug_simulate_print_complete(
     _active_prints[(printer_id, filename)] = archive.id
     _active_prints[(printer_id, subtask_name)] = archive.id
 
-    # Simulate print completion data
+    # Simulate print completion data. "simulated" is a tracker-only marker:
+    # usage_tracker suppresses the booking for simulated completions (T7a-01).
     data = {
         "status": "completed",
         "filename": filename,
         "subtask_name": subtask_name,
         "timelapse_was_active": False,
+        "simulated": True,
     }
 
     logger.info("Simulating print complete for printer %s, archive %s", printer_id, archive.id)

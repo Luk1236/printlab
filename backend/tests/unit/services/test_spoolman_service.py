@@ -11,7 +11,13 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from backend.app.services.color_catalog_lookup import CatalogColor
-from backend.app.services.spoolman import AMSTray, SpoolmanClient, init_spoolman_client
+from backend.app.services.spoolman import (
+    AMSTray,
+    SpoolmanClient,
+    SpoolmanClientError,
+    SpoolmanUnavailableError,
+    init_spoolman_client,
+)
 
 
 class _NoCatalog:
@@ -624,11 +630,12 @@ class TestSpoolmanClient:
             assert mock_sleep.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_get_spools_handles_non_connection_errors(self, client):
-        """Verify get_spools retries on non-connection errors without recreating client."""
+    async def test_get_spools_does_not_retry_http_errors(self, client):
+        """HTTP errors are answered, not retried (T7b-10): a 4xx is Spoolman
+        saying no and a 5xx is its outage — repeating both muddied every
+        rejection into "not reachable". One attempt per call now, typed by
+        exception class."""
         import httpx
-
-        mock_spools = [{"id": 1}]
 
         with (
             patch.object(client, "_get_client") as mock_get_client,
@@ -638,26 +645,22 @@ class TestSpoolmanClient:
             mock_http_client = AsyncMock()
             mock_get_client.return_value = mock_http_client
 
-            # First attempt fails with HTTP error, 2nd succeeds
-            mock_response_error = Mock()
-            mock_response_error.raise_for_status = Mock(
-                side_effect=httpx.HTTPStatusError("500 Server Error", request=Mock(), response=Mock())
+            error_response = Mock(status_code=500, text="boom")
+            error_response.raise_for_status = Mock(
+                side_effect=httpx.HTTPStatusError("500 Server Error", request=Mock(), response=error_response)
             )
 
-            mock_response_success = Mock()
-            mock_response_success.raise_for_status = Mock()
-            mock_response_success.json = Mock(return_value=mock_spools)
+            # A Mock instance handed to side_effect is *called* (it is not an
+            # exception), so the response must go through return_value.
+            mock_http_client.get = AsyncMock(return_value=error_response)
 
-            mock_http_client.get = AsyncMock(side_effect=[mock_response_error, mock_response_success])
+            with pytest.raises(SpoolmanUnavailableError):
+                await client.get_spools()
 
-            result = await client.get_spools()
-
-            assert result == mock_spools
-            assert mock_get_client.call_count == 2
-            # Should NOT close client for HTTP errors (only connection errors)
+            # One attempt, no client rebuild, no backoff sleeps.
+            assert mock_get_client.call_count == 1
             mock_close.assert_not_called()
-            # Should sleep once (after first failed attempt)
-            assert mock_sleep.call_count == 1
+            mock_sleep.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

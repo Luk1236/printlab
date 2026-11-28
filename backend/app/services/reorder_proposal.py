@@ -21,6 +21,8 @@ von Hand beim Lieferanten.
 from __future__ import annotations
 
 import math
+import threading
+import uuid
 from collections.abc import Mapping
 from datetime import datetime
 from decimal import Decimal
@@ -36,6 +38,14 @@ DEFAULTS: dict[str, Any] = {
 MAX_COVERAGE_DAYS = 180
 MIN_COVERAGE_DAYS = 1
 MAX_MIN_ORDER_GRAMS = 100_000
+# T7d-17: the previously unexplained spool minimum in ``order_quantity``.
+MIN_SPOOL_SIZE_G = 100.0
+
+# T7d-15: concurrent writers serialize here. The route layer offloads the
+# synchronous file work to worker threads (asyncio.to_thread), so a
+# threading.Lock — not an asyncio.Lock — is what makes the read-merge-write
+# cycle and the unique temp name race-free.
+_CONFIG_WRITE_LOCK = threading.Lock()
 
 
 def read_config() -> dict[str, Any]:
@@ -68,16 +78,31 @@ def read_config() -> dict[str, Any]:
 
 
 def write_config(update: dict[str, Any]) -> dict[str, Any]:
+    """Validate and persist the config atomically (T7d-15).
+
+    Two changes over the previous writer: concurrent PUTs no longer merge
+    from each other's half-written state (module lock), and the temp file has
+    a unique name per writer — two parallel requests previously raced on the
+    same fixed ``.tmp`` path and could lose one of the updates entirely.
+    """
     import json
 
     from backend.app.core.config import settings
 
     path = settings.base_dir / "reorder_proposal.json"
-    merged = {**read_config(), **{k: v for k, v in (update or {}).items() if k in ("coverage_days", "min_order_grams")}}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    with _CONFIG_WRITE_LOCK:
+        merged = {
+            **read_config(),
+            **{k: v for k, v in (update or {}).items() if k in ("coverage_days", "min_order_grams")},
+        }
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.tmp.{uuid.uuid4().hex}")
+        try:
+            tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
     return read_config()
 
 
@@ -90,7 +115,7 @@ def order_quantity(
     min_order_grams: int,
 ) -> tuple[int, float]:
     """Ganze Rollen, die Lieferzeit und Zielbestand abdecken. Rückgabe: (Rollen, Gramm)."""
-    spool = max(100.0, float(spool_size_g or 1000))
+    spool = max(MIN_SPOOL_SIZE_G, float(spool_size_g or 1000))
     needed = float(daily_rate_g) * (max(0, lead_time_days) + coverage_days) - float(remaining_g)
     if needed <= 0:
         # Der Vorrat deckt Lieferzeit und Zielbestand — nichts zu bestellen.
@@ -179,6 +204,9 @@ def build_proposals(
                 "supplier": supplier,
                 "price_per_kg": price_per_kg,
                 "estimated_cost": float(estimated) if estimated is not None else None,
+                # T7d-08: alarms surface the baseline-reset reason alongside the
+                # numbers (absent when the rate came from measured history).
+                "rate_note": getattr(forecast, "rate_note", None),
                 "reason": (
                     f"Vorrat reicht noch {forecast.days_remaining} Tage — Lieferzeit {forecast.effective_lead_time_days} Tage"
                     if forecast.days_remaining is not None
@@ -338,6 +366,12 @@ async def generate(db) -> dict[str, Any]:
         global_lead = max(0, int(await get_setting(db, "forecast_global_lead_time_days") or 0))
     except (TypeError, ValueError):
         global_lead = 0
+    # T7d-12: the forecast buckets days in the project's timezone — the same
+    # setting the budget window resolves, not a second implementation.
+    try:
+        forecast_tz_name = (await get_setting(db, "finance_budget_reset_timezone") or "").strip() or None
+    except Exception:
+        forecast_tz_name = None
     sku_rows = (await db.execute(select(FilamentSkuSettings))).scalars().all()
     sku_settings = {
         stock_forecast.sku_key(row.material, row.subtype, row.brand, row.color_name): stock_forecast.SkuSettings(
@@ -348,7 +382,7 @@ async def generate(db) -> dict[str, Any]:
         )
         for row in sku_rows
     }
-    forecasts = stock_forecast.forecast_all(spools, history, sku_settings, global_lead, utcnow_naive())
+    forecasts = stock_forecast.forecast_all(spools, history, sku_settings, global_lead, utcnow_naive(), forecast_tz_name)
     proposals = build_proposals(forecasts, meta, cfg)
     return {
         "mode": "spoolman" if spoolman else "internal",

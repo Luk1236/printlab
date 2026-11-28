@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.spool import Spool
@@ -105,23 +106,43 @@ class TestLinkTagNamesTheHolder:
 
 
 class TestLinkTagDuplicateHolders:
-    """Two active spools on one tag is a 409 naming the lowest id, not a crash."""
+    """One RFID tag belongs to exactly one active spool (#T7c-02).
+
+    Historically duplicate holders yielded a 409 naming the lowest id rather
+    than a 503 (#3110); with the active-tag_uid unique index a duplicate row
+    can only exist on un-migrated legacy databases, so the guards are now
+    the schema (INSERT refuses), the bulk endpoint (422) and the PATCH
+    conflict check (409).
+    """
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_duplicate_tag_uid_holders_yield_a_409_not_a_crash(self, async_client: AsyncClient, spool_factory):
-        first = await spool_factory(tag_uid=TAG)
+    async def test_a_second_active_holder_is_refused_by_the_schema(self, spool_factory):
         await spool_factory(tag_uid=TAG)
+        with pytest.raises(IntegrityError):
+            await spool_factory(tag_uid=TAG)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_patch_spool_writes_a_taken_tag_as_a_structured_409(
+        self, async_client: AsyncClient, spool_factory
+    ):
+        """PATCH /spools/{id} got the same conflict check as link-tag (#T7c-02)."""
+        holder = await spool_factory(tag_uid=TAG)
         target = await spool_factory()
 
-        resp = await async_client.patch(f"/api/v1/inventory/spools/{target.id}/link-tag", json={"tag_uid": TAG})
+        resp = await async_client.patch(f"/api/v1/inventory/spools/{target.id}", json={"tag_uid": TAG})
 
         assert resp.status_code == 409
-        assert resp.json()["detail"]["spool_id"] == first.id
+        detail = resp.json()["detail"]
+        assert detail["code"] == "tag_already_linked"
+        assert detail["spool_id"] == holder.id
 
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_duplicate_tray_uuid_holders_yield_a_409_not_a_crash(self, async_client: AsyncClient, spool_factory):
+        """tray_uuid is not (yet) unique-indexed, so two active holders are
+        still stageable — the link-tag 409 keeps naming the lowest id."""
         first = await spool_factory(tray_uuid=TRAY_UUID)
         await spool_factory(tray_uuid=TRAY_UUID)
         target = await spool_factory()
@@ -133,23 +154,28 @@ class TestLinkTagDuplicateHolders:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_bulk_create_is_one_route_to_that_duplicate(self, async_client: AsyncClient, spool_factory):
-        """POST /spools/bulk copies a single payload -- tag included -- N times.
-
-        Reached through the API rather than the fixture, so the duplicate is
-        shown to be a state the app itself produces, not one only a test can
-        stage.
-        """
+    async def test_bulk_create_refuses_to_copy_one_tag_into_every_row(self, async_client: AsyncClient):
+        """POST /spools/bulk with quantity > 1 must not stamp one RFID
+        identity into N rows (#T7c-02): the copies are refused by name."""
         created = await async_client.post(
             "/api/v1/inventory/spools/bulk",
             json={"quantity": 2, "spool": {"material": "PLA", "label_weight": 1000, "tag_uid": TAG}},
         )
+        assert created.status_code == 422
+        assert "RFID identity" in created.json()["detail"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_free_tag_still_bulks_and_links(self, async_client: AsyncClient):
+        """A tag-free bulk create keeps working, and the resulting copies can
+        still take tags individually."""
+        created = await async_client.post(
+            "/api/v1/inventory/spools/bulk",
+            json={"quantity": 2, "spool": {"material": "PLA", "label_weight": 1000}},
+        )
         assert created.status_code in (200, 201)
-        ids = sorted(s["id"] for s in created.json())
-        assert len(ids) == 2
+        first_copy, _ = sorted(created.json(), key=lambda s: s["id"])
 
-        target = await spool_factory()
-        resp = await async_client.patch(f"/api/v1/inventory/spools/{target.id}/link-tag", json={"tag_uid": TAG})
-
-        assert resp.status_code == 409
-        assert resp.json()["detail"]["spool_id"] == ids[0]
+        resp = await async_client.patch(f"/api/v1/inventory/spools/{first_copy['id']}/link-tag", json={"tag_uid": TAG})
+        assert resp.status_code == 200
+        assert resp.json()["tag_uid"] == TAG

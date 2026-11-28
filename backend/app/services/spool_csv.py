@@ -7,11 +7,16 @@ and the form path share a single source of truth — anything the form rejects,
 the import rejects too, with the same rules.
 
 The import flow is two-phase by design: `parse_and_validate()` never writes.
-The route calls it once for the dry-run preview (so the user sees per-row
-valid/error/skipped before committing) and again on confirm, then persists
-only the rows that came back `valid`.
+The route calls it ONCE and persists from the returned preview (`inventory.py`
+keeps the `ImportPreview` object it got back) — the earlier wording "again on
+confirm" described a two-call flow that no longer exists. The heavy row
+parsing runs in a worker thread via `asyncio.to_thread`, so a 5 MB file does
+not block the event loop (#T7c-05); the per-row color/supplier resolution only
+needs the preloaded catalog rows, which the caller fetches before the thread
+starts.
 """
 
+import asyncio
 import csv
 import io
 from datetime import datetime
@@ -301,17 +306,64 @@ def _empty_preview(warnings: list[str]) -> ImportPreview:
 async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPreview:
     """Parse a CSV blob, validate + colour-resolve each row. Never writes.
 
-    Decodes UTF-8 (BOM tolerant), reads with DictReader against the fixed
-    schema, and classifies each row as valid / error / skipped. Valid rows
-    carry a SpoolCreate-shaped `spool` dict ready to persist.
+    Decodes UTF-8 (BOM tolerant; falls back to cp1252 for Excel-ANSI files,
+    #T7c-04), reads with DictReader against the fixed schema, and classifies
+    each row as valid / error / skipped. Valid rows carry a SpoolCreate-shaped
+    `spool` dict ready to persist.
+
+    The database lookups (catalog, existing-spool keys, suppliers) happen on
+    the caller's session; the row loop itself is pure parsing and runs in a
+    worker thread so the event loop stays responsive (#T7c-05).
     """
     warnings: list[str] = []
 
-    try:
-        text = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return _empty_preview(["File is not valid UTF-8 text."])
+    text, decode_warnings = _decode_bytes(raw_bytes)
+    warnings.extend(decode_warnings)
+    if text is None:
+        return _empty_preview(warnings)
 
+    # Pull the catalog and the existing-spool keys once; per-row colour
+    # resolution and the duplicate soft-warn both match in memory rather than
+    # issuing a SELECT per row.
+    catalog = await _load_color_catalog(db)
+    existing_keys = await _load_existing_spool_keys(db)
+    supplier_map = await _load_supplier_map(db)
+
+    # Zeilenparserei als reine Funktion im Thread (#T7c-05): kein DB-I/O im
+    # Loop, nur csv.reader + Pydantic + Farbauflösung gegen den Vorkatalog.
+    return await asyncio.to_thread(_parse_rows, text, catalog, existing_keys, supplier_map, warnings)
+
+
+def _decode_bytes(raw_bytes: bytes) -> tuple[str | None, list[str]]:
+    """Decode an uploaded CSV: UTF-8 (BOM tolerant) first, cp1252 fallback.
+
+    Excel (Windows) speichert eine einmal angefasste Exportdatei als ANSI —
+    die Datei war danach unbrauchbar („not valid UTF-8"), T7c-04. Der
+    Fallback wird als Preview-Warnung gemeldet, damit die Herkunft sichtbar
+    bleibt.
+    """
+    try:
+        return raw_bytes.decode("utf-8-sig"), []
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw_bytes.decode("cp1252"), ["File is not valid UTF-8 text. Parsed as cp1252 (Excel ANSI) instead."]
+    except UnicodeDecodeError:
+        return None, ["File is not valid UTF-8 text and is not parseable as cp1252 either."]
+
+
+def _parse_rows(
+    text: str,
+    catalog: list[ColorCatalogEntry],
+    existing_keys: set[tuple[str, str, str]],
+    supplier_map: dict[str, int],
+    warnings: list[str],
+) -> ImportPreview:
+    """Pure CSV row parsing/validation (#T7c-05) — no DB access, thread-safe.
+
+    Called via `asyncio.to_thread` from `parse_and_validate`; everything it
+    touches (catalog list, key set, supplier map) is read-only there.
+    """
     reader = csv.reader(io.StringIO(text))
     try:
         header = next(reader)
@@ -332,12 +384,6 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
     if "material" not in col_index:
         return _empty_preview(warnings + ["Required column 'material' is missing from the header."])
 
-    # Pull the catalog and the existing-spool keys once; per-row colour
-    # resolution and the duplicate soft-warn both match in memory rather than
-    # issuing a SELECT per row.
-    catalog = await _load_color_catalog(db)
-    existing_keys = await _load_existing_spool_keys(db)
-    supplier_map = await _load_supplier_map(db)
     unknown_suppliers: set[str] = set()
 
     def cell(row: list[str], field: str) -> str:
@@ -560,14 +606,17 @@ def serialize(spools: list[Spool]) -> bytes:
     rgba is written without a leading `#`, matching the import-side
     normalisation, so export → import round-trips without transformation.
     `remaining` is derived (label_weight - weight_used) and `last_used` is
-    written as ISO-8601; empty/None fields become empty cells.
+    written as ISO-8601; empty/None fields become empty cells. The file is
+    encoded UTF-8 **with BOM** (`utf-8-sig`) so Excel on Windows decodes the
+    umlauts instead of showing them as ANSI mojibake on the first open
+    (#T7c-04) — the importer's decode accepts both forms.
     """
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(CSV_COLUMNS)
     for spool in spools:
         writer.writerow([_sanitize_cell(_cell_value(spool, col)) for col in CSV_COLUMNS])
-    return output.getvalue().encode("utf-8")
+    return output.getvalue().encode("utf-8-sig")
 
 
 def _sanitize_cell(value: str) -> str:

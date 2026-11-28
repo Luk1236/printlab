@@ -9,7 +9,8 @@ class SpoolUsageHistoryResponse(BaseModel):
     printer_id: int | None = None
     print_name: str | None = None
     weight_used: float
-    percent_used: int
+    # float, one decimal place (T7a-07) — keep in step with the model column.
+    percent_used: float
     status: str
     cost: float | None = None
     created_at: datetime

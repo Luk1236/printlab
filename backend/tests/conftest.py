@@ -199,11 +199,16 @@ def reset_usage_tracker_sessions():
     ``main.on_print_start(1, ...)`` against a mocked printer manager leaves a
     session for printer 1 whose fields are MagicMocks, and a later test on the
     same worker that completes a print for printer 1 picks it up as its own."""
-    from backend.app.services.usage_tracker import _active_sessions
+    from backend.app.services.usage_tracker import _active_sessions, _recent_bookings
 
     _active_sessions.clear()
+    # T7a-01: the replay guard for completion bookings is also module state —
+    # a booking from one test would suppress the next test's completion for
+    # the same archive id.
+    _recent_bookings.clear()
     yield
     _active_sessions.clear()
+    _recent_bookings.clear()
 
 
 @pytest.fixture(autouse=True)

@@ -1271,244 +1271,6 @@ async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
         raise
 
 
-async def _migrate_create_finance_tables(conn) -> None:
-    """Create finance tables missing from databases that predate billing.
-
-    ``Base.metadata.create_all()`` covers fresh installs, but upgrade and
-    restore paths can run the handwritten migrations against an existing
-    PostgreSQL schema.  The finance column migrations below must therefore not
-    assume these tables already exist.
-
-    ``UserWallet`` is mapped to ``user_wallets``.
-    """
-    if is_sqlite():
-        statements = [
-            """
-            CREATE TABLE IF NOT EXISTS cost_centers (
-                id INTEGER PRIMARY KEY,
-                code VARCHAR(32) NOT NULL UNIQUE,
-                name VARCHAR(150) NOT NULL,
-                is_active BOOLEAN NOT NULL DEFAULT 1,
-                is_private BOOLEAN NOT NULL DEFAULT 0,
-                owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                total_budget NUMERIC(14,2),
-                monthly_budget NUMERIC(14,2),
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS user_wallets (
-                id INTEGER PRIMARY KEY,
-                user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-                balance NUMERIC(14,2) NOT NULL DEFAULT 0.0,
-                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS cost_center_members (
-                id INTEGER PRIMARY KEY,
-                cost_center_id INTEGER NOT NULL REFERENCES cost_centers(id) ON DELETE CASCADE,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                can_print BOOLEAN NOT NULL DEFAULT 1,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                CONSTRAINT uq_cost_center_members_cc_user UNIQUE (cost_center_id, user_id)
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS wallet_transactions (
-                id INTEGER PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                cost_center_id INTEGER REFERENCES cost_centers(id) ON DELETE SET NULL,
-                transaction_type VARCHAR(40) NOT NULL,
-                amount NUMERIC(14,2) NOT NULL,
-                balance_after NUMERIC(14,2),
-                description TEXT,
-                created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                print_run_id VARCHAR(100),
-                print_archive_id INTEGER REFERENCES print_archives(id) ON DELETE SET NULL,
-                print_queue_id INTEGER REFERENCES print_queue(id) ON DELETE SET NULL,
-                is_voided BOOLEAN NOT NULL DEFAULT 0,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                CONSTRAINT ck_wallet_transactions_transaction_type CHECK (
-                    transaction_type IN ('print_charge', 'deposit', 'withdraw', 'manual_adjustment')
-                )
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS budget_reservations (
-                id INTEGER PRIMARY KEY,
-                cost_center_id INTEGER NOT NULL REFERENCES cost_centers(id) ON DELETE CASCADE,
-                amount NUMERIC(14,2) NOT NULL,
-                status VARCHAR(20) NOT NULL,
-                source_type VARCHAR(50) NOT NULL,
-                source_id INTEGER,
-                print_archive_id INTEGER REFERENCES print_archives(id) ON DELETE SET NULL,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                released_at DATETIME
-            )
-            """,
-        ]
-    else:
-        statements = [
-            """
-            CREATE TABLE IF NOT EXISTS cost_centers (
-                id SERIAL PRIMARY KEY,
-                code VARCHAR(32) NOT NULL UNIQUE,
-                name VARCHAR(150) NOT NULL,
-                is_active BOOLEAN NOT NULL DEFAULT TRUE,
-                is_private BOOLEAN NOT NULL DEFAULT FALSE,
-                owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                total_budget NUMERIC(14,2),
-                monthly_budget NUMERIC(14,2),
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS user_wallets (
-                id SERIAL PRIMARY KEY,
-                user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-                balance NUMERIC(14,2) NOT NULL DEFAULT 0.0,
-                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS cost_center_members (
-                id SERIAL PRIMARY KEY,
-                cost_center_id INTEGER NOT NULL REFERENCES cost_centers(id) ON DELETE CASCADE,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                can_print BOOLEAN NOT NULL DEFAULT TRUE,
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                CONSTRAINT uq_cost_center_members_cc_user UNIQUE (cost_center_id, user_id)
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS wallet_transactions (
-                id SERIAL PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                cost_center_id INTEGER REFERENCES cost_centers(id) ON DELETE SET NULL,
-                transaction_type VARCHAR(40) NOT NULL,
-                amount NUMERIC(14,2) NOT NULL,
-                balance_after NUMERIC(14,2),
-                description TEXT,
-                created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                print_run_id VARCHAR(100),
-                print_archive_id INTEGER REFERENCES print_archives(id) ON DELETE SET NULL,
-                print_queue_id INTEGER REFERENCES print_queue(id) ON DELETE SET NULL,
-                is_voided BOOLEAN NOT NULL DEFAULT FALSE,
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                CONSTRAINT ck_wallet_transactions_transaction_type CHECK (
-                    transaction_type IN ('print_charge', 'deposit', 'withdraw', 'manual_adjustment')
-                )
-            )
-            """,
-            """
-            CREATE TABLE IF NOT EXISTS budget_reservations (
-                id SERIAL PRIMARY KEY,
-                cost_center_id INTEGER NOT NULL REFERENCES cost_centers(id) ON DELETE CASCADE,
-                amount NUMERIC(14,2) NOT NULL,
-                status VARCHAR(20) NOT NULL,
-                source_type VARCHAR(50) NOT NULL,
-                source_id INTEGER,
-                print_archive_id INTEGER REFERENCES print_archives(id) ON DELETE SET NULL,
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                released_at TIMESTAMP
-            )
-            """,
-        ]
-
-    for statement in statements:
-        await _safe_execute(conn, statement)
-
-
-async def _migrate_create_finance_indexes(conn) -> None:
-    """Create finance indexes after legacy tables have received new columns."""
-    # Older billing migrations created this as a non-unique index. Recreate it
-    # so upgraded databases enforce the same constraint as the ORM model.
-    await _safe_execute(conn, "DROP INDEX IF EXISTS ix_cost_centers_code")
-    indexes = [
-        "CREATE UNIQUE INDEX IF NOT EXISTS ix_cost_centers_code ON cost_centers (code)",
-        "CREATE INDEX IF NOT EXISTS ix_cost_centers_name ON cost_centers (name)",
-        "CREATE UNIQUE INDEX IF NOT EXISTS ix_user_wallets_user_id ON user_wallets (user_id)",
-        "CREATE INDEX IF NOT EXISTS ix_cost_center_members_cost_center_id ON cost_center_members (cost_center_id)",
-        "CREATE INDEX IF NOT EXISTS ix_cost_center_members_user_id ON cost_center_members (user_id)",
-        "CREATE INDEX IF NOT EXISTS ix_wallet_transactions_user_id ON wallet_transactions (user_id)",
-        "CREATE INDEX IF NOT EXISTS ix_wallet_transactions_cost_center_id ON wallet_transactions (cost_center_id)",
-        "CREATE INDEX IF NOT EXISTS ix_wallet_transactions_transaction_type ON wallet_transactions (transaction_type)",
-        "CREATE INDEX IF NOT EXISTS ix_wallet_transactions_created_by_user_id "
-        "ON wallet_transactions (created_by_user_id)",
-        "CREATE INDEX IF NOT EXISTS ix_wallet_transactions_print_run_id ON wallet_transactions (print_run_id)",
-        "CREATE INDEX IF NOT EXISTS ix_wallet_transactions_print_archive_id ON wallet_transactions (print_archive_id)",
-        "CREATE INDEX IF NOT EXISTS ix_wallet_transactions_print_queue_id ON wallet_transactions (print_queue_id)",
-        "CREATE INDEX IF NOT EXISTS ix_wallet_transactions_created_at ON wallet_transactions (created_at)",
-        "CREATE INDEX IF NOT EXISTS ix_budget_reservations_cost_center_id ON budget_reservations (cost_center_id)",
-        "CREATE INDEX IF NOT EXISTS ix_budget_reservations_status ON budget_reservations (status)",
-        "CREATE INDEX IF NOT EXISTS ix_budget_reservations_source_type ON budget_reservations (source_type)",
-        "CREATE INDEX IF NOT EXISTS ix_budget_reservations_source_id ON budget_reservations (source_id)",
-        "CREATE INDEX IF NOT EXISTS ix_budget_reservations_print_archive_id ON budget_reservations (print_archive_id)",
-    ]
-    for statement in indexes:
-        await _safe_execute(conn, statement)
-
-
-async def _migrate_finance_money_to_numeric(conn) -> None:
-    """Convert persisted finance money columns on PostgreSQL upgrades."""
-    if is_sqlite():
-        # SQLite uses dynamic type affinity. New tables declare NUMERIC, while
-        # existing values remain protected by cent-rounding at write/rebuild.
-        return
-
-    columns = {
-        "cost_centers": ("total_budget", "monthly_budget"),
-        "user_wallets": ("balance",),
-        "wallet_transactions": ("amount", "balance_after"),
-        "budget_reservations": ("amount",),
-    }
-    for table_name, column_names in columns.items():
-        for column_name in column_names:
-            await _safe_execute(
-                conn,
-                f"ALTER TABLE {table_name} ALTER COLUMN {column_name} "
-                f"TYPE NUMERIC(14,2) USING ROUND({column_name}::numeric, 2)",
-            )
-
-
-async def _migrate_drop_wallet_currency(conn) -> None:
-    """Remove ``user_wallets.currency`` (#3123).
-
-    An install has one currency, held in the ``currency`` app setting. The
-    column stored whatever was configured when a wallet row happened to be
-    created -- and three of its four writers hardcoded "EUR" -- so it could
-    only ever disagree with the setting. Everything reads the setting now, so
-    the column would otherwise sit here unread -- a trap for the next person
-    who finds it and assumes it means something.
-
-    Skipped on SQLite older than 3.35, which has no DROP COLUMN. Leaving the
-    column in place there costs nothing: no code references it and it carries
-    a DEFAULT, so inserts that omit it still succeed.
-    """
-    if is_sqlite():
-        import sqlite3
-
-        if sqlite3.sqlite_version_info < (3, 35, 0):
-            logger.info(
-                "SQLite %s has no ALTER TABLE DROP COLUMN; leaving the unused user_wallets.currency in place",
-                sqlite3.sqlite_version,
-            )
-            return
-        await _safe_execute(conn, "ALTER TABLE user_wallets DROP COLUMN currency")
-        return
-
-    await _safe_execute(conn, "ALTER TABLE user_wallets DROP COLUMN IF EXISTS currency")
-
-
-async def _migrate_add_print_archive_cost_center(conn) -> None:
-    """Add the nullable cost-center link missing from pre-billing archives."""
-    await _safe_execute(
-        conn,
-        "ALTER TABLE print_archives ADD COLUMN cost_center_id INTEGER REFERENCES cost_centers(id) ON DELETE SET NULL",
-    )
 
 
 # Historical failure-reason labels, mapped to the canonical key that replaced
@@ -1824,6 +1586,14 @@ async def run_migrations(conn):
     swallowed.
     """
     from sqlalchemy import text
+
+    from backend.app.core.migrations_finance import (
+        _migrate_add_print_archive_cost_center,
+        _migrate_create_finance_indexes,
+        _migrate_create_finance_tables,
+        _migrate_drop_wallet_currency,
+        _migrate_finance_money_to_numeric,
+    )
 
     # Existing PostgreSQL databases predate the finance ORM tables. These must
     # exist before any ALTER TABLE / CREATE INDEX statements below reference
@@ -3041,6 +2811,18 @@ async def run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE active_print_spoolman ALTER COLUMN filament_usage DROP NOT NULL")
 
+    # Migration (T7b-01): Spoolman usage outbox. Existing rows keep the old
+    # behaviour: report_state starts at 'recording', attempts at 0, and the
+    # ledger of confirmed report keys is empty.
+    await _safe_execute(
+        conn,
+        "ALTER TABLE active_print_spoolman ADD COLUMN report_state VARCHAR(16) NOT NULL DEFAULT 'recording'",
+    )
+    await _safe_execute(conn, "ALTER TABLE active_print_spoolman ADD COLUMN report_attempts INTEGER NOT NULL DEFAULT 0")
+    await _safe_execute(conn, "ALTER TABLE active_print_spoolman ADD COLUMN report_error TEXT")
+    await _safe_execute(conn, "ALTER TABLE active_print_spoolman ADD COLUMN report_last_started_at REAL")
+    await _safe_execute(conn, "ALTER TABLE active_print_spoolman ADD COLUMN reported_keys JSON")
+
     # Migration: Add preset_source column to slot_preset_mappings for local preset support
     try:
         async with conn.begin_nested():
@@ -3067,6 +2849,31 @@ async def run_migrations(conn):
     # Migration: Add core_weight_catalog_id to track which catalog entry was used for empty spool weight
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN core_weight_catalog_id INTEGER")
 
+    # Migration (T7c-02): the spool archiving column existed in the ORM since the
+    # inventory feature shipped but was never added to this migration path —
+    # existing databases miss it and the inventory list fails with "no such column".
+    await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN archived_at DATETIME")
+
+    # Migration (T7c-02): one RFID tag belongs to exactly one active spool.
+    # Keep the oldest row per tag, clear duplicates silently to NULL (same
+    # semantics as the inventory tag paths), then build the partial unique
+    # index matching the ORM definition on Spool.__table_args__.
+    async with conn.begin_nested():
+        await conn.execute(
+            text(
+                "UPDATE spool SET tag_uid = NULL "
+                "WHERE tag_uid IS NOT NULL AND archived_at IS NULL "
+                "AND id NOT IN (SELECT MIN(id) FROM spool "
+                "WHERE tag_uid IS NOT NULL AND archived_at IS NULL "
+                "GROUP BY UPPER(tag_uid))"
+            )
+        )
+    await _safe_execute(
+        conn,
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_spool_tag_uid_active ON spool (tag_uid) "
+        "WHERE tag_uid IS NOT NULL AND archived_at IS NULL",
+    )
+
     # Migration: Create spool_usage_history table for filament consumption tracking
     await _safe_execute(
         conn,
@@ -3077,7 +2884,7 @@ async def run_migrations(conn):
             printer_id INTEGER REFERENCES printers(id) ON DELETE SET NULL,
             print_name VARCHAR(500),
             weight_used REAL NOT NULL DEFAULT 0,
-            percent_used INTEGER NOT NULL DEFAULT 0,
+            percent_used REAL NOT NULL DEFAULT 0,
             status VARCHAR(20) NOT NULL DEFAULT 'completed',
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
@@ -3090,11 +2897,33 @@ async def run_migrations(conn):
             printer_id INTEGER REFERENCES printers(id) ON DELETE SET NULL,
             print_name VARCHAR(500),
             weight_used REAL NOT NULL DEFAULT 0,
-            percent_used INTEGER NOT NULL DEFAULT 0,
+            percent_used DOUBLE PRECISION NOT NULL DEFAULT 0,
             status VARCHAR(20) NOT NULL DEFAULT 'completed',
             created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """,
+    )
+
+    # Migration (T7a-07): percent_used is now fractional with one decimal place.
+    # Fresh installs get the table above; existing PostgreSQL databases still
+    # hold INTEGER and need a conditional type widening (SQLite ignores the
+    # declared affinity and already stores REAL for fractional writes).
+    if not is_sqlite():
+        result = await conn.execute(
+            text(
+                "SELECT data_type FROM information_schema.columns "
+                "WHERE table_name = 'spool_usage_history' AND column_name = 'percent_used'"
+            )
+        )
+        row = result.fetchone()
+        if row and row[0] in ("integer", "smallint", "bigint"):
+            await _safe_execute(conn, "ALTER TABLE spool_usage_history ALTER COLUMN percent_used TYPE double precision")
+
+    # Migration (T7a-01/T7a-04): supporting index for the dedup/accumulator
+    # access pattern (spool_id, archive_id). Process-level guard stays authoritative.
+    await _safe_execute(
+        conn,
+        "CREATE INDEX IF NOT EXISTS ix_spool_usage_history_spool_archive ON spool_usage_history (spool_id, archive_id)",
     )
 
     # Migration: Add open_in_new_tab column to external_links
@@ -3247,6 +3076,11 @@ async def run_migrations(conn):
     # Migration: Add OTA update tracking columns to spoolbuddy_devices
     await _safe_execute(conn, "ALTER TABLE spoolbuddy_devices ADD COLUMN update_status VARCHAR(20)")
     await _safe_execute(conn, "ALTER TABLE spoolbuddy_devices ADD COLUMN update_message VARCHAR(255)")
+
+    # Migration (T7d-03): per-device secret, stored as sha256 digest only.
+    # NULL rows are legacy devices; they get a secret on the next
+    # (re-)registration or are rejected while the legacy toggle is off.
+    await _safe_execute(conn, "ALTER TABLE spoolbuddy_devices ADD COLUMN device_secret_hash VARCHAR(64)")
 
     # Migration: Persist SpoolBuddy backend URL and queued system payload
     await _safe_execute(conn, "ALTER TABLE spoolbuddy_devices ADD COLUMN backend_url VARCHAR(255)")

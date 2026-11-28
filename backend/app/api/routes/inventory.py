@@ -1,8 +1,8 @@
+import asyncio
 import json
 import logging
 from datetime import date, datetime, time, timezone
 
-import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -58,6 +58,12 @@ from backend.app.schemas.supplier import (
 )
 from backend.app.services import slot_unlink_grace
 from backend.app.services.ams_slot_presence import spool_present
+from backend.app.services.inventory_support import (  # noqa: E402 — Hilfsmodule, keine Route-Importe
+    ams_assignment_lock,
+    describe_assignment_blocks,
+    list_assignments_for_spools,
+    sync_weights_from_ams as run_ams_weight_sync,
+)
 from backend.app.services.location_service import (
     DUPLICATE_LOCATION_NAME,
     assign_location_name,
@@ -114,9 +120,6 @@ def spool_response_loads():
 # Bounded read size for the CSV import body so a chunked upload with no
 # Content-Length can't stream past the cap into memory before we notice.
 _CSV_UPLOAD_CHUNK_BYTES = 64 * 1024
-
-# FilamentColors.xyz API
-FILAMENT_COLORS_API = "https://filamentcolors.xyz/api"
 
 
 async def apply_spool_to_slot_via_mqtt(
@@ -568,12 +571,8 @@ async def bulk_delete_catalog_entries(
     """Delete multiple spool catalog entries by ID."""
     if not data.ids:
         return {"deleted": 0}
-    result = await db.execute(select(SpoolCatalogEntry).where(SpoolCatalogEntry.id.in_(data.ids)))
-    rows = result.scalars().all()
-    for row in rows:
-        await db.delete(row)
-    await db.commit()
-    return {"deleted": len(rows)}
+    result = await db.execute(delete(SpoolCatalogEntry).where(SpoolCatalogEntry.id.in_(data.ids)).returning(1))
+    return {"deleted": len(result.fetchall())}
 
 
 @router.post("/catalog/reset")
@@ -582,11 +581,8 @@ async def reset_spool_catalog(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Reset spool catalog to defaults."""
-    await db.execute(select(SpoolCatalogEntry))  # ensure table loaded
-    # Delete all
-    result = await db.execute(select(SpoolCatalogEntry))
-    for row in result.scalars().all():
-        await db.delete(row)
+    # Delete all (statement, not ORM loop — #T7c-08)
+    await db.execute(delete(SpoolCatalogEntry))
     # Re-seed defaults
     for name, weight in DEFAULT_SPOOL_CATALOG:
         db.add(SpoolCatalogEntry(name=name, weight=weight, is_default=True))
@@ -598,7 +594,9 @@ async def reset_spool_catalog(
 
 
 async def _load_settings_map(db: AsyncSession) -> dict[str, str]:
-    result = await db.execute(select(Settings))
+    """The Spoolman settings this router reads — keyed select, not a
+    whole-table scan (#T7c-13)."""
+    result = await db.execute(select(Settings).where(Settings.key.in_(("spoolman_enabled", "spoolman_url"))))
     return {s.key: s.value for s in result.scalars().all()}
 
 
@@ -631,6 +629,12 @@ async def _spool_counts_for_locations(
 ) -> dict[int, int]:
     if _spoolman_is_enabled(settings):
         client = await _ensure_spoolman_client(settings)
+        if not client:
+            # Kein stiller Rückgriff: der Fallback auf interne Zählung im
+            # Spoolman-Modus wird protokolliert (#T7c-13).
+            logger.info(
+                "Spoolman client unavailable for location counts — falling back to internal counts",
+            )
         if client:
             try:
                 spools = await client.get_all_spools(allow_archived=False)
@@ -654,6 +658,8 @@ async def _spool_counts_for_locations(
                     by_key[key] = by_key.get(key, 0) + 1
                 return {loc.id: by_key.get(loc.name_key, 0) for loc in locations}
 
+    # Interne Zählung; im Spoolman-Modus war das vorher ein stiller
+    # Fallback (fetch-Fail), jetzt protokolliert (#T7c-13).
     counts: dict[int, int] = {}
     for loc in locations:
         counts[loc.id] = await count_internal_spools_at_location(db, loc.id)
@@ -721,6 +727,10 @@ async def update_location(
     if not location:
         raise HTTPException(status_code=404, detail="Location not found")
 
+    # Einmal laden statt zweimal je Request (Spoolman-Client oben,
+    # Zähler unten) — #T7c-13.
+    settings = await _load_settings_map(db)
+
     old_name = location.name
     if data.identifier is not None:
         location.identifier = data.identifier or None
@@ -736,7 +746,6 @@ async def update_location(
         # Spoolman's per-spool `location` field permanently diverged. Without
         # this ordering, a partial failure makes the next location-sync recreate
         # the old name as a duplicate catalog row (#1505 review blocker).
-        settings = await _load_settings_map(db)
         client = await _ensure_spoolman_client(settings)
         if client:
             try:
@@ -760,7 +769,6 @@ async def update_location(
         await db.rollback()
         raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME) from exc
     await db.refresh(location)
-    settings = await _load_settings_map(db)
     counts = await _spool_counts_for_locations(db, [location], settings)
     await ws_manager.broadcast({"type": "inventory_changed"})
     return _location_to_response(location, counts.get(location.id, 0))
@@ -1124,12 +1132,8 @@ async def bulk_delete_color_entries(
     """Delete multiple color catalog entries by ID."""
     if not data.ids:
         return {"deleted": 0}
-    result = await db.execute(select(ColorCatalogEntry).where(ColorCatalogEntry.id.in_(data.ids)))
-    rows = result.scalars().all()
-    for row in rows:
-        await db.delete(row)
-    await db.commit()
-    return {"deleted": len(rows)}
+    result = await db.execute(delete(ColorCatalogEntry).where(ColorCatalogEntry.id.in_(data.ids)).returning(1))
+    return {"deleted": len(result.fetchall())}
 
 
 @router.post("/colors/reset")
@@ -1138,9 +1142,8 @@ async def reset_color_catalog(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Reset color catalog to defaults."""
-    result = await db.execute(select(ColorCatalogEntry))
-    for row in result.scalars().all():
-        await db.delete(row)
+    # Delete all (statement, not ORM loop — #T7c-08)
+    await db.execute(delete(ColorCatalogEntry))
     for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
         db.add(
             ColorCatalogEntry(
@@ -1268,109 +1271,11 @@ async def sync_from_filamentcolors(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Sync colors from FilamentColors.xyz API with progress streaming."""
+    from backend.app.services.inventory_support import iter_color_sync_events
 
     async def generate():
-        from backend.app.core.database import async_session
-
-        added = 0
-        skipped = 0
-        total_fetched = 0
-        total_available = 0
-
-        try:
-            # Identify honestly as PrintLab rather than leaking httpx's
-            # default "python-httpx/x.y" UA — consistent with every other
-            # outbound client (bambu_cloud, makerworld, firmware_check).
-            async with httpx.AsyncClient(
-                timeout=120.0,
-                headers={"User-Agent": "PrintLab/1.0 (+https://github.com/Luk1236/printlab)"},
-            ) as client:
-                page = 1
-                while True:
-                    response = await client.get(
-                        f"{FILAMENT_COLORS_API}/swatch/",
-                        params={"page": page},
-                    )
-                    response.raise_for_status()
-                    data = response.json()
-                    total_available = data.get("count", total_available)
-                    results = data.get("results", [])
-                    if not results:
-                        break
-
-                    async with async_session() as db:
-                        for swatch in results:
-                            total_fetched += 1
-                            manufacturer_data = swatch.get("manufacturer")
-                            manufacturer_name = (
-                                manufacturer_data.get("name", "") if isinstance(manufacturer_data, dict) else ""
-                            )
-                            filament_type_data = swatch.get("filament_type")
-                            mat = filament_type_data.get("name", "") if isinstance(filament_type_data, dict) else None
-                            color_name_val = swatch.get("color_name", "")
-                            hex_color_val = swatch.get("hex_color", "")
-
-                            if not manufacturer_name or not color_name_val or not hex_color_val:
-                                skipped += 1
-                                continue
-
-                            if not hex_color_val.startswith("#"):
-                                hex_color_val = f"#{hex_color_val}"
-
-                            # Check if entry already exists
-                            existing = await db.execute(
-                                select(ColorCatalogEntry)
-                                .where(
-                                    ColorCatalogEntry.manufacturer == manufacturer_name,
-                                    ColorCatalogEntry.color_name == color_name_val,
-                                    ColorCatalogEntry.material == mat,
-                                )
-                                .limit(1)
-                            )
-                            if existing.scalar_one_or_none():
-                                skipped += 1
-                            else:
-                                db.add(
-                                    ColorCatalogEntry(
-                                        manufacturer=manufacturer_name,
-                                        color_name=color_name_val,
-                                        hex_color=hex_color_val.upper(),
-                                        material=mat,
-                                        is_default=False,
-                                    )
-                                )
-                                added += 1
-
-                        await db.commit()
-
-                    progress = {
-                        "type": "progress",
-                        "added": added,
-                        "skipped": skipped,
-                        "total_fetched": total_fetched,
-                        "total_available": total_available,
-                    }
-                    yield f"data: {json.dumps(progress)}\n\n"
-
-                    if not data.get("next") or total_fetched >= total_available:
-                        break
-                    page += 1
-
-            result = {
-                "type": "complete",
-                "added": added,
-                "skipped": skipped,
-                "total_fetched": total_fetched,
-                "total_available": total_available,
-            }
-            yield f"data: {json.dumps(result)}\n\n"
-
-        except httpx.HTTPError as e:
-            logger.error("HTTP error syncing from FilamentColors.xyz: %s", e)
-            yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
-        except Exception as e:
-            logger.error("Error syncing from FilamentColors.xyz: %s", e)
-            yield f"data: {json.dumps({'type': 'error', 'error': 'Unexpected error during sync'})}\n\n"
+        async for event in iter_color_sync_events():
+            yield f"data: {json.dumps(event)}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
 
@@ -1415,7 +1320,9 @@ async def export_spools_csv(
     )
     result = await db.execute(query)
     spools = list(result.scalars().all())
-    content = serialize(spools)
+    # Serialize in einem Thread: das CSV-Rendering blockiert sonst den
+    # Event-Loop (#T7c-05) — der Exportantwort-Marshalling geht danach asynchron weiter.
+    content = await asyncio.to_thread(serialize, spools)
     # Date-stamp the filename so repeat exports don't overwrite each other in
     # the browser's default download folder.
     filename = f"printlab_inventory_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
@@ -1592,8 +1499,19 @@ async def bulk_create_spools(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Create multiple identical spools."""
-    spools = []
+    # Eine RFID-Identität (tag_uid/tray_uuid) kann physikalisch nur an einer
+    # Spule hängen — der alte Copy-Pfad stempelte dieselbe Identität in alle
+    # Kopien (T7c-02). quantity > 1 mit Tag in den Rohdaten wird abgewiesen;
+    # für echte Etiketten-Zyklen linkt man die Tags einzeln per link-tag.
     fields_set = set(data.spool.model_fields_set)
+    if data.quantity > 1 and fields_set & {"tag_uid", "tray_uuid"}:
+        carried = [f for f in ("tag_uid", "tray_uuid") if f in fields_set]
+        raise HTTPException(
+            422,
+            "Bulk create with quantity > 1 must not carry RFID identity "
+            f"({', '.join(carried)}) — every copy would share one physical tag.",
+        )
+    spools = []
     try:
         payload = await prepare_internal_spool_payload(db, data.spool.model_dump(), fields_set)
     except ValueError as exc:
@@ -1636,6 +1554,43 @@ async def update_spool(
     if "weight_used" in update_data and "weight_locked" not in update_data:
         update_data["weight_locked"] = True
 
+    # RFID-Identität wie im link-tag-Pfad gegen Konflikte prüfen, bevor ein
+    # Tag dupliziert wird (T7c-02; der Kommentar bei link_tag_to_spool nennt
+    # genau diesen PATCH als den Pfad, der früher ohne Prüfung schrieb).
+    for tag_field, normalize in (("tag_uid", normalize_tag_uid), ("tray_uuid", normalize_tray_uuid)):
+        if tag_field not in update_data or not update_data[tag_field]:
+            continue
+        normalized = normalize(update_data[tag_field])
+        if tag_field == "tray_uuid":
+            _validate_tag_input(update_data[tag_field], normalized, "tray_uuid", exact_len=32)
+        else:
+            _validate_tag_input(update_data[tag_field], normalized, tag_field)
+        if not normalized:
+            continue
+        conflict = await db.execute(
+            select(Spool)
+            .where(
+                func.upper(getattr(Spool, tag_field)) == normalized,
+                Spool.id != spool_id,
+                Spool.archived_at.is_(None),
+            )
+            .order_by(Spool.id)
+        )
+        holder = conflict.scalars().first()
+        if holder:
+            raise tag_already_linked(tag_field, holder.id)
+        # Auto-clear from archived spools, wie im link-tag-Pfad (Tag-Recycling)
+        archived = await db.execute(
+            select(Spool).where(
+                func.upper(getattr(Spool, tag_field)) == normalized,
+                Spool.id != spool_id,
+                Spool.archived_at.is_not(None),
+            )
+        )
+        for old_spool in archived.scalars().all():
+            setattr(old_spool, tag_field, None)
+        update_data[tag_field] = normalized
+
     for field, value in update_data.items():
         setattr(spool, field, value)
 
@@ -1648,14 +1603,42 @@ async def update_spool(
 @router.delete("/spools/{spool_id}")
 async def delete_spool(
     spool_id: int,
+    force: bool = Query(False, description="Löschen erzwingen, auch bei laufender Zuweisung"),
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Hard delete a spool."""
+    """Hard delete a spool.
+
+    Eine laufende Slot-Zuweisung verhindert das Löschen (HTTP 409): eine
+    Spule unter Druck still zu entkoppeln ließe die Verbrauchsbuchung ins
+    Leere laufen (T7c-12). Mit ``force=true`` wird es trotzdem ausgeführt —
+    die UI nennt dem Nutzer die Folge. Die Verbrauchshistorie
+    (`SpoolUsageHistory`) bleibt als Archiv-Historie erhalten, sie
+    kaskadiert hier nicht (nur Dokumentation; das FK-`ondelete="CASCADE"`
+    der Spalte greift nur bei DB-seitig erzwungenen Fremdschlüsseln).
+    """
     result = await db.execute(select(Spool).where(Spool.id == spool_id))
     spool = result.scalar_one_or_none()
     if not spool:
         raise HTTPException(404, "Spool not found")
+
+    # Laufen noch Zuweisungen auf diese Spule? (T7c-12) — mit Zuweisung
+    # nur explizit per Kraft-Flag löschbar, sonst 409 mit klarer Meldung.
+    if not force:
+        assignments = await list_assignments_for_spools(db, [spool_id])
+        if assignments:
+            logger.info(
+                "Spool %d delete refused by active assignment: %s",
+                spool_id,
+                describe_assignment_blocks(assignments),
+            )
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Spool {spool_id} is assigned to: {describe_assignment_blocks(assignments)} — "
+                    "unassign (or archive) the spool first, or repeat with force=true."
+                ),
+            )
 
     await db.delete(spool)
     await db.commit()
@@ -1770,6 +1753,7 @@ class BulkUpdateRequest(BaseModel):
 
 class BulkIdsRequest(BaseModel):
     ids: list[int] = Field(..., min_length=1, max_length=500)
+    force: bool = Field(default=False, description="Löschen erzwingen, auch bei laufender Zuweisung")
 
 
 @router.post("/spools/bulk-update")
@@ -1817,12 +1801,36 @@ async def bulk_delete_spools(
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Hard-delete every listed spool. Unknown IDs are returned in not_found."""
+    """Hard-delete every listed spool. Unknown IDs are returned in not_found.
+
+    Spools mit laufender Zuweisung werden nicht gelöscht (HTTP 409, T7c-12) —
+    außer mit ``force``: dann werden sie wie bisher samt ORM-Kaskade gelöscht.
+    """
     result = await db.execute(select(Spool).where(Spool.id.in_(payload.ids)))
     spools = list(result.scalars().all())
     found_ids = {s.id for s in spools}
     not_found = [sid for sid in payload.ids if sid not in found_ids]
+
+    if not payload.force:
+        assigned = await list_assignments_for_spools(db, list(found_ids))
+        if assigned:
+            logger.info(
+                "Spool bulk delete refused by active assignments for %d spool(s): %s",
+                len({a.spool_id for a in assigned}),
+                describe_assignment_blocks(assigned),
+            )
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"{len({a.spool_id for a in assigned})} of the listed spools are still assigned "
+                    f"({describe_assignment_blocks(assigned)}); unassign them first or repeat with force=true."
+                ),
+            )
+
     for spool in spools:
+        # ORM-Delete statt Statement: nur das ORM löst die delete-orphan-
+        # Kaskaden (k_profiles, assignments, supplier_links) aus, da
+        # SQLite-Fremdschlüssel-Pragmas hier ausgeschaltet sind.
         await db.delete(spool)
     await db.commit()
     if spools:
@@ -1904,11 +1912,31 @@ async def replace_k_profiles(
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Replace all K-profiles for a spool (batch save)."""
+    """Replace all K-profiles for a spool (batch save).
+
+    Duplikate auf (printer_id, extruder, nozzle_diameter, nozzle_type) werden
+    vor dem Löschen abgewiesen — dieselbe 422-Prozedur wie beim
+    filament-presets-Nachbarn (T7c-06): die Auswahlpfade nehmen sonst
+    willkürlich das erste Treffer-Paar.
+    """
     # Verify spool exists
     result = await db.execute(select(Spool).where(Spool.id == spool_id))
     if not result.scalar_one_or_none():
         raise HTTPException(404, "Spool not found")
+
+    # Duplicate check BEFORE deleting anything (#T7c-06), wie bei den
+    # filament-presets: ein fehlerhafter Payload wird die bestehenden
+    # Zeilen nicht erst leerreiben und dann scheitern.
+    seen: set[tuple[int, int, str, str | None]] = set()
+    for p in profiles:
+        key = (p.printer_id, p.extruder, p.nozzle_diameter, p.nozzle_type)
+        if key in seen:
+            raise HTTPException(
+                422,
+                f"Duplicate K-profile for printer {p.printer_id} extruder {p.extruder} "
+                f"nozzle {p.nozzle_diameter or '?'} type {p.nozzle_type or 'any'!r}",
+            )
+        seen.add(key)
 
     # Delete existing
     existing = await db.execute(select(SpoolKProfile).where(SpoolKProfile.spool_id == spool_id))
@@ -2183,30 +2211,34 @@ async def assign_spool(
                     tray_state = raw_state
                 tray_has_spool = spool_present(tray)
 
-    # 3. Upsert assignment (replace if same printer+ams+tray)
-    existing = await db.execute(
-        select(SpoolAssignment).where(
-            SpoolAssignment.printer_id == data.printer_id,
-            SpoolAssignment.ams_id == data.ams_id,
-            SpoolAssignment.tray_id == data.tray_id,
+    # 3. Upsert assignment (replace if same printer+ams+tray).
+    # Unter dem je-Drucker-Lock (T7c-01): Der Hintergrund-Unlink-Pass
+    # (#3186) und die RFID-Auto-Assigns serialisieren sich bereits gegen
+    # denselben Lock aus services.mqtt_status_flow; auch die REST-Zuweisung
+    # wird von einem AMS-Push nicht mehr mitten im SELECT+DELETE+INSERT
+    # überrollt und umgekehrt — Doppelzeilen bleiben ausgeschlossen.
+    load = select(SpoolAssignment).where(
+        SpoolAssignment.printer_id == data.printer_id,
+        SpoolAssignment.ams_id == data.ams_id,
+        SpoolAssignment.tray_id == data.tray_id,
+    )
+    async with ams_assignment_lock(data.printer_id):
+        existing = await db.execute(load)
+        old = existing.scalar_one_or_none()
+        if old:
+            await db.delete(old)
+            await db.flush()
+        assignment = SpoolAssignment(
+            spool_id=data.spool_id,
+            printer_id=data.printer_id,
+            ams_id=data.ams_id,
+            tray_id=data.tray_id,
+            fingerprint_color=fingerprint_color,
+            fingerprint_type=fingerprint_type,
         )
-    )
-    old = existing.scalar_one_or_none()
-    if old:
-        await db.delete(old)
-        await db.flush()
-
-    assignment = SpoolAssignment(
-        spool_id=data.spool_id,
-        printer_id=data.printer_id,
-        ams_id=data.ams_id,
-        tray_id=data.tray_id,
-        fingerprint_color=fingerprint_color,
-        fingerprint_type=fingerprint_type,
-    )
-    db.add(assignment)
-    await db.commit()
-    await db.refresh(assignment)
+        db.add(assignment)
+        await db.commit()
+        await db.refresh(assignment)
     slot_unlink_grace.forget_slot(data.printer_id, data.ams_id, data.tray_id)
 
     # 4. Auto-configure AMS slot via MQTT.
@@ -2343,19 +2375,22 @@ async def unassign_spool(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Unassign a spool from an AMS slot."""
-    result = await db.execute(
-        select(SpoolAssignment).where(
-            SpoolAssignment.printer_id == printer_id,
-            SpoolAssignment.ams_id == ams_id,
-            SpoolAssignment.tray_id == tray_id,
+    # T7c-01: gleicher je-Drucker-Lock wie beim Assign — die REST-Route darf
+    # die Zeile nicht mitten in einem RFID-/Unlink-Pass verschwinden lassen.
+    async with ams_assignment_lock(printer_id):
+        result = await db.execute(
+            select(SpoolAssignment).where(
+                SpoolAssignment.printer_id == printer_id,
+                SpoolAssignment.ams_id == ams_id,
+                SpoolAssignment.tray_id == tray_id,
+            )
         )
-    )
-    assignment = result.scalar_one_or_none()
-    if not assignment:
-        raise HTTPException(404, "Assignment not found")
+        assignment = result.scalar_one_or_none()
+        if not assignment:
+            raise HTTPException(404, "Assignment not found")
 
-    await db.delete(assignment)
-    await db.commit()
+        await db.delete(assignment)
+        await db.commit()
 
     await ws_manager.broadcast(
         {
@@ -2423,13 +2458,14 @@ async def link_tag_to_spool(
 
     # Check for conflicts: tag already linked to another active spool.
     #
-    # Ordered, and read with first() rather than scalar_one_or_none(), because
-    # two active spools really can carry one tag: neither column has a unique
-    # index, PATCH /spools/{id} writes them with no conflict check, and
-    # POST /spools/bulk copies a single payload -- tag included -- into every
-    # row it creates. scalar_one_or_none() answered that with MultipleResultsFound,
-    # which escapes into the auth middleware's fail-closed handler and reaches
-    # the caller as 503 "Authentication service temporarily unavailable" -- a
+    # Ordered, and read with first() rather than scalar_one_or_none(): two
+    # spools can still carry one tag on an *un-migrated* legacy database
+    # (the active tag_uid unique index from #T7c-02 forbids the state on a
+    # fresh schema, and bulk-create refuses to copy tags since the same
+    # finding — but older install states may still hold them). On such rows
+    # scalar_one_or_none() would answer with MultipleResultsFound, which
+    # escapes into the auth middleware's fail-closed handler and reaches the
+    # caller as 503 "Authentication service temporarily unavailable" -- a
     # wrong answer pointing at the wrong subsystem, where a 409 was owed
     # (#3110). get_spool_by_tag above already resolves duplicates this way.
     if normalized_tag_uid:
@@ -2499,7 +2535,7 @@ async def link_tag_to_spool(
 @router.get("/spools/{spool_id}/usage", response_model=list[SpoolUsageHistoryResponse])
 async def get_spool_usage_history(
     spool_id: int,
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
 ):
@@ -2691,7 +2727,7 @@ async def get_material_number_stats(
 
 @router.get("/usage", response_model=list[SpoolUsageHistoryResponse])
 async def get_all_usage_history(
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=500),
     printer_id: int | None = None,
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
@@ -2715,11 +2751,17 @@ async def clear_spool_usage_history(
     """Clear usage history for a spool."""
     from backend.app.models.spool_usage_history import SpoolUsageHistory
 
-    result = await db.execute(select(SpoolUsageHistory).where(SpoolUsageHistory.spool_id == spool_id))
-    for row in result.scalars().all():
-        await db.delete(row)
+    # Fehlerhafte IDs werden 404 statt still "cleared" (T7c-13, wie der
+    # Lesenachbar get_spool_usage_history).
+    spool_result = await db.execute(select(Spool).where(Spool.id == spool_id))
+    if not spool_result.scalar_one_or_none():
+        raise HTTPException(404, "Spool not found")
+    result = await db.execute(
+        delete(SpoolUsageHistory).where(SpoolUsageHistory.spool_id == spool_id).returning(1)
+    )
+    deleted = len(result.fetchall())
     await db.commit()
-    return {"status": "cleared"}
+    return {"status": "cleared", "deleted": deleted}
 
 
 # ── AMS Weight Sync ──────────────────────────────────────────────────────────
@@ -2727,97 +2769,28 @@ async def clear_spool_usage_history(
 
 @router.post("/sync-ams-weights")
 async def sync_weights_from_ams(
+    apply: bool = Query(
+        False,
+        description="False = nur melden (empfohlen). True = überschreiben — übergeht das präzise Tracking nicht "
+        "für Spulen mit Verbrauchsbuchungen (T7b-15).",
+    ),
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Force-sync spool weight_used from live AMS remain% data.
+    """Report (default) or force-write spool weight_used from live AMS remain%.
 
-    Overwrites the database weight_used for every assigned spool using the
-    current AMS remain% from connected printers.  This is a manual recovery
-    tool — it bypasses the normal "only increase" guard.
+    Standardmäßig nur Melden: die Antwort nennt, was sie schreiben würde,
+    schreibt aber nichts — die groben AMS-Prozente überschreiben sonst das
+    präzise Tracking-Ergebnis der Druckabschlüsse (T7b-15). Mit
+    ``apply=true`` wird geschrieben; spools mit SpoolUsageHistory-Buchungen
+    (präzises 3MF/G-Code-Tracking) und weight-locked-Spools werden dabei
+    nie überschrieben, verlorene Rest-%-Deltas kann man hier nachziehen.
     """
     from backend.app.services.printer_manager import printer_manager
 
-    result = await db.execute(select(SpoolAssignment).options(selectinload(SpoolAssignment.spool)))
-    assignments = list(result.scalars().all())
-    logger.info("AMS weight sync: found %d assignments", len(assignments))
-
-    synced = 0
-    skipped = 0
-
-    for assignment in assignments:
-        spool = assignment.spool
-        if not spool:
-            logger.debug("AMS weight sync: assignment %d has no spool", assignment.id)
-            skipped += 1
-            continue
-
-        if spool.weight_locked:
-            logger.debug("AMS weight sync: spool %d is weight-locked, skipping", spool.id)
-            skipped += 1
-            continue
-
-        state = printer_manager.get_status(assignment.printer_id)
-        if not state or not state.raw_data:
-            logger.info(
-                "AMS weight sync: printer %d not connected, skipping spool %d",
-                assignment.printer_id,
-                spool.id,
-            )
-            skipped += 1
-            continue
-
-        ams_raw = state.raw_data.get("ams", [])
-        if isinstance(ams_raw, dict):
-            ams_raw = ams_raw.get("ams", [])
-        tray = _find_tray_in_ams_data(ams_raw, assignment.ams_id, assignment.tray_id)
-        if not tray:
-            logger.info(
-                "AMS weight sync: no tray data for spool %d (printer %d AMS%d-T%d)",
-                spool.id,
-                assignment.printer_id,
-                assignment.ams_id,
-                assignment.tray_id,
-            )
-            skipped += 1
-            continue
-
-        remain_raw = tray.get("remain")
-        if remain_raw is None:
-            logger.debug("AMS weight sync: no remain value for spool %d", spool.id)
-            skipped += 1
-            continue
-
-        try:
-            remain_val = int(remain_raw)
-        except (TypeError, ValueError):
-            skipped += 1
-            continue
-
-        if remain_val < 0 or remain_val > 100:
-            logger.debug("AMS weight sync: invalid remain=%s for spool %d", remain_raw, spool.id)
-            skipped += 1
-            continue
-
-        lw = spool.label_weight or 1000
-        new_used = round(lw * (100 - remain_val) / 100.0, 1)
-        old_used = spool.weight_used or 0
-
-        if round(old_used, 1) != new_used:
-            logger.info(
-                "AMS weight sync: spool %d weight_used %s -> %s (remain=%d%%)",
-                spool.id,
-                old_used,
-                new_used,
-                remain_val,
-            )
-            spool.weight_used = new_used
-            synced += 1
-        else:
-            skipped += 1
-
-    await db.commit()
-    return {"synced": synced, "skipped": skipped}
+    summary = await run_ams_weight_sync(db, printer_manager, _find_tray_in_ams_data, apply)
+    summary["blocked_precise_tracking_count"] = len(summary["blocked_precise_tracking"])
+    return summary
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -3156,16 +3129,20 @@ async def create_spool_from_slot(
         raise HTTPException(status_code=400, detail="Slot has no RFID tag")
 
     spool = await create_spool_from_tray(db, tray)
-    await auto_assign_spool(
-        req.printer_id,
-        req.ams_id,
-        req.tray_id,
-        spool,
-        printer_manager,
-        db,
-        tray_info_idx=tray.get("tray_info_idx", ""),
-    )
-    await db.commit()
+    # T7c-01: derselbe je-Drucker-Lock wie beim manuellen Assign — der
+    # RFID-Pfad (MQTT-Handler) läuft bereits unterm Lock, der REST-Varianten-
+    # Spool-Erzeugung ist das die zweite, ungelockte Schreibpfad-Instanz.
+    async with ams_assignment_lock(req.printer_id):
+        await auto_assign_spool(
+            req.printer_id,
+            req.ams_id,
+            req.tray_id,
+            spool,
+            printer_manager,
+            db,
+            tray_info_idx=tray.get("tray_info_idx", ""),
+        )
+        await db.commit()
     await ws_manager.broadcast({"type": "inventory_changed"})
     await ws_manager.broadcast(
         {

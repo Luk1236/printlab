@@ -72,6 +72,34 @@ def spool_factory(db_session: AsyncSession):
     return _create
 
 
+@pytest.fixture(autouse=True)
+def legacy_spoolbuddy_devices(monkeypatch):
+    """T7d-03: these tests exercise devices from before per-device secrets.
+
+    Registered devices without a stored secret are accepted only while the
+    transitional "legacy devices" acceptance is switched on — which this
+    fixture simulates for the legacy scenarios. Device-secret enforcement
+    itself is tested in ``test_spoolbuddy_device_secret.py``.
+    """
+    from fastapi import HTTPException
+    from sqlalchemy import select
+
+    from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
+
+    async def _allow_legacy_device(device_id, _presented, db):
+        result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
+        device = result.scalar_one_or_none()
+        if device is None:
+            raise HTTPException(status_code=404, detail="Device not registered")
+        return device
+
+    async def _allowed(_db):
+        return True
+
+    monkeypatch.setattr(spoolbuddy_routes, "_authenticate_device", _allow_legacy_device)
+    monkeypatch.setattr(spoolbuddy_routes, "_legacy_devices_allowed", _allowed)
+
+
 # ============================================================================
 # Device endpoints
 # ============================================================================
@@ -372,8 +400,9 @@ class TestDeviceEndpoints:
 class TestNfcEndpoints:
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_tag_scanned_matched(self, async_client: AsyncClient, spool_factory):
+    async def test_tag_scanned_matched(self, async_client: AsyncClient, spool_factory, device_factory):
         spool = await spool_factory(tag_uid="AABB1122", material="PLA")
+        await device_factory(device_id="sb-1")
         mock_spool = MagicMock()
         mock_spool.id = spool.id
         mock_spool.material = spool.material
@@ -407,7 +436,8 @@ class TestNfcEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_tag_scanned_unmatched(self, async_client: AsyncClient):
+    async def test_tag_scanned_unmatched(self, async_client: AsyncClient, device_factory):
+        await device_factory(device_id="sb-1")
         with (
             patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws,
             patch("backend.app.api.routes.spoolbuddy.get_spool_by_tag", new_callable=AsyncMock) as mock_lookup,
@@ -429,7 +459,9 @@ class TestNfcEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_tag_scanned_spoolman_mode_skips_local_lookup(self, async_client: AsyncClient, db_session):
+    async def test_tag_scanned_spoolman_mode_skips_local_lookup(
+        self, async_client: AsyncClient, db_session, device_factory
+    ):
         """When spoolman_enabled=true, /nfc/tag-scanned must use Spoolman
         exclusively — local DB lookup must not be consulted at all. The
         previous always-local-first behaviour caused stale local rows to
@@ -437,6 +469,7 @@ class TestNfcEndpoints:
         """
         from backend.app.models.settings import Settings
 
+        await device_factory(device_id="sb-1")
         db_session.add(Settings(key="spoolman_enabled", value="true"))
         db_session.add(Settings(key="spoolman_url", value="http://127.0.0.1:7912"))
         await db_session.commit()
@@ -557,7 +590,8 @@ class TestNfcEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_tag_removed(self, async_client: AsyncClient):
+    async def test_tag_removed(self, async_client: AsyncClient, device_factory):
+        await device_factory(device_id="sb-1")
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
             mock_ws.broadcast = AsyncMock()
             resp = await async_client.post(
@@ -832,7 +866,8 @@ class TestWriteTagEndpoints:
 class TestScaleEndpoints:
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_scale_reading_broadcast(self, async_client: AsyncClient):
+    async def test_scale_reading_broadcast(self, async_client: AsyncClient, device_factory):
+        await device_factory(device_id="sb-1")
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
             mock_ws.broadcast = AsyncMock()
             resp = await async_client.post(
@@ -855,15 +890,18 @@ class TestScaleEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_update_spool_weight_calculates_correctly(self, async_client: AsyncClient, spool_factory):
+    async def test_update_spool_weight_calculates_correctly(
+        self, async_client: AsyncClient, spool_factory, device_factory
+    ):
         # label=1000g, core=250g, scale reads 750g
         # net_filament = max(0, 750 - 250) = 500
         # weight_used = max(0, 1000 - 500) = 500
+        await device_factory(device_id="sb-scale")
         spool = await spool_factory(label_weight=1000, core_weight=250, weight_used=0)
 
         resp = await async_client.post(
             f"{API}/scale/update-spool-weight",
-            json={"spool_id": spool.id, "weight_grams": 750},
+            json={"device_id": "sb-scale", "spool_id": spool.id, "weight_grams": 750},
         )
 
         assert resp.status_code == 200
@@ -872,15 +910,18 @@ class TestScaleEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_update_spool_weight_full_spool(self, async_client: AsyncClient, spool_factory):
+    async def test_update_spool_weight_full_spool(
+        self, async_client: AsyncClient, spool_factory, device_factory
+    ):
         # label=1000g, core=250g, scale reads 1250g (full spool)
         # net_filament = max(0, 1250 - 250) = 1000
         # weight_used = max(0, 1000 - 1000) = 0
+        await device_factory(device_id="sb-scale")
         spool = await spool_factory(label_weight=1000, core_weight=250, weight_used=200)
 
         resp = await async_client.post(
             f"{API}/scale/update-spool-weight",
-            json={"spool_id": spool.id, "weight_grams": 1250},
+            json={"device_id": "sb-scale", "spool_id": spool.id, "weight_grams": 1250},
         )
 
         assert resp.status_code == 200
@@ -889,13 +930,16 @@ class TestScaleEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_update_spool_weight_stores_scale_reading(self, async_client: AsyncClient, spool_factory):
+    async def test_update_spool_weight_stores_scale_reading(
+        self, async_client: AsyncClient, spool_factory, device_factory
+    ):
         """Verify last_scale_weight and last_weighed_at are stored after weight sync."""
+        await device_factory(device_id="sb-scale")
         spool = await spool_factory(label_weight=1000, core_weight=250, weight_used=0)
 
         resp = await async_client.post(
             f"{API}/scale/update-spool-weight",
-            json={"spool_id": spool.id, "weight_grams": 750},
+            json={"device_id": "sb-scale", "spool_id": spool.id, "weight_grams": 750},
         )
         assert resp.status_code == 200
 
@@ -908,10 +952,11 @@ class TestScaleEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_update_spool_weight_missing_spool_404(self, async_client: AsyncClient):
+    async def test_update_spool_weight_missing_spool_404(self, async_client: AsyncClient, device_factory):
+        await device_factory(device_id="sb-scale")
         resp = await async_client.post(
             f"{API}/scale/update-spool-weight",
-            json={"spool_id": 99999, "weight_grams": 500},
+            json={"device_id": "sb-scale", "spool_id": 99999, "weight_grams": 500},
         )
         assert resp.status_code == 404
 
@@ -1718,7 +1763,8 @@ class TestTagScannedSpoolmanFallback:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_spoolman_fallback_on_local_miss(self, async_client: AsyncClient, spoolman_settings):
+    async def test_spoolman_fallback_on_local_miss(self, async_client: AsyncClient, spoolman_settings, device_factory):
+        await device_factory(device_id="sb-1")
         raw_spool = {
             "id": 5,
             "filament": {
@@ -1771,8 +1817,11 @@ class TestTagScannedSpoolmanFallback:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_spoolman_fallback_unknown_when_no_spoolman_match(self, async_client: AsyncClient, spoolman_settings):
+    async def test_spoolman_fallback_unknown_when_no_spoolman_match(
+        self, async_client: AsyncClient, spoolman_settings, device_factory
+    ):
         """Unknown tag broadcast when both local DB and Spoolman miss."""
+        await device_factory(device_id="sb-1")
         mock_client = _mock_spoolman_client()
         mock_client.get_spools = AsyncMock(return_value=[])
         mock_client.find_spool_by_tag = AsyncMock(return_value=None)
@@ -1809,8 +1858,9 @@ class TestTagScannedSpoolmanFallback:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_malformed_spoolman_data_degrades_gracefully(self, async_client: AsyncClient, spoolman_settings):
+    async def test_malformed_spoolman_data_degrades_gracefully(self, async_client: AsyncClient, spoolman_settings, device_factory):
         """ValueError from _map_spoolman_spool (e.g. spool_id=0) must return matched=False without broadcasting unknown_tag."""
+        await device_factory(device_id="sb-1")
         bad_spool = {
             "id": 0,  # _map_spoolman_spool raises ValueError for id <= 0
             "filament": {"material": "PLA", "name": "PLA Basic", "color_hex": "FF0000", "weight": 1000},
@@ -1853,7 +1903,8 @@ class TestTagScannedSpoolmanFallback:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_local_match_skips_spoolman(self, async_client: AsyncClient, spool_factory):
+    async def test_local_match_skips_spoolman(self, async_client: AsyncClient, spool_factory, device_factory):
+        await device_factory(device_id="sb-1")
         """When local DB matches, Spoolman is never queried."""
         spool = await spool_factory(tag_uid="AABB1122", material="PLA")
         mock_spool = MagicMock()
@@ -2567,9 +2618,10 @@ class TestSpoolmanClientOrNoneGraceful:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_returns_none_when_init_raises_value_error(self, async_client: AsyncClient, db_session):
+    async def test_returns_none_when_init_raises_value_error(self, async_client: AsyncClient, db_session, device_factory):
         """_get_spoolman_client_or_none returns None when init_spoolman_client raises ValueError,
         so the device endpoint degrades gracefully instead of propagating a 500 error."""
+        await device_factory(device_id="sb-vale")
         from backend.app.models.settings import Settings
 
         db_session.add(Settings(key="spoolman_enabled", value="true"))

@@ -23,23 +23,17 @@ from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.models.user import User
 from backend.app.services import slot_unlink_grace
 from backend.app.services.printer_manager import printer_manager
-from backend.app.services.slicer_filament_resolver import resolve_slicer_filament
 from backend.app.services.slot_nozzle import resolve_slot_nozzle
-from backend.app.services.spool_filament_preset import resolve_spoolman_preset
 from backend.app.services.spoolman import (
+    SpoolmanClient,
     SpoolmanClientError,
     SpoolmanNotFoundError,
     SpoolmanUnavailableError,
     close_spoolman_client,
+    configure_ams_slot_for_spool,
     get_spoolman_client,
     init_spoolman_client,
 )
-from backend.app.utils.filament_ids import (
-    GENERIC_FILAMENT_IDS,
-    filament_id_to_setting_id,
-    normalize_slicer_filament,
-)
-from backend.app.utils.filament_types import nozzle_temp_range, printer_filament_type
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +92,25 @@ async def get_spoolman_settings(db: AsyncSession) -> dict:
             settings["disable_weight_sync"] = setting.value.lower() == "true"
 
     return settings
+
+
+async def _get_client_for_url(url: str) -> SpoolmanClient | None:
+    """Return the global Spoolman client, validating it against the setting (T7b-05).
+
+    The historically stale pattern — use the cached client whenever one
+    exists, initialise only when there is none — let writes land on the old
+    host after a URL change, because every route that skipped a /status poll
+    still held the previous client. This checks ``base_url`` on every call
+    and reinitialises on mismatch. Returns None when no URL is configured;
+    raises ValueError when the SSRF guard rejects the URL (callers translate
+    to HTTP 400, T7b-04).
+    """
+    if not url:
+        return None
+    client = await get_spoolman_client()
+    if not client or client.base_url != url.rstrip("/"):
+        client = await init_spoolman_client(url)
+    return client
 
 
 @router.get("/status", response_model=SpoolmanStatus)
@@ -195,9 +208,13 @@ async def connect_spoolman(
     except ValueError as exc:
         logger.warning("Spoolman URL rejected: %s", exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error("Failed to connect to Spoolman: %s", e)
-        raise HTTPException(status_code=503, detail=str(e))
+        # The raw httpx exception text (host, protocol detail) stays in the
+        # log only — the response carries a stable, user-safe message (T7b-09).
+        logger.error("Failed to connect to Spoolman at %s: %s", url, e)
+        raise HTTPException(status_code=503, detail="Spoolman is not reachable") from e
 
 
 @router.post("/disconnect")
@@ -223,13 +240,14 @@ async def sync_printer_ams(
     if not enabled:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(url)
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        # Try to connect
-        if url:
-            client = await init_spoolman_client(url)
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -298,10 +316,7 @@ async def sync_printer_ams(
         logger.debug("[Printer %s] Cached %d spools for batch sync", printer.name, len(cached_spools))
     except Exception as e:
         logger.error("[Printer %s] Failed to fetch spools cache after retries: %s", printer.name, e)
-        raise HTTPException(
-            status_code=503,
-            detail=f"Failed to connect to Spoolman after multiple retries: {str(e)}",
-        )
+        raise HTTPException(status_code=503, detail="Failed to connect to Spoolman after multiple retries")
 
     # Load inventory weights as fallback (when AMS MQTT data lacks remain values)
     inv_weights: dict[tuple[int, int], float] = {}
@@ -458,12 +473,14 @@ async def sync_all_printers(
     if not enabled:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(url)
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        if url:
-            client = await init_spoolman_client(url)
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -489,10 +506,7 @@ async def sync_all_printers(
         logger.debug("Cached %d spools for batch sync across %d printers", len(cached_spools), len(printers))
     except Exception as e:
         logger.error("Failed to fetch spools cache after retries: %s", e)
-        raise HTTPException(
-            status_code=503,
-            detail=f"Failed to connect to Spoolman after multiple retries: {str(e)}",
-        )
+        raise HTTPException(status_code=503, detail="Failed to connect to Spoolman after multiple retries")
 
     # Load inventory assignments for weight fallback (when AMS MQTT data lacks remain values)
     # Key: (printer_id, ams_id, tray_id) → remaining_weight in grams
@@ -669,12 +683,14 @@ async def get_spools(
     if not enabled:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(url)
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        if url:
-            client = await init_spoolman_client(url)
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -694,12 +710,14 @@ async def get_filaments(
     if not enabled:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(url)
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        if url:
-            client = await init_spoolman_client(url)
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -731,12 +749,14 @@ async def get_unlinked_spools(
     if not enabled:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(url)
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        if url:
-            client = await init_spoolman_client(url)
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -785,12 +805,14 @@ async def get_linked_spools(
     if not enabled:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(url)
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        if url:
-            client = await init_spoolman_client(url)
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -841,12 +863,14 @@ async def link_spool(
     if not enabled:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(url)
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        if url:
-            client = await init_spoolman_client(url)
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -946,79 +970,12 @@ async def link_spool(
 
             mqtt_client = printer_manager.get_client(p_id)
             if mqtt_client:
-                # Spoolman's material is free text, so it arrives as whatever
-                # the user typed there -- "PLA+", "PolyTerra PLA". The sub-brand
-                # keeps that wording; the slot's type has to be one the printer
-                # and the slicer know (issue #2902).
-                material = mapped.get("material") or ""
-                tray_type = printer_filament_type(material)
-                brand = mapped.get("brand") or ""
-                subtype = mapped.get("subtype") or ""
-                if brand:
-                    tray_sub_brands = f"{brand} {material} {subtype}".strip()
-                elif subtype:
-                    tray_sub_brands = f"{material} {subtype}".strip()
-                else:
-                    tray_sub_brands = material
-
-                tray_color = (mapped.get("rgba") or "808080FF").upper()
-                if len(tray_color) == 6:
-                    tray_color = tray_color + "FF"
-
-                # Pull printer state via printer_manager (mqtt_client.printer_state
-                # was a non-existent attribute — the hasattr check silently
-                # returned None, defeating every state-based lookup below).
+                # Printer state and nozzle are read here rather than in the
+                # shared helper: the state read is printer_manager territory
+                # (and patchable per route), while everything after it is the
+                # same code the assign route runs (T7b-07).
                 state = printer_manager.get_status(p_id)
                 slot_nozzle = resolve_slot_nozzle(state, a_id, t_id, printer_manager.get_model(p_id))
-                nozzle_diameter = slot_nozzle.diameter
-
-                # Resolve the spool's own preset before falling back to a
-                # generic material id. This path used to skip that entirely and
-                # configure every linked slot as generic PLA/PETG, so a spool
-                # with a preset set in inventory lost it the moment it was
-                # linked by tag — the same defect #1713 fixed on the assign
-                # path, in the function next door. The per-model override
-                # cascade applies here for the same reason it does there: the
-                # preset is bound to a printer model.
-                slot_slicer_filament, slot_slicer_filament_name = await resolve_spoolman_preset(
-                    db,
-                    spoolman_spool_id=spool_id,
-                    printer_model=printer_manager.get_model(p_id),
-                    nozzle_diameter=nozzle_diameter,
-                    fallback_filament=mapped.get("slicer_filament"),
-                    fallback_name=mapped.get("slicer_filament_name"),
-                )
-                tray_info_idx, setting_id, sub_brand_override, type_override = await resolve_slicer_filament(
-                    db=db,
-                    current_user=None,
-                    slicer_filament=slot_slicer_filament,
-                    slicer_filament_name=slot_slicer_filament_name,
-                    material=material,
-                )
-                if sub_brand_override:
-                    tray_sub_brands = sub_brand_override
-                if type_override:
-                    tray_type = printer_filament_type(type_override)
-
-                # The spool's own wording is tried first and the reduced type
-                # only as a further fallback, so a material that already
-                # resolves keeps resolving to the same id: "PETG HF" has its
-                # own generic preset (GFG96) that reducing it to "PETG" would
-                # trade away for GFG99.
-                material_upper = material.upper().strip()
-                if not tray_info_idx:
-                    tray_info_idx = (
-                        GENERIC_FILAMENT_IDS.get(material_upper)
-                        or GENERIC_FILAMENT_IDS.get(material_upper.split("-")[0].split(" ")[0])
-                        or GENERIC_FILAMENT_IDS.get(tray_type.upper())
-                        or ""
-                    )
-                if tray_info_idx and not setting_id:
-                    setting_id = filament_id_to_setting_id(tray_info_idx)
-
-                temp_defaults = nozzle_temp_range(material, tray_type)
-                temp_min = mapped.get("nozzle_temp_min") or temp_defaults[0]
-                temp_max = temp_defaults[1]
 
                 kp_result = await db.execute(
                     select(SpoolmanKProfile).where(
@@ -1027,124 +984,26 @@ async def link_spool(
                     )
                 )
                 kp_rows = kp_result.scalars().all()
-                slot_extruder = slot_nozzle.extruder
 
-                # Prefer exact extruder match, fall back to extruder-agnostic kp
-                # for the same nozzle. Hard-skip on extruder mismatch silently
-                # dropped valid stored profiles when the AMS-extruder map
-                # shifted since calibration.
-                exact_kp = None
-                fallback_kp = None
-                for kp in kp_rows:
-                    if kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
-                        continue
-                    if not slot_nozzle.flow_matches(kp.nozzle_type):
-                        continue
-                    if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
-                        exact_kp = kp
-                        break
-                    if fallback_kp is None:
-                        fallback_kp = kp
-                matching_kp = exact_kp or fallback_kp
-
-                # Resolve printer-side calibration entry by cali_idx — the
-                # printer keys its calibration table by filament_id, not by
-                # setting_id. Stored kp.setting_id alone isn't enough.
-                printer_kp = None
-                if matching_kp and state and state.kprofiles:
-                    for pkp in state.kprofiles:
-                        if pkp.slot_id == matching_kp.cali_idx and pkp.nozzle_diameter == nozzle_diameter:
-                            printer_kp = pkp
-                            break
-
-                # Realign slot's filament context to the kp's calibration
-                # context so ams_filament_setting and extrusion_cali_sel
-                # reference the same preset; otherwise the printer drops the
-                # cali_idx to default. PFUS-prefix cloud-user presets are
-                # rejected by the slicer in tray_info_idx — skip realignment
-                # in that case.
-                effective_tray_info_idx = tray_info_idx
-                effective_setting_id = setting_id
-                if printer_kp and printer_kp.filament_id:
-                    if not printer_kp.filament_id.startswith("PFUS"):
-                        effective_tray_info_idx = printer_kp.filament_id
-                    if printer_kp.setting_id:
-                        effective_setting_id = printer_kp.setting_id
-                elif matching_kp and matching_kp.setting_id:
-                    derived = normalize_slicer_filament(matching_kp.setting_id)[0]
-                    if derived and not derived.startswith("PFUS"):
-                        effective_tray_info_idx = derived
-                    effective_setting_id = matching_kp.setting_id
-                if effective_tray_info_idx != tray_info_idx or effective_setting_id != setting_id:
-                    logger.info(
-                        "Spoolman link: realigning tray_info_idx %r → %r, setting_id %r → %r (kp_id=%s, source=%s)",
-                        tray_info_idx,
-                        effective_tray_info_idx,
-                        setting_id,
-                        effective_setting_id,
-                        matching_kp.id if matching_kp else None,
-                        "printer" if printer_kp else "stored",
-                    )
-
-                mqtt_client.ams_set_filament_setting(
+                await configure_ams_slot_for_spool(
+                    db=db,
+                    mqtt_client=mqtt_client,
+                    printer_id=p_id,
                     ams_id=a_id,
                     tray_id=t_id,
-                    tray_info_idx=effective_tray_info_idx,
-                    tray_type=tray_type,
-                    tray_sub_brands=tray_sub_brands,
-                    tray_color=tray_color,
-                    nozzle_temp_min=temp_min,
-                    nozzle_temp_max=temp_max,
-                    setting_id=effective_setting_id,
-                )
-
-                if matching_kp and matching_kp.cali_idx is not None:
-                    cali_filament_id = (
-                        printer_kp.filament_id if printer_kp and printer_kp.filament_id else None
-                    ) or effective_tray_info_idx
-                    mqtt_client.extrusion_cali_sel(
-                        ams_id=a_id,
-                        tray_id=t_id,
-                        cali_idx=matching_kp.cali_idx,
-                        filament_id=cali_filament_id,
-                        nozzle_diameter=nozzle_diameter,
-                    )
-                    logger.info(
-                        "Spoolman link: applied K-profile cali_idx=%d "
-                        "(kp_id=%d, filament_id=%s) for spool %d on printer %d AMS%d-T%d",
-                        matching_kp.cali_idx,
-                        matching_kp.id,
-                        cali_filament_id,
-                        spool_id,
-                        p_id,
-                        a_id,
-                        t_id,
-                    )
-                else:
-                    from backend.app.api.routes.inventory import _find_tray_in_ams_data  # noqa: PLC0415
-
-                    live_tray = None
-                    if state and state.raw_data:
-                        ams_raw = state.raw_data.get("ams", [])
-                        if isinstance(ams_raw, dict):
-                            ams_raw = ams_raw.get("ams", [])
-                        live_tray = _find_tray_in_ams_data(ams_raw, a_id, t_id)
-                    live_cali_idx = (live_tray or {}).get("cali_idx")
-                    if live_cali_idx is not None and live_cali_idx >= 0:
-                        mqtt_client.extrusion_cali_sel(
-                            ams_id=a_id,
-                            tray_id=t_id,
-                            cali_idx=live_cali_idx,
-                            filament_id=effective_tray_info_idx,
-                            nozzle_diameter=nozzle_diameter,
-                        )
-
-                logger.info(
-                    "Auto-configured AMS slot ams=%d tray=%d after linking Spoolman spool %d on printer %d",
-                    a_id,
-                    t_id,
-                    spool_id,
-                    p_id,
+                    spoolman_spool_id=spool_id,
+                    mapped=mapped,
+                    current_user=None,
+                    state=state,
+                    slot_nozzle=slot_nozzle,
+                    k_profiles=kp_rows,
+                    printer_model=printer_manager.get_model(p_id),
+                    log_prefix="Spoolman link",
+                    connector="after linking",
+                    # Historic link behaviour: keep the slot's live calibration
+                    # when it carries a real cali_idx, don't force Default K.
+                    missing_cali_mode="preserve_live",
+                    stale_cali_warning=False,
                 )
         except (SpoolmanNotFoundError, SpoolmanUnavailableError) as e:
             logger.warning(
@@ -1176,12 +1035,14 @@ async def unlink_spool(
     if not enabled:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(url)
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        if url:
-            client = await init_spoolman_client(url)
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -1240,12 +1101,14 @@ async def create_spool_from_slot(
     if not sm["enabled"]:
         raise HTTPException(status_code=400, detail="Spoolman integration is not enabled")
 
-    client = await get_spoolman_client()
+    try:
+        client = await _get_client_for_url(sm["url"])
+    except ValueError as exc:
+        # SSRF guard rejected the configured URL — a user-facing
+        # misconfiguration, not a server fault (T7b-04).
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not client:
-        if sm["url"]:
-            client = await init_spoolman_client(sm["url"])
-        else:
-            raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
+        raise HTTPException(status_code=400, detail="Spoolman URL is not configured")
 
     if not await client.health_check():
         raise HTTPException(status_code=503, detail="Spoolman is not reachable")
@@ -1327,10 +1190,11 @@ async def create_spool_from_slot(
             slot_unlink_grace.forget_slot(req.printer_id, req.ams_id, req.tray_id)
         except Exception as exc:
             await db.rollback()
-            logger.exception("Failed to persist Spoolman slot assignment")
+            logger.exception("Failed to persist Spoolman slot assignment: %s", exc)
             raise HTTPException(
                 status_code=500,
-                detail=f"Spool created in Spoolman but slot assignment failed: {exc}",
+                detail="Spool created in Spoolman but the local slot assignment could not be saved. "
+                "Please re-open the slot dialog to retry.",
             ) from exc
 
     return {"success": True, "spool_id": sync_result.get("id")}

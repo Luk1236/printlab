@@ -131,7 +131,7 @@ class TestNothingCharged:
         _, written, text = await _run(caplog, tray_remain_start=_slot(60), current_lookup=_slot(50))
 
         assert written == 0
-        assert "no Spoolman slot assignment" in text
+        assert "resolves to no Spoolman spool" in text
         assert "consumed 10%" in text
 
 

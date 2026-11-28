@@ -2,14 +2,16 @@
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
+import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,9 +52,105 @@ router = APIRouter(prefix="/spoolbuddy", tags=["spoolbuddy"])
 OFFLINE_THRESHOLD_SECONDS = 30
 ONLINE_BROADCAST_INTERVAL_SECONDS = 10
 _SSRF_WARN_THROTTLE_SECONDS = 60
+# T7d-16: gross-on-scale plausibility ceiling (fraction of the spool's initial
+# gross weight — tare + labelled filament content).
+_MAX_GROSS_FRACTION_OF_INITIAL = 1.2
+# T7d-16: a jump of more than MAX_WEIGHT_JUMP_FRACTION since the previous
+# measurement needs an explicit tare confirmation (`confirm_tare`).
+_MAX_WEIGHT_JUMP_FRACTION = 0.5
+# T7d-17: the named fallback for a Spoolman spool without any tare information,
+# previously only a literal in the log context.
+SPOOLMAN_TARE_FALLBACK_GRAMS = 250.0
+# T7d-03: devices authenticate themselves with this header; the backend stores
+# the sha256 digest on the device row and compares on the hash side.
+DEVICE_SECRET_HEADER = "X-Device-Secret"
+# T7d-03: transitional acceptance for registered devices that predate device
+# secrets. Default off — enabling it is a deliberate operator decision.
+DEVICE_SECRET_LEGACY_SETTING_KEY = "spoolbuddy_legacy_devices_allowed"
+# T7d-11: FIFO cap for the in-memory diagnostic results.
+_DIAGNOSTIC_RESULTS_CAP = 100
+
 _spoolbuddy_online_last_broadcast: dict[str, float] = {}
 _ssrf_warn_last_broadcast: dict[str, float] = {}
 _diagnostic_results: dict[tuple[str, str], dict] = {}
+# T7d-10: one trigger lock per device (check-and-set is atomic inside it) and
+# one task reference slot per device instead of a single module variable.
+_update_trigger_locks: dict[str, asyncio.Lock] = {}
+_ssh_update_tasks: dict[str, asyncio.Task] = {}
+
+
+def _hash_device_secret(plaintext: str) -> str:
+    """sha256 digest comparison side for device secrets (T7d-03)."""
+    return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
+
+
+def _generate_device_secret() -> str:
+    """A fresh shareable device secret (delivered exactly once)."""
+    return secrets.token_urlsafe(32)
+
+
+def _hash_queued_api_key(plaintext: str) -> str:
+    """Obfuscated form of a backend API key queued for a device (T7d-04).
+
+    The backend API keys are stored hashed server-side and cannot be
+    re-verified from a digest, so this is disclosure prevention rather than
+    full credential parity: devices receive only the digest, never the
+    plaintext, and the plaintext never persists in the device row.
+    """
+    return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
+
+
+async def _legacy_devices_allowed(db: AsyncSession) -> bool:
+    """True only while the operator's transitional acceptance is switched on."""
+    from backend.app.api.routes.settings import get_setting
+
+    try:
+        value = await get_setting(db, DEVICE_SECRET_LEGACY_SETTING_KEY)
+    except Exception as e:  # noqa: BLE001 - failing open here would defeat the gate; fail closed
+        logger.debug("Could not read %s: %s", DEVICE_SECRET_LEGACY_SETTING_KEY, e)
+        return False
+    return bool(value) and str(value).strip().lower() == "true"
+
+
+async def _authenticate_device(
+    device_id: str,
+    presented_secret: str | None,
+    db: AsyncSession,
+) -> SpoolBuddyDevice:
+    """Load the device and verify its per-device secret (T7d-03).
+
+    - Registered devices without a stored secret (legacy) are accepted only
+      while the transitional setting is on; otherwise 401.
+    - Devices with a secret require a matching ``X-Device-Secret`` (compared
+      as sha256); anything else is 401.
+    """
+    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
+    device = result.scalar_one_or_none()
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not registered")
+
+    if device.device_secret_hash is None:
+        if await _legacy_devices_allowed(db):
+            logger.warning(
+                "SpoolBuddy device %s has no device secret yet — accepted via transitional setting "
+                "('spoolbuddy_legacy_devices_allowed'); re-register the device to provision a secret.",
+                device_id,
+            )
+            return device
+        raise HTTPException(
+            status_code=401,
+            detail=(
+                "Device has no device secret provisioned. Register the device again (daemon restart or "
+                "re-pairing) to receive a device secret, or enable the transitional setting "
+                "'spoolbuddy_legacy_devices_allowed' while migrating."
+            ),
+        )
+
+    if not presented_secret or _hash_device_secret(presented_secret) != device.device_secret_hash:
+        logger.warning("SpoolBuddy device %s presented an invalid device secret.", device_id)
+        raise HTTPException(status_code=401, detail="Invalid device secret")
+
+    return device
 
 
 @contextlib.asynccontextmanager
@@ -185,6 +283,35 @@ async def register_device(
     device = result.scalar_one_or_none()
 
     now = datetime.now(timezone.utc)
+    # T7d-03: provision a per-device secret. New devices always get one;
+    # legacy re-registrations (no stored hash yet) get one as part of the
+    # migration. The plaintext is returned exactly once — only this response.
+    issued_device_secret: str | None = None
+    if device and device.device_secret_hash:
+        issued_device_secret = None
+    else:
+        issued_device_secret = _generate_device_secret()
+        device_secret = _hash_device_secret(issued_device_secret)
+        if device:
+            device.device_secret_hash = device_secret
+        else:
+            device = SpoolBuddyDevice(
+                device_id=req.device_id,
+                device_secret_hash=device_secret,
+                hostname=req.hostname,
+                ip_address=req.ip_address,
+                firmware_version=req.firmware_version,
+                has_nfc=req.has_nfc,
+                has_scale=req.has_scale,
+                tare_offset=req.tare_offset,
+                calibration_factor=req.calibration_factor,
+                nfc_reader_type=req.nfc_reader_type,
+                nfc_connection=req.nfc_connection,
+                has_backlight=req.has_backlight,
+                backend_url=req.backend_url,
+                last_seen=now,
+            )
+            db.add(device)
     if device:
         device.hostname = req.hostname
         device.ip_address = req.ip_address
@@ -201,25 +328,12 @@ async def register_device(
         if device.update_status in ("pending", "updating", "complete", "error"):
             device.update_status = None
             device.update_message = None
-        logger.info("SpoolBuddy device re-registered: %s (%s)", req.device_id, req.hostname)
-    else:
-        device = SpoolBuddyDevice(
-            device_id=req.device_id,
-            hostname=req.hostname,
-            ip_address=req.ip_address,
-            firmware_version=req.firmware_version,
-            has_nfc=req.has_nfc,
-            has_scale=req.has_scale,
-            tare_offset=req.tare_offset,
-            calibration_factor=req.calibration_factor,
-            nfc_reader_type=req.nfc_reader_type,
-            nfc_connection=req.nfc_connection,
-            has_backlight=req.has_backlight,
-            backend_url=req.backend_url,
-            last_seen=now,
+        logger.info(
+            "SpoolBuddy device %s: %s (%s)",
+            req.device_id,
+            "re-registered" if issued_device_secret is None else "re-registered with new device secret",
+            req.hostname,
         )
-        db.add(device)
-        logger.info("SpoolBuddy device registered: %s (%s)", req.device_id, req.hostname)
 
     await db.commit()
     await db.refresh(device)
@@ -234,6 +348,9 @@ async def register_device(
     )
 
     response = _device_to_response(device)
+    # T7d-03: the device secret is delivered exactly once, at the call that
+    # provisioned it. It never leaves the backend again.
+    response.device_secret = issued_device_secret
 
     # Include SSH public key so the daemon can auto-deploy it
     try:
@@ -272,6 +389,10 @@ async def unregister_device(
     await db.delete(device)
     await db.commit()
     _spoolbuddy_online_last_broadcast.pop(device_id, None)
+    # T7d-11: the in-memory diagnostic results of the device are stale now —
+    # drop them instead of letting the dict grow across registrations.
+    for key in [k for k in _diagnostic_results if k[0] == device_id]:
+        _diagnostic_results.pop(key, None)
     logger.info("SpoolBuddy device unregistered: %s (%s)", device_id, device.hostname)
     await ws_manager.broadcast({"type": "spoolbuddy_unregistered", "device_id": device_id})
     return {"status": "deleted", "device_id": device_id}
@@ -282,13 +403,11 @@ async def device_heartbeat(
     device_id: str,
     req: HeartbeatRequest,
     db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Daemon heartbeat — updates status and returns pending commands."""
-    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
-    device = result.scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Device not registered")
+    device = await _authenticate_device(device_id, x_device_secret, db)
 
     was_offline = not _is_online(device)
     now = datetime.now(timezone.utc)
@@ -326,6 +445,21 @@ async def device_heartbeat(
             pending_system = json.loads(device.pending_system_payload)
         except (json.JSONDecodeError, TypeError):
             pending_system = None
+        # T7d-04: legacy payloads stored the backend API key as plaintext.
+        # Migrate on the first successful heartbeat: replace the plaintext
+        # with its digest (delivering the digest instead), log the switch so
+        # the operator has the transition hint. Devices that already hold the
+        # plaintext key keep working — the backend-side key store is unchanged.
+        if isinstance(pending_system, dict) and pending_system.get("api_key"):
+            legacy_plaintext = str(pending_system.pop("api_key"))
+            pending_system["api_key_hash"] = _hash_queued_api_key(legacy_plaintext)
+            device.pending_system_payload = json.dumps(pending_system)
+            logger.warning(
+                "SpoolBuddy device %s: legacy plaintext API key migrated to digest form on first "
+                "heartbeat; the daemon must be reconfigured to use the digest. Plaintext is no longer "
+                "stored or delivered.",
+                device_id,
+            )
         # Don't clear config command — it gets cleared by daemon command-result callback
     elif pending and pending.startswith("run_") and pending.endswith("_diag"):
         # Don't clear diagnostic commands — they get cleared by the device reporting results
@@ -377,6 +511,7 @@ async def device_heartbeat(
 async def nfc_tag_scanned(
     req: TagScannedRequest,
     db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """RPi reports NFC tag detected — lookup spool and broadcast.
@@ -391,6 +526,9 @@ async def nfc_tag_scanned(
     follow the inventory mode they selected in PrintLab settings.
     """
     from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool
+
+    # T7d-03: the reporting device must identify itself.
+    await _authenticate_device(req.device_id, x_device_secret, db)
 
     # _get_spoolman_client_or_none returns a usable client when spoolman_enabled
     # is true (and the URL passes the SSRF guard), None otherwise — so its
@@ -534,9 +672,13 @@ async def nfc_tag_scanned(
 @router.post("/nfc/tag-removed")
 async def nfc_tag_removed(
     req: TagRemovedRequest,
+    db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """RPi reports NFC tag removed — broadcast event."""
+    # T7d-03: the reporting device must identify itself.
+    await _authenticate_device(req.device_id, x_device_secret, db)
     await ws_manager.broadcast(
         {
             "type": "spoolbuddy_tag_removed",
@@ -652,14 +794,13 @@ async def nfc_write_tag(
 async def nfc_write_result(
     req: WriteTagResultRequest,
     db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Handle NFC tag write result from SpoolBuddy daemon."""
-    # Find the device
-    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == req.device_id))
-    device = result.scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Device not registered")
+    # T7d-03: the reporting device must identify itself; the returned device
+    # replaces the previous bare existence check below.
+    device = await _authenticate_device(req.device_id, x_device_secret, db)
 
     # Capture data_origin before clearing the payload
     try:
@@ -859,9 +1000,16 @@ async def cancel_write(
 @router.post("/scale/reading")
 async def scale_reading(
     req: ScaleReadingRequest,
+    db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """RPi reports scale weight — broadcast to all clients."""
+    """RPi reports scale weight — broadcast to all clients.
+
+    T7d-03: the device must identify itself — previously this endpoint did not
+    even verify that the device exists, so any caller could broadcast a claim.
+    """
+    await _authenticate_device(req.device_id, x_device_secret, db)
     await ws_manager.broadcast(
         {
             "type": "spoolbuddy_weight",
@@ -878,6 +1026,7 @@ async def scale_reading(
 async def update_spool_weight(
     req: UpdateSpoolWeightRequest,
     db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Update spool's used weight from scale reading.
@@ -893,6 +1042,12 @@ async def update_spool_weight(
     from backend.app.api.routes._spoolman_helpers import _safe_float, spoolman_net_weight, spoolman_tare
     from backend.app.models.spool import Spool
 
+    # T7d-03: when the caller reports the device it reports with, the device
+    # must identify itself. A request without ``device_id`` is an operator
+    # action behind INVENTORY_UPDATE and has no device identity to verify.
+    if req.device_id:
+        await _authenticate_device(req.device_id, x_device_secret, db)
+
     sm_client = await _get_spoolman_client_or_none(db)
 
     if sm_client is None:
@@ -901,6 +1056,16 @@ async def update_spool_weight(
         spool = db_result.scalar_one_or_none()
         if not spool:
             raise HTTPException(status_code=404, detail="Spool not found")
+
+        # T7d-16: stability and plausibility guards before the spool row is
+        # touched (the forecast consumes this value directly).
+        _validate_scale_measurement(
+            weight_grams=req.weight_grams,
+            stable=req.stable,
+            confirm_tare=req.confirm_tare,
+            initial_gross_grams=float(spool.core_weight or 0) + float(spool.label_weight or 0),
+            previous_gross_grams=spool.last_scale_weight,
+        )
 
         net_filament = max(0, req.weight_grams - spool.core_weight)
         spool.weight_used = max(0, spool.label_weight - net_filament)
@@ -923,14 +1088,25 @@ async def update_spool_weight(
     spool_weight_warning: str | None = None
     if tare_source == "fallback":
         logger.warning(
-            "Spoolman spool %d has no spool_weight or vendor empty_spool_weight set; using 250g fallback for tare",
+            "Spoolman spool %d has no spool_weight or vendor empty_spool_weight set; using %0.0fg fallback for tare",
             req.spool_id,
+            SPOOLMAN_TARE_FALLBACK_GRAMS,
         )
         spool_weight_warning = (
             "spool_weight_not_set: Spoolman spool, filament and vendor have no empty-spool weight configured; "
-            "weight estimate uses 250g fallback"
+            f"weight estimate uses {SPOOLMAN_TARE_FALLBACK_GRAMS:g}g fallback"
         )
     label_weight = _safe_float(spoolman_net_weight(sm_spool), 1000.0)
+
+    # T7d-16: same guards as the local path, against the Spoolman-side gross.
+    _validate_scale_measurement(
+        weight_grams=req.weight_grams,
+        stable=req.stable,
+        confirm_tare=req.confirm_tare,
+        initial_gross_grams=label_weight + core_weight,
+        previous_gross_grams=None,
+    )
+
     remaining_weight = max(0.0, req.weight_grams - core_weight)
 
     async with _translate_spoolbuddy_errors():
@@ -948,6 +1124,51 @@ async def update_spool_weight(
     if spool_weight_warning:
         result["warnings"] = [spool_weight_warning]
     return result
+
+
+def _validate_scale_measurement(
+    *,
+    weight_grams: float,
+    stable: bool,
+    confirm_tare: bool,
+    initial_gross_grams: float,
+    previous_gross_grams: float | None,
+) -> None:
+    """T7d-16: plausibility and stability guards for the inventory write path.
+
+    The forecast (reorder proposals, filament deficit) consumes the written
+    value directly, so an unstable or impossible measurement must not reach
+    the spool row. Raises 409 with an actionable message.
+    """
+    if not stable:
+        raise HTTPException(
+            status_code=409,
+            detail="Measurement is not stable (scale still settling or tare was just set) — repeat the measurement",
+        )
+
+    max_gross = float(initial_gross_grams or 0) * _MAX_GROSS_FRACTION_OF_INITIAL
+    if weight_grams > max_gross > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Implausible measurement: {weight_grams:.1f} g exceeds the spool's initial gross weight "
+                f"({initial_gross_grams:.1f} g) beyond the 20 % tolerance"
+            ),
+        )
+
+    if (
+        previous_gross_grams is not None
+        and previous_gross_grams > 0
+        and weight_grams > previous_gross_grams * (1.0 + _MAX_WEIGHT_JUMP_FRACTION)
+        and not confirm_tare
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Weight jumped from {previous_gross_grams:.1f} g to {weight_grams:.1f} g (>50 %). If the scale "
+                "was just re-tared, repeat the update with confirm_tare=true"
+            ),
+        )
 
 
 # --- Calibration endpoints ---
@@ -1108,7 +1329,14 @@ async def queue_system_config_update(
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Queue update of SpoolBuddy .env config on the device."""
+    """Queue update of SpoolBuddy .env config on the device.
+
+    T7d-04: the backend API key is never stored or delivered as plaintext —
+    the queued payload carries its digest (``api_key_hash``) only. The
+    daemon writes the digest into its ``.env``; devices that still hold the
+    plaintext legacy key keep authenticating (the backend-side key store is
+    unchanged) and are migrated to digest form on their next heartbeat.
+    """
     result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
     device = result.scalar_one_or_none()
     if not device:
@@ -1125,13 +1353,13 @@ async def queue_system_config_update(
         "backend_url": req.backend_url.strip(),
     }
     if req.api_key is not None and req.api_key.strip():
-        payload["api_key"] = req.api_key.strip()
+        payload["api_key_hash"] = _hash_queued_api_key(req.api_key.strip())
 
     device.pending_system_payload = json.dumps(payload)
     device.pending_command = "apply_system_config"
     await db.commit()
 
-    logger.info("Queued system config update for device %s", device_id)
+    logger.info("Queued system config update for device %s (API key delivered as digest)", device_id)
     return {"status": "queued", "message": "System config update queued"}
 
 
@@ -1179,13 +1407,13 @@ async def system_command_result(
     device_id: str,
     req: SystemCommandResultRequest,
     db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Receive completion status for queued system command from daemon."""
-    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
-    device = result.scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Device not registered")
+    # T7d-03: the reporting device must identify itself. The device row loaded
+    # there (same request session) is reused below.
+    device = await _authenticate_device(device_id, x_device_secret, db)
 
     if not device.pending_command:
         logger.info("System command result from %s with no pending command: %s", device_id, req.command)
@@ -1282,29 +1510,44 @@ async def report_diagnostic_result(
     device_id: str,
     req: DiagnosticResultRequest,
     db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Report diagnostic result from SpoolBuddy device."""
-    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
-    device = result.scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Device not registered")
+    # T7d-03: the reporting device must identify itself.
+    device = await _authenticate_device(device_id, x_device_secret, db)
 
     if req.diagnostic not in ("nfc", "scale", "read_tag"):
         raise HTTPException(status_code=400, detail="Unknown diagnostic. Must be 'scale', 'nfc', or 'read_tag'")
 
-    _diagnostic_results[(device_id, req.diagnostic)] = {
-        "diagnostic": req.diagnostic,
-        "success": req.success,
-        "output": req.output,
-        "exit_code": req.exit_code,
-    }
+    _record_diagnostic(
+        (device_id, req.diagnostic),
+        {
+            "diagnostic": req.diagnostic,
+            "success": req.success,
+            "output": req.output,
+            "exit_code": req.exit_code,
+        },
+    )
 
     device.pending_command = None
     await db.commit()
 
     logger.info("Diagnostic result received for device %s: %s (success=%s)", device_id, req.diagnostic, req.success)
     return {"status": "ok", "message": "Diagnostic result recorded"}
+
+
+def _record_diagnostic(key: tuple[str, str], value: dict) -> None:
+    """Store a diagnostic result, capped FIFO (T7d-11).
+
+    The dict previously grew without bound across devices and diagnostics; a
+    long-lived install with changing device ids would accumulate output rows
+    of up to 10 000 characters each. Oldest entries are evicted beyond the
+    cap; unregistering cleans up the device's entries entirely.
+    """
+    while len(_diagnostic_results) >= _DIAGNOSTIC_RESULTS_CAP:
+        _diagnostic_results.pop(next(iter(_diagnostic_results)), None)
+    _diagnostic_results[key] = value
 
 
 # --- Update check ---
@@ -1363,37 +1606,50 @@ async def trigger_daemon_update(
     if not _is_online(device):
         raise HTTPException(status_code=409, detail="Device is offline")
 
-    if device.update_status == "updating":
-        return {"status": "already_updating", "message": "Update already in progress"}
+    # T7d-10: check-and-set becomes atomic. The previous status check and the
+    # pending write happened in two uncoordinated steps, so two concurrent
+    # POSTs could both pass the check and each start an SSH update task.
+    lock = _update_trigger_locks.get(device_id)
+    if lock is None:
+        lock = _update_trigger_locks[device_id] = asyncio.Lock()
+    async with lock:
+        if device.update_status == "updating":
+            return {"status": "already_updating", "message": "Update already in progress"}
 
-    device.update_status = "pending"
-    device.update_message = "Starting SSH update..."
-    await db.commit()
+        device.update_status = "pending"
+        device.update_message = "Starting SSH update..."
+        await db.commit()
 
-    logger.info("SpoolBuddy %s: SSH update triggered (ip=%s)", device_id, device.ip_address)
-    await ws_manager.broadcast(
-        {
-            "type": "spoolbuddy_update",
-            "device_id": device_id,
-            "update_status": "pending",
-        }
-    )
-
-    # Run the SSH update in the background — hold reference to prevent GC cancellation
-    _ssh_update_task = asyncio.create_task(perform_ssh_update(device_id, device.ip_address))
-    _ssh_update_task.add_done_callback(
-        lambda t: (
-            logger.error(
-                "SSH update task for device %s ended unexpectedly (cancelled=%s)",
-                device_id,
-                t.cancelled(),
-            )
-            if (t.cancelled() or t.exception() is not None)
-            else None
+        logger.info("SpoolBuddy %s: SSH update triggered (ip=%s)", device_id, device.ip_address)
+        await ws_manager.broadcast(
+            {
+                "type": "spoolbuddy_update",
+                "device_id": device_id,
+                "update_status": "pending",
+            }
         )
-    )
+
+        # Run the SSH update in the background — hold one reference per device
+        # (T7d-10) so parallel tasks are not garbage-collected.
+        task = asyncio.create_task(perform_ssh_update(device_id, device.ip_address))
+        _ssh_update_tasks[device_id] = task
+        task.add_done_callback(_release_ssh_update_task)
 
     return {"status": "ok", "message": "SSH update started"}
+
+
+def _release_ssh_update_task(task: asyncio.Task) -> None:
+    """Forget the per-device task reference and log unexpected endings."""
+    for device_id, held in list(_ssh_update_tasks.items()):
+        if held is task:
+            _ssh_update_tasks.pop(device_id, None)
+            if task.cancelled() or task.exception() is not None:
+                logger.error(
+                    "SSH update task for device %s ended unexpectedly (cancelled=%s)",
+                    device_id,
+                    task.cancelled(),
+                )
+            break
 
 
 @router.get("/ssh/public-key")
@@ -1416,13 +1672,14 @@ async def report_update_status(
     device_id: str,
     req: UpdateStatusRequest,
     db: AsyncSession = Depends(get_db),
+    x_device_secret: str | None = Header(None, alias=DEVICE_SECRET_HEADER),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Daemon reports update progress back to the backend."""
-    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
-    device = result.scalar_one_or_none()
-    if not device:
-        raise HTTPException(status_code=404, detail="Device not registered")
+    # T7d-03: the reporting device must identify itself. The device row loaded
+    # there (same request session) is reused below, replacing the old
+    # separate existence check.
+    device = await _authenticate_device(device_id, x_device_secret, db)
 
     device.update_status = req.status
     device.update_message = req.message

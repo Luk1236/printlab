@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
@@ -109,29 +109,26 @@ async def delete_old_history(
     printer_id: int,
     days: int = Query(default=30, ge=1, le=365, description="Delete data older than X days"),
     db: AsyncSession = Depends(get_db),
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.AMS_HISTORY_READ),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.AMS_HISTORY_DELETE),
 ):
-    """Delete old AMS history data for a printer."""
+    """Delete old AMS history data for a printer.
+
+    Behind its own delete permission, not READ (T7a-05): destructive history
+    cleanup used to be reachable by every read-only user. The reported number
+    comes from the DELETE's ``rowcount`` — previously a separate COUNT ran
+    first, so what it announced and what was wiped could diverge.
+    """
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
     result = await db.execute(
-        select(func.count(AMSSensorHistory.id)).where(
+        delete(AMSSensorHistory).where(
             and_(
                 AMSSensorHistory.printer_id == printer_id,
                 AMSSensorHistory.recorded_at < cutoff,
             )
         )
     )
-    count = result.scalar()
-
-    await db.execute(
-        AMSSensorHistory.__table__.delete().where(
-            and_(
-                AMSSensorHistory.printer_id == printer_id,
-                AMSSensorHistory.recorded_at < cutoff,
-            )
-        )
-    )
+    deleted = result.rowcount or 0
     await db.commit()
 
-    return {"deleted": count, "message": f"Deleted {count} records older than {days} days"}
+    return {"deleted": deleted, "message": f"Deleted {deleted} records older than {days} days"}

@@ -1,5 +1,6 @@
 """Trusted server-side cost estimates for queued prints."""
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -100,7 +101,10 @@ async def estimate_queue_source_cost(
 
     if archive is not None:
         archive_path = settings.base_dir / archive.file_path
-        grams, cost = plate_scoped_run_estimate(archive, archive_path, plate_id)
+        # T7d-06: on a cache miss the plate metadata extraction is a full zip
+        # + XML parse (and in the legacy branch walks the whole
+        # `.//filament` set) — run it off the event loop.
+        grams, cost = await asyncio.to_thread(plate_scoped_run_estimate, archive, archive_path, plate_id)
         if cost is not None and cost > 0:
             return float(cost)
         # Older archives and imports can have trustworthy filament usage but
@@ -119,7 +123,7 @@ async def estimate_queue_source_cost(
     path = _source_path(library_file)
     usage: list[dict] = []
     if path.exists():
-        usage = threemf_tools.extract_plate_metadata_from_3mf(path, plate_id).filament_usage
+        usage = (await asyncio.to_thread(threemf_tools.extract_plate_metadata_from_3mf, path, plate_id)).filament_usage
 
     metadata = library_file.file_metadata or {}
     if not usage:

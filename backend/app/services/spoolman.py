@@ -17,6 +17,31 @@ from backend.app.utils.color_utils import color_match_key, spoolman_color_hex
 
 logger = logging.getLogger(__name__)
 
+# ---- Shared Spoolman tuning constants (T7b-13) ------------------------------
+# The retry/timeout profile of the client's list endpoints. Kept here so
+# fine-tuning (the slow-Spoolman-on-Pi case, T7b-03) is a constant edit, not
+# a code change in three places.
+SPOOLMAN_LIST_RETRY_ATTEMPTS = 3
+SPOOLMAN_LIST_RETRY_DELAY = 0.5  # seconds
+# Short-lived tag-match cache: find_spool_by_tag used to list every spool in
+# Spoolman per slot/segment per print completion (T7b-08). Invalidated on
+# every spool-mutating client method, so a tag written through this process
+# is never shadowed by a stale lookup.
+SPOOLMAN_TAG_CACHE_TTL = 30.0
+# Idempotent-charging retry profile for the /use endpoint (T7b-02): 5xx and
+# network errors are retried with this backoff, 4xx responses are not
+# (Spoolman said no, repeating won't change its mind).
+SPOOLMAN_USE_RETRY_ATTEMPTS = 3
+SPOOLMAN_USE_RETRY_DELAY = 0.5  # seconds, doubled between attempts
+# Spoolman extra-field key holding the last confirmed usage note. Stored as a
+# JSON-encoded string like every other extra value (see _spoolman_helpers).
+BAMBU_LAST_USE_NOTE_KEY = "bambu_last_use_note"
+# PLA's density as the g/cm³ default when a material has no table entry.
+DEFAULT_FILAMENT_DENSITY = 1.24
+# Global default filament rate (per kg) used when no spool could be priced —
+# the archive-cost fallback spoolman_tracking applies for unpriced grams.
+DEFAULT_FILAMENT_COST_PER_KG = 25.0
+
 BAMBU_RFID_TAG_LENGTH = 32
 
 # Spool.extra key holding the consumed-counter baseline. Defined here rather
@@ -87,6 +112,52 @@ class SpoolmanClientError(Exception):
         self.response_text = response_text
 
 
+# Tag-match cache lives per client instance (T7b-08; see __init__): a full
+# Spoolman listing used to run once per slot and per split-segment at every
+# print completion. Writes through the same client (the normal topology —
+# there is one global client) invalidate it wholesale.
+
+
+def _normalize_tag_key(tag_uid: str) -> str:
+    """Normalized cache/match key for a tag (mirrors find_spool_by_tag)."""
+    return (tag_uid or "").strip('"').upper()
+
+
+def _decode_extra_string(raw: object) -> object:
+    """Unwrap a JSON-encoded Spoolman extra value ("x" -> x, bare kept).
+
+    Spoolman registers unseen extra keys as field_type "text" and rejects
+    non-string values, so every PrintLab write stores the JSON-encoded form
+    (see reset_spool_consumed_counter). Reads must unwrap symmetrically;
+    a bare value written by another client is tolerated as-is.
+    """
+    if not isinstance(raw, str):
+        return raw
+    try:
+        decoded = json.loads(raw)
+    except (json.JSONDecodeError, ValueError):
+        return raw
+    return decoded
+
+
+def _translate_list_error(operation: str, exc: httpx.HTTPStatusError) -> Exception:
+    """Classify an HTTP status from a list endpoint the way _request_spool does.
+
+    4xx are Spoolman's rejections, typed as ``SpoolmanClientError``; 5xx are
+    its outage, typed as ``SpoolmanUnavailableError``. Both carry the status
+    so callers (and the routes) can tell a rejected request from an
+    unreachable host without retrying the former (T7b-10).
+    """
+    status = exc.response.status_code
+    if 400 <= status < 500:
+        return SpoolmanClientError(
+            f"Spoolman rejected request to {operation} (HTTP {status})",
+            status,
+            exc.response.text[:500],
+        )
+    return SpoolmanUnavailableError(f"Spoolman returned HTTP {status} for {operation}")
+
+
 def _filament_subtype_part(name: str, material: str) -> str:
     """Return the subtype portion of a filament name, lowercased.
 
@@ -130,6 +201,12 @@ class SpoolmanClient:
         # whole listing before each one.
         self._extra_fields_listed = False
         self._ensure_extra_lock = asyncio.Lock()
+        # Tag-match cache: normalized tag -> (loop-time expiry, spool dict or
+        # None). None is cached too — untagged trays are the common case and
+        # re-listing Spoolman for them was the expensive part. Instance-level
+        # so a fresh client (e.g. after a URL change or in tests) starts
+        # empty. TTL: SPOOLMAN_TAG_CACHE_TTL.
+        self._tag_cache: dict[str, tuple[float, dict | None]] = {}
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create the HTTP client with connection pooling limits."""
@@ -176,8 +253,8 @@ class SpoolmanClient:
 
     async def get_spools(self) -> list[dict]:
         """Fetch all spools from Spoolman with up to 3 retries on connection errors."""
-        max_attempts = 3
-        retry_delay = 0.5  # 500ms
+        max_attempts = SPOOLMAN_LIST_RETRY_ATTEMPTS
+        retry_delay = SPOOLMAN_LIST_RETRY_DELAY
 
         for attempt in range(1, max_attempts + 1):
             try:
@@ -204,25 +281,24 @@ class SpoolmanClient:
                 else:
                     logger.error("Failed to get spools from Spoolman after %d attempts: %s", max_attempts, e)
                     raise SpoolmanUnavailableError("Cannot reach Spoolman") from e
-            except Exception as e:
-                # Other errors (HTTP errors, JSON decode errors, etc.)
-                if attempt < max_attempts:
-                    logger.warning(
-                        "Failed to get spools from Spoolman (attempt %d/%d): %s. Retrying in %dms...",
-                        attempt,
-                        max_attempts,
-                        e,
-                        int(retry_delay * 1000),
-                    )
-                    await asyncio.sleep(retry_delay)
-                else:
-                    logger.error("Failed to get spools from Spoolman after %d attempts: %s", max_attempts, e)
-                    raise SpoolmanUnavailableError("Cannot reach Spoolman") from e
+            except httpx.HTTPStatusError as e:
+                # Spoolman answered, and answered again the same way if we
+                # retried: a 4xx is a client error it will not take back, a
+                # 5xx is its own outage — neither is "not reachable" in the
+                # network sense, and retrying both only stretched the
+                # diagnosis out (T7b-10). One attempt for both, typed by class.
+                raise _translate_list_error("get spools", e) from e
+            except json.JSONDecodeError as e:
+                logger.error("Spoolman returned an invalid JSON spool listing: %s", e)
+                raise SpoolmanUnavailableError("Spoolman returned an invalid response") from e
+            except Exception as e:  # noqa: BLE001 — unexpected, but must still surface typed, not raw
+                logger.error("Unexpected error (%s) getting spools from Spoolman: %s", type(e).__name__, e)
+                raise SpoolmanUnavailableError("Cannot reach Spoolman") from e
 
     async def _get_with_retry(self, path: str, params: dict | None = None) -> list[dict]:
         """GET a Spoolman JSON list endpoint with up to 3 retries on connection errors."""
-        max_attempts = 3
-        retry_delay = 0.5
+        max_attempts = SPOOLMAN_LIST_RETRY_ATTEMPTS
+        retry_delay = SPOOLMAN_LIST_RETRY_DELAY
         url = f"{self.api_url}/{path.lstrip('/')}"
 
         for attempt in range(1, max_attempts + 1):
@@ -246,20 +322,16 @@ class SpoolmanClient:
                 else:
                     logger.error("Failed to fetch %s from Spoolman after %d attempts: %s", path, max_attempts, e)
                     raise SpoolmanUnavailableError("Cannot reach Spoolman") from e
-            except Exception as e:
-                if attempt < max_attempts:
-                    logger.warning(
-                        "Failed to fetch %s from Spoolman (attempt %d/%d): %s. Retrying in %dms...",
-                        path,
-                        attempt,
-                        max_attempts,
-                        e,
-                        int(retry_delay * 1000),
-                    )
-                    await asyncio.sleep(retry_delay)
-                else:
-                    logger.error("Failed to fetch %s from Spoolman after %d attempts: %s", path, max_attempts, e)
-                    raise SpoolmanUnavailableError("Cannot reach Spoolman") from e
+            except httpx.HTTPStatusError as e:
+                # See get_spools: 4xx/5xx are not transport failures; retrying
+                # them mislabelled every rejected request as an outage.
+                raise _translate_list_error(f"fetch {path}", e) from e
+            except json.JSONDecodeError as e:
+                logger.error("Spoolman returned an invalid JSON listing for %s: %s", path, e)
+                raise SpoolmanUnavailableError("Spoolman returned an invalid response") from e
+            except Exception as e:  # noqa: BLE001 — unexpected, but must still surface typed, not raw
+                logger.error("Unexpected error (%s) fetching %s from Spoolman: %s", type(e).__name__, path, e)
+                raise SpoolmanUnavailableError("Cannot reach Spoolman") from e
 
     async def get_filaments(self) -> list[dict]:
         """Fetch all internal filaments from Spoolman."""
@@ -344,7 +416,7 @@ class SpoolmanClient:
             for key, density in densities.items():
                 if key.upper() == mat_upper or mat_upper.startswith(key.upper()):
                     return density
-        return 1.24  # Default to PLA density
+        return DEFAULT_FILAMENT_DENSITY  # Default to PLA density
 
     async def create_filament(
         self,
@@ -419,6 +491,7 @@ class SpoolmanClient:
         initial_weight: float | None = None,
     ) -> dict:
         """Create a new spool in Spoolman."""
+        self.invalidate_spool_tag_cache()
         data: dict = {"filament_id": filament_id}
         # The spool's own net weight. Left off, Spoolman copies the filament's
         # weight, which is wrong for a spool of another size (#3194).
@@ -664,6 +737,7 @@ class SpoolmanClient:
 
     async def delete_spool(self, spool_id: int) -> None:
         """Delete a spool from Spoolman."""
+        self.invalidate_spool_tag_cache()
         await self._request_spool("DELETE", spool_id, operation="delete")
 
     async def is_filament_shared(self, filament_id: int, exclude_spool_id: int) -> bool:
@@ -685,6 +759,7 @@ class SpoolmanClient:
 
     async def set_spool_archived(self, spool_id: int, archived: bool) -> dict:
         """Archive or restore a spool in Spoolman."""
+        self.invalidate_spool_tag_cache()
         response = await self._request_spool(
             "PATCH",
             spool_id,
@@ -754,6 +829,7 @@ class SpoolmanClient:
         initial_weight: float | None = None,
     ) -> dict:
         """Update a spool with full field support; unlike update_spool, does not auto-set last_used."""
+        self.invalidate_spool_tag_cache()
         data: dict = {}
         if filament_id is not None:
             data["filament_id"] = filament_id
@@ -793,6 +869,7 @@ class SpoolmanClient:
 
     async def merge_spool_extra(self, spool_id: int, new_fields: dict) -> dict:
         """Fetch the spool's extra dict, merge new_fields into it, then PATCH back — serialised per spool."""
+        self.invalidate_spool_tag_cache()
         async with self.extra_lock(spool_id):
             current = await self.get_spool(spool_id)  # raises on error
             current_extra: dict = current.get("extra") or {}
@@ -904,9 +981,15 @@ class SpoolmanClient:
             if response.status_code == 404:
                 raise SpoolmanNotFoundError(f"Spool {spool_id} not found in Spoolman")
             if 400 <= response.status_code < 500:
+                # The response text is where the useful diagnosis lives for
+                # this endpoint ("remaining would go negative", T7b-09), but
+                # it is Spoolman internals: keep it on the exception for the
+                # log / typed translation layer, the API responses stay
+                # generic.
                 raise SpoolmanClientError(
                     f"Spoolman rejected use_spool for spool {spool_id} (HTTP {response.status_code})",
                     response.status_code,
+                    response.text[:500],
                 )
             response.raise_for_status()
             return response.json()
@@ -916,24 +999,129 @@ class SpoolmanClient:
             logger.error("Failed to record spool usage in Spoolman: %s", e)
             raise SpoolmanUnavailableError(f"Failed to record usage for spool {spool_id}") from e
 
+    async def use_spool_idempotent(self, spool_id: int, used_weight: float, note: str) -> bool:
+        """Record usage once per idempotency note (T7b-02); returns True when charged now.
+
+        Spoolman's ``/use`` endpoint is a bare debit with no dedup, so a
+        retried usage report would double-book the grams. The note —
+        ``printlab:<archive>:<slot/segment>`` — is written into the spool's
+        ``extra`` (registered payload-driven like every other extra key) once
+        a debit is confirmed, and checked here before charging:
+
+        - note matches → the debit already landed (most plausibly, a process
+          died between the PUT and the bookkeeping); skip, return False.
+        - note differs or missing → charge, then write the note best-effort.
+
+        5xx and network errors are retried briefly with a backoff; 4xx are
+        raised immediately — Spoolman answered "no" (e.g. the debit would
+        push ``remaining_weight`` negative) and repeating cannot change that.
+        Callers keep the row (transient) or discard it (terminal) using the
+        exception classes.
+        """
+        max_attempts = SPOOLMAN_USE_RETRY_ATTEMPTS
+        delay = SPOOLMAN_USE_RETRY_DELAY
+
+        spool: dict = {}
+        for attempt in range(1, max_attempts + 1):
+            try:
+                spool = await self.get_spool(spool_id)
+                break
+            except SpoolmanNotFoundError:
+                raise
+            except (SpoolmanClientError, SpoolmanUnavailableError) as exc:
+                if isinstance(exc, SpoolmanClientError) or attempt == max_attempts:
+                    raise
+                logger.warning(
+                    "Idempotent use_spool(%s): pre-check get failed (attempt %d/%d), retrying in %.1fs: %s",
+                    spool_id,
+                    attempt,
+                    max_attempts,
+                    delay,
+                    exc,
+                )
+                await asyncio.sleep(delay)
+                delay *= 2
+
+        stored_note = _decode_extra_string((spool.get("extra") or {}).get(BAMBU_LAST_USE_NOTE_KEY))
+        if stored_note == note:
+            logger.debug("Spool %s already carries usage note %r — usage already charged, skipping", spool_id, note)
+            return False
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                await self.use_spool(spool_id, used_weight)
+                break
+            except SpoolmanUnavailableError as exc:
+                if attempt == max_attempts:
+                    raise
+                logger.warning(
+                    "Idempotent use_spool(%s) failed (attempt %d/%d), retrying in %.1fs: %s",
+                    spool_id,
+                    attempt,
+                    max_attempts,
+                    delay,
+                    exc,
+                )
+                await asyncio.sleep(delay)
+                delay *= 2
+
+        try:
+            # Quittung on the Spoolman side: survives this process dying
+            # between the debit and the local outbox bookkeeping.
+            await self.merge_spool_extra(spool_id, {BAMBU_LAST_USE_NOTE_KEY: json.dumps(note)})
+        except Exception as exc:  # noqa: BLE001 — the debit landed; the note is a dedup aid, not the result
+            logger.debug("Could not write usage note to spool %s extra: %s", spool_id, exc)
+        return True
+
+    def invalidate_spool_tag_cache(self) -> None:
+        """Drop every cached tag match. Called at any spool mutation."""
+        cache = getattr(self, "_tag_cache", None)
+        if cache is None:
+            # A client built around __init__ (tests do SpoolmanClient.__new__)
+            # has no cache to clear.
+            self._tag_cache = {}
+        else:
+            cache.clear()
+
     async def find_spool_by_tag(self, tag_uid: str, cached_spools: list[dict] | None = None) -> dict | None:
         """Return the spool matching the given RFID tag UID, or None if not found."""
+        search_tag = _normalize_tag_key(tag_uid)
+        if not search_tag:
+            return None
+
+        # Short-lived cache (T7b-08) — a full Spoolman listing ran once per
+        # slot and per split-segment at every print completion. Writes to
+        # spools invalidate the cache wholesale, so a tag this client just
+        # set is never shadowed. Only consulted when the caller has no
+        # listing of its own; the sync paths already fetch once and pass it.
+        if cached_spools is None:
+            loop_time = asyncio.get_running_loop().time()
+            cached = self._tag_cache.get(search_tag)
+            if cached is not None and cached[0] > loop_time:
+                return cached[1]
+
         # Use cached spools if provided, otherwise fetch from API
         spools = cached_spools if cached_spools is not None else await self.get_spools()
-        # Normalize tag_uid for comparison (uppercase, strip quotes)
-        search_tag = tag_uid.strip('"').upper()
 
+        match: dict | None = None
         for spool in spools:
             extra = spool.get("extra", {})
             if extra:
                 stored_tag = extra.get("tag", "")
                 # Normalize stored tag (strip quotes, uppercase)
                 if stored_tag:
-                    normalized_tag = stored_tag.strip('"').upper()
+                    normalized_tag = _normalize_tag_key(stored_tag)
                     if normalized_tag == search_tag:
                         logger.debug("Found spool %s matching tag %s", spool["id"], tag_uid)
-                        return spool
-        return None
+                        match = spool
+                        break
+
+        if cached_spools is None:
+            self._tag_cache[search_tag] = (
+                asyncio.get_running_loop().time() + SPOOLMAN_TAG_CACHE_TTL,
+                match,
+            )
+        return match
 
     def _find_spool_by_location(self, location: str, cached_spools: list[dict] | None) -> dict | None:
         """Return the spool at the exact location string, or None; fallback when RFID is unavailable."""
@@ -1484,6 +1672,283 @@ class SpoolmanClient:
 
 # Global client instance (initialized when settings are loaded)
 _spoolman_client: SpoolmanClient | None = None
+# Serialises init/close so two concurrent routes (e.g. sync-all and an
+# inventory PATCH both catching up after a URL change) cannot close a client
+# out from under a request in flight (T7b-05).
+_spoolman_client_init_lock = asyncio.Lock()
+
+
+# --- Shared MQTT slot configuration (T7b-07) ---------------------------------
+# The ~120-line tail that translated a linked/assigned Spoolman spool into
+# the printer's AMS slot configuration (material normalisation, preset
+# cascade, K-profile selection, ams_set_filament_setting + extrusion_cali_sel)
+# existed twice — in routes/spoolman.py (link) and routes/spoolman_inventory.py
+# (assign) — with drift explicitly documented between them (#1713). One
+# helper, two call shapes: the routes keep ownership of printer_manager and
+# their own error policies, and pass in what differs.
+
+
+async def configure_ams_slot_for_spool(
+    *,
+    db,
+    mqtt_client,
+    printer_id: int,
+    ams_id: int,
+    tray_id: int,
+    spoolman_spool_id: int,
+    mapped: dict,
+    current_user,
+    state,
+    slot_nozzle,
+    k_profiles=(),
+    printer_model: str | None = None,
+    log_prefix: str,
+    connector: str,
+    missing_cali_mode: str = "reset",
+    stale_cali_warning: bool = False,
+) -> None:
+    """Configure one AMS slot on the printer from a mapped Spoolman spool.
+
+    Args mirror the two historic copies:
+
+    - ``db``: session for the preset/resolver cascade.
+    - ``mqtt_client``: the printer's command client (resolving it is the
+      caller's job, so its printer_manager stays patchable per route).
+    - ``mapped``: the ``_map_spoolman_spool`` result for the spool.
+    - ``current_user``: handed through to ``resolve_slicer_filament`` (the
+      assign path passes the request user, the link path None).
+    - ``state``/``slot_nozzle``/``k_profiles``: read by the caller before
+      this runs, because the state read is also what the K-profile cascade
+      keys on.
+    - ``printer_model``: the printer's model, for the per-model preset
+      override cascade.
+    - ``log_prefix``: "Spoolman link" / "Spoolman assign".
+    - ``connector``: the wording in the final log line ("after linking"/"for").
+    - ``missing_cali_mode``: what to publish when no stored K-profile
+      matches. The assign path always resets the slot to Default K
+      (cali_idx=-1); the link path preserves the slot's live cali_idx when it
+      carries a non-negative value. Historic behaviour on both sides.
+    - ``stale_cali_warning``: warn when a stored profile's cali_idx is absent
+      from the printer's calibration table (assign path only, historically).
+    """
+    from backend.app.services.slicer_filament_resolver import resolve_slicer_filament
+    from backend.app.services.spool_filament_preset import resolve_spoolman_preset
+    from backend.app.utils.filament_ids import (
+        GENERIC_FILAMENT_IDS,
+        filament_id_to_setting_id,
+        normalize_slicer_filament,
+    )
+    from backend.app.utils.filament_types import nozzle_temp_range, printer_filament_type
+
+    material = mapped.get("material") or ""
+    tray_type = printer_filament_type(material)
+    brand = mapped.get("brand") or ""
+    subtype = mapped.get("subtype") or ""
+    # Spoolman's material is free text, so it arrives as whatever the user
+    # typed there -- "PLA+", "PolyTerra PLA". The sub-brand keeps that
+    # wording; the slot's type has to be one the printer and the slicer know
+    # (issue #2902).
+    if brand:
+        tray_sub_brands = f"{brand} {material} {subtype}".strip()
+    elif subtype:
+        tray_sub_brands = f"{material} {subtype}".strip()
+    else:
+        tray_sub_brands = material
+
+    tray_color = (mapped.get("rgba") or "808080FF").upper()
+    if len(tray_color) == 6:
+        tray_color = tray_color + "FF"
+
+    nozzle_diameter = slot_nozzle.diameter
+
+    slot_slicer_filament, slot_slicer_filament_name = await resolve_spoolman_preset(
+        db,
+        spoolman_spool_id=spoolman_spool_id,
+        printer_model=printer_model,
+        nozzle_diameter=nozzle_diameter,
+        fallback_filament=mapped.get("slicer_filament"),
+        fallback_name=mapped.get("slicer_filament_name"),
+    )
+
+    tray_info_idx, setting_id, sub_brand_override, type_override = await resolve_slicer_filament(
+        db=db,
+        current_user=current_user,
+        slicer_filament=slot_slicer_filament,
+        slicer_filament_name=slot_slicer_filament_name,
+        material=material,
+    )
+    if sub_brand_override:
+        tray_sub_brands = sub_brand_override
+    # A preset carries its own type; the reduction above only infers one from
+    # Spoolman's free-text material. The preset wins when the spool has one
+    # (#2902).
+    if type_override:
+        tray_type = printer_filament_type(type_override)
+
+    material_upper = material.upper().strip()
+    # The spool's own wording is tried first and the reduced type only as a
+    # further fallback, so a material that already resolves keeps resolving to
+    # the same id: "PETG HF" has its own generic preset (GFG96) that reducing
+    # it to "PETG" would trade away for GFG99.
+    if not tray_info_idx:
+        tray_info_idx = (
+            GENERIC_FILAMENT_IDS.get(material_upper)
+            or GENERIC_FILAMENT_IDS.get(material_upper.split("-")[0].split(" ")[0])
+            or GENERIC_FILAMENT_IDS.get(tray_type.upper())
+            or ""
+        )
+    if tray_info_idx and not setting_id:
+        setting_id = filament_id_to_setting_id(tray_info_idx)
+
+    temp_defaults = nozzle_temp_range(material, tray_type)
+    temp_min = mapped.get("nozzle_temp_min") or temp_defaults[0]
+    temp_max = temp_defaults[1]
+
+    slot_extruder = slot_nozzle.extruder
+
+    # Prefer exact extruder match, fall back to extruder-agnostic kp for the
+    # same nozzle. Hard-skip on extruder mismatch silently dropped valid
+    # stored profiles when the AMS-extruder map shifted since calibration.
+    exact_kp = None
+    fallback_kp = None
+    for kp in k_profiles:
+        if kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
+            continue
+        if not slot_nozzle.flow_matches(kp.nozzle_type):
+            continue
+        if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
+            exact_kp = kp
+            break
+        if fallback_kp is None:
+            fallback_kp = kp
+    matching_kp = exact_kp or fallback_kp
+
+    # Resolve printer-side calibration entry by cali_idx — the printer keys
+    # its calibration table by filament_id, not by setting_id. Stored
+    # kp.setting_id alone isn't enough.
+    printer_kp = None
+    if matching_kp and state and state.kprofiles:
+        for pkp in state.kprofiles:
+            if pkp.slot_id == matching_kp.cali_idx and pkp.nozzle_diameter == nozzle_diameter:
+                printer_kp = pkp
+                break
+        if printer_kp is None and stale_cali_warning:
+            logger.warning(
+                "%s: cali_idx=%d not present in printer's calibration table — stored kp may be stale.",
+                log_prefix,
+                matching_kp.cali_idx,
+            )
+
+    # Realign slot's filament context to the kp's calibration context so
+    # ams_filament_setting and extrusion_cali_sel reference the same preset;
+    # otherwise the printer drops the cali_idx to default. PFUS-prefix
+    # cloud-user presets are rejected by the slicer in tray_info_idx — skip
+    # realignment in that case.
+    effective_tray_info_idx = tray_info_idx
+    effective_setting_id = setting_id
+    if printer_kp and printer_kp.filament_id:
+        if not printer_kp.filament_id.startswith("PFUS"):
+            effective_tray_info_idx = printer_kp.filament_id
+        if printer_kp.setting_id:
+            effective_setting_id = printer_kp.setting_id
+    elif matching_kp and matching_kp.setting_id:
+        derived = normalize_slicer_filament(matching_kp.setting_id)[0]
+        if derived and not derived.startswith("PFUS"):
+            effective_tray_info_idx = derived
+        effective_setting_id = matching_kp.setting_id
+    if effective_tray_info_idx != tray_info_idx or effective_setting_id != setting_id:
+        logger.info(
+            "%s: realigning tray_info_idx %r → %r, setting_id %r → %r (kp_id=%s, source=%s)",
+            log_prefix,
+            tray_info_idx,
+            effective_tray_info_idx,
+            setting_id,
+            effective_setting_id,
+            matching_kp.id if matching_kp else None,
+            "printer" if printer_kp else "stored",
+        )
+
+    mqtt_client.ams_set_filament_setting(
+        ams_id=ams_id,
+        tray_id=tray_id,
+        tray_info_idx=effective_tray_info_idx,
+        tray_type=tray_type,
+        tray_sub_brands=tray_sub_brands,
+        tray_color=tray_color,
+        nozzle_temp_min=temp_min,
+        nozzle_temp_max=temp_max,
+        setting_id=effective_setting_id,
+    )
+
+    if matching_kp and matching_kp.cali_idx is not None:
+        cali_filament_id = (printer_kp.filament_id if printer_kp and printer_kp.filament_id else None) or (
+            effective_tray_info_idx
+        )
+        mqtt_client.extrusion_cali_sel(
+            ams_id=ams_id,
+            tray_id=tray_id,
+            cali_idx=matching_kp.cali_idx,
+            filament_id=cali_filament_id,
+            nozzle_diameter=nozzle_diameter,
+        )
+        logger.info(
+            "%s: applied K-profile cali_idx=%d (kp_id=%d, filament_id=%s) for spool %d on printer %d AMS%d-T%d",
+            log_prefix,
+            matching_kp.cali_idx,
+            matching_kp.id,
+            cali_filament_id,
+            spoolman_spool_id,
+            printer_id,
+            ams_id,
+            tray_id,
+        )
+    elif missing_cali_mode == "preserve_live":
+        # Link path: keep the slot's live cali_idx when it is a real value.
+        # It belongs to whatever filament was in the slot before, but wiping
+        # it here cost a working calibration on every re-link, so the slot's
+        # current entry is only reset when it reads as "no calibration".
+        from backend.app.api.routes.inventory import _find_tray_in_ams_data  # noqa: PLC0415
+
+        live_tray = None
+        if state and state.raw_data:
+            ams_raw = state.raw_data.get("ams", [])
+            if isinstance(ams_raw, dict):
+                ams_raw = ams_raw.get("ams", [])
+            live_tray = _find_tray_in_ams_data(ams_raw, ams_id, tray_id)
+        live_cali_idx = (live_tray or {}).get("cali_idx")
+        if live_cali_idx is not None and live_cali_idx >= 0:
+            mqtt_client.extrusion_cali_sel(
+                ams_id=ams_id,
+                tray_id=tray_id,
+                cali_idx=live_cali_idx,
+                filament_id=effective_tray_info_idx,
+                nozzle_diameter=nozzle_diameter,
+            )
+    else:
+        # Assign path: always reset the slot to Default K (cali_idx=-1). The
+        # live cali_idx belongs to whatever filament was there before, so
+        # preserving it would apply the wrong filament's calibration to the
+        # new spool.
+        mqtt_client.extrusion_cali_sel(
+            ams_id=ams_id,
+            tray_id=tray_id,
+            cali_idx=-1,
+            filament_id=effective_tray_info_idx,
+            nozzle_diameter=nozzle_diameter,
+        )
+        logger.info(
+            "No stored K-profile for Spoolman spool %d — reset slot to Default K (cali_idx=-1)",
+            spoolman_spool_id,
+        )
+
+    logger.info(
+        "Auto-configured AMS slot ams=%d tray=%d %s Spoolman spool %d on printer %d",
+        ams_id,
+        tray_id,
+        connector,
+        spoolman_spool_id,
+        printer_id,
+    )
 
 
 async def get_spoolman_client() -> SpoolmanClient | None:
@@ -1492,17 +1957,36 @@ async def get_spoolman_client() -> SpoolmanClient | None:
 
 
 async def init_spoolman_client(url: str) -> SpoolmanClient:
-    """Initialise (or reinitialise) the global SpoolmanClient; raises ValueError if url fails SSRF guard."""
+    """Initialise (or reinitialise) the global SpoolmanClient; raises ValueError if url fails SSRF guard.
+
+    Resolution of the URL is deliberately left to the DNS stack at request
+    time: the SSRF guard checks the literal host/IP only and does not resolve
+    symbolic hostnames (see _url_safety). That leaves a documented residual
+    risk (T7b-14): a hostname that rebinds at runtime onto an address the
+    guard cannot see — e.g. a cloud-metadata endpoint — would pass this
+    check. Accept, and deliberate: redirect-following is off, no
+    authentication material is sent to Spoolman, and this service runs in a
+    home LAN that itself sits inside the RFC-1918 ranges the guard allows.
+    Only a deployment outside that topology needs the getaddrinfo-based
+    re-check.
+    """
     from backend.app.api.routes._spoolman_helpers import assert_safe_spoolman_url
 
     assert_safe_spoolman_url(url)
 
-    global _spoolman_client
-    if _spoolman_client:
-        await _spoolman_client.close()
+    async with _spoolman_client_init_lock:
+        global _spoolman_client
+        if _spoolman_client:
+            await _spoolman_client.close()
 
-    _spoolman_client = SpoolmanClient(url)
-    return _spoolman_client
+        try:
+            _spoolman_client = SpoolmanClient(url)
+        except BaseException:
+            # If construction ever fails mid-replacement, leave a clean slate
+            # instead of a half-closed client nobody can recover.
+            _spoolman_client = None
+            raise
+        return _spoolman_client
 
 
 async def close_spoolman_client():

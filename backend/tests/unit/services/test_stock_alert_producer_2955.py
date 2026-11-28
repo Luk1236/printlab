@@ -339,9 +339,15 @@ async def test_usage_history_beats_the_delta_rate_when_there_is_enough_of_it(db_
 
 
 @pytest.mark.asyncio
-async def test_history_of_a_reset_spool_is_left_out(db_session, scheduler, notify):
-    """Same history, but the spool was reset (baseline set): its earlier events have no
-    anchor, so the rate falls back to the delta rate -- 3 g/day, nothing to alert."""
+async def test_history_of_a_reset_spool_left_out_of_the_history_rate_falls_back_with_a_reason(
+    db_session, scheduler, notify
+):
+    """A reset spool's earlier events do not feed ``history_rate`` (its baseline has no
+    anchor for the pre-reset part). The fallback rate (T7d-08) uses the baseline-crossing
+    record as the reset point: 200 g since the reset (300 − 100) with the crossing 2 days
+    ago is ~100 g/day — plausible, so the SKU IS at its reorder point. The old behaviour
+    divided the same numerator by the full 100-day purchase age (2 g/day) and silently
+    missed every alert."""
     from backend.app.models.spool_usage_history import SpoolUsageHistory
 
     await _sku(db_session)
@@ -352,6 +358,27 @@ async def test_history_of_a_reset_spool_is_left_out(db_session, scheduler, notif
                 spool_id=spool.id, weight_used=300.0, created_at=utcnow_naive() - timedelta(days=days_ago)
             )
         )
+    await db_session.commit()
+
+    await _pass(scheduler, db_session)
+
+    # 100 g/day with 700 g left: stock lasts 7 days (above the 6-day lead), but the
+    # reorder point (~2081 g) is far ahead → a reorder alert, not a break.
+    notify.on_stock_break_alert.assert_not_awaited()
+    notify.on_stock_reorder_alert.assert_awaited_once()
+    assert notify.on_stock_reorder_alert.await_args.args[3] == pytest.approx(100.0, rel=1e-3)
+
+
+@pytest.mark.asyncio
+async def test_a_reset_spool_without_any_history_keeps_the_purchase_span_and_stays_quiet(
+    db_session, scheduler, notify
+):
+    """Der Spoolman-Fall: ohne lokale Historie kann der Reset-Zeitpunkt nicht gedeutet
+    werden — die Rate fällt auf die Kaufdatum-Spanne zurück (2 g/day), es bleibt still.
+    Der fehlende Anker ist der dokumentierte Limit, bis die Baseline einen Zeitstempel
+    bekommt (dazu im Bericht zur Tranche)."""
+    await _sku(db_session)
+    await _spool(db_session, used=300.0, baseline=100.0)
     await db_session.commit()
 
     await _pass(scheduler, db_session)

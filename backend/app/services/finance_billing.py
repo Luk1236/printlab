@@ -9,6 +9,7 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.finance import TransactionType, UserWallet, WalletTransaction
 from backend.app.services.finance_balance import sync_personal_wallet_balance
 from backend.app.services.finance_budget import is_billing_enabled, release_budget_reservation
+from backend.app.utils.money import as_float, money
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +42,8 @@ async def _get_balance_after_for_transaction(
             # Personal transaction: use user wallet balance
             wallet = (await db.execute(select(UserWallet).where(UserWallet.user_id == user_id))).scalar_one_or_none()
             if wallet is None:
-                return float(amount)
-            return float(wallet.balance) + amount
+                return as_float(amount)
+            return as_float(float(wallet.balance) + amount)
         else:
             # Cost-center transaction: sum of ALL transactions for this cost center (global, not per-user)
             result = await db.execute(
@@ -52,7 +53,7 @@ async def _get_balance_after_for_transaction(
                 )
             )
             current_balance = float(result.scalar() or 0.0)
-            return current_balance + amount
+            return as_float(current_balance + amount)
     except SQLAlchemyError as e:
         logger.error(f"Database error in _get_balance_after_for_transaction: {e}", exc_info=True)
         raise
@@ -73,7 +74,7 @@ def _calculate_partial_charge(
     try:
         # Only apply proportional calculation for non-completed prints
         if archive.status == "completed":
-            return round(float(base_cost), 2), ""
+            return as_float(base_cost), ""
 
         if filament_usage is not None:
             actual_grams, planned_grams = filament_usage
@@ -100,16 +101,21 @@ def _calculate_partial_charge(
 
         # Calculate proportional cost
         filament_ratio = min(1.0, max(0.0, filament_used / filament_planned))  # Clamp to [0, 1]
-        charge = float(base_cost) * filament_ratio
+        charge = money(float(base_cost) * filament_ratio)
 
-        # Round charges to 2 decimals for consistent persistence
-        charge = round(charge, 2)
+        # Round charges to 2 decimals for consistent persistence (T7d-13: the
+        # Decimal utility instead of float rounding).
+        charge = as_float(charge)
 
         suffix = f"[{archive.status}: {filament_ratio:.1%} filament ({filament_used:.1f}g/{filament_planned:.1f}g)]"
         return charge, suffix
-    except ValueError as e:
-        logger.error(f"Value error in _calculate_partial_charge: {e}", exc_info=True)
-        raise
+    except (ValueError, TypeError) as e:
+        # T7d-14: a TypeError (e.g. extra_data holding a list/dict where a
+        # number was read with float()) must not travel into every print
+        # completion caller and drop the charge entirely — it ends as 0 €
+        # with the same "insufficient data" semantics as a missing plan.
+        logger.error(f"Unusable filament data in _calculate_partial_charge: {e}", exc_info=True)
+        return 0.0, f"[{archive.status}: unusable filament data]"
 
 
 async def apply_print_charge_for_archive(
@@ -230,7 +236,7 @@ async def apply_print_charge_for_archive(
 
         balance_after = await _get_balance_after_for_transaction(db, actual_user_id, actual_cost_center_id, -charge)
         if balance_after is not None:
-            balance_after = round(float(balance_after), 2)
+            balance_after = as_float(balance_after)
 
         tx = WalletTransaction(
             user_id=actual_user_id,

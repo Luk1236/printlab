@@ -52,6 +52,7 @@ def get_scale_status() -> dict[str, Any]:
     return {
         "is_active": True,
         "is_simulated": not _state["is_hardware_available"],
+        "hardware_available": bool(_state["is_hardware_available"]),
         "pins": {"dt_pin": _state["dt_pin"], "sck_pin": _state["sck_pin"]},
         "tare_offset": _state["tare_offset"],
         "calibration_factor": _state["calibration_factor"],
@@ -124,7 +125,16 @@ def verify_job_filament_preflight(
     safety_margin_grams: float = 10.0,
     mock_gross_grams: float | None = None,
 ) -> dict[str, Any]:
-    """Prüft vor dem Druckstart, ob das auf der Spule befindliche Material für den Job ausreicht."""
+    """Prüft vor dem Druckstart, ob das auf der Spule befindliche Material für den Job ausreicht.
+
+    T7d-02: Ohne echte Wägezelle (``_state["is_hardware_available"]`` ist
+    ohne Hardwaretreiber immer ``False``) wird **nie** ``can_safely_print:
+    True`` gemeldet — die Prüfung läuft auf reinen Simulationsdaten und
+    liefert ein neutrales Ergebnis mit Grund. Wer eine echte
+    Druckfreigabe auf Waagen-Daten stützen will, muss zuerst echte
+    Hardware verdrahten; die eigentliche Fehlmengenprüfung läuft
+    unabhängig davon über ``filament_deficit`` (Datenbank/Spoolman).
+    """
     reading = read_spool_net_weight(
         spool_type=spool_type,
         mock_gross_grams=mock_gross_grams,
@@ -132,12 +142,23 @@ def verify_job_filament_preflight(
     net_available = reading["net_filament_grams"]
     total_needed = required_grams + safety_margin_grams
 
-    can_print = net_available >= total_needed
+    hardware_available = bool(_state["is_hardware_available"])
+    # Fail-closed: ohne echte Hardware darf die Waage keine Druckfreigabe geben.
+    can_print = hardware_available and net_available >= total_needed
     remaining_after = round(net_available - required_grams, 1)
     deficit = round(total_needed - net_available, 1) if not can_print else 0.0
 
     warning = None
-    if not can_print:
+    if not hardware_available:
+        # Neutrales Ergebnis mit Grund — kein "safe", kein Fehlmangel auf
+        # erfundenen Messwerten.
+        warning = (
+            "Keine echte Wägezelle verbunden (Simulation): Der Wert basiert auf simulierten Daten "
+            f"({net_available:.1f} g statt einer echten Messung). Druckfreigabe nicht möglich — "
+            "die Filament-Fehlmengenprüfung für den Druckstart läuft über Filament-Defizit "
+            "(Datenbank/Spoolman), nicht über diese Waage."
+        )
+    elif not can_print:
         warning = (
             f"Filamentmangel: Für den Druck werden {required_grams:.1f} g benötigt (+ {safety_margin_grams:.1f} g Puffer). "
             f"Auf der Spule sind laut Waage nur {net_available:.1f} g vorhanden ({deficit:.1f} g Defizit)!"
@@ -145,6 +166,8 @@ def verify_job_filament_preflight(
 
     return {
         "can_safely_print": can_print,
+        "hardware_available": hardware_available,
+        "simulated": not hardware_available,
         "net_filament_grams": net_available,
         "required_grams": round(required_grams, 1),
         "safety_margin_grams": round(safety_margin_grams, 1),

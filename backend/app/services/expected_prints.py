@@ -31,6 +31,17 @@ _expected_prints: dict[tuple[int, str], int] = {}
 
 # Track AMS mapping for prints: {archive_id: [global_tray_id_per_slot]}
 # Used by usage tracker to map 3MF slots to physical AMS trays
+#
+# Pop-once semantics (T7a-09): ``mqtt_print_complete.on_print_complete`` pops
+# ``_print_ams_mappings`` for the archive the FIRST time it runs. Any second
+# run of the completion path for the same archive — the debug
+# ``simulate-print-complete`` route, a replayed MQTT end message, a
+# restart-recovery completion — sees an empty register and falls through the
+# mapping cascade (queue item, live MQTT ``mapping`` field, colour match,
+# position guess), so a simulated/replayed completion can attribute grams to a
+# different tray than the real one did. The tracker treats a marked-simulated
+# or already-booked completion as a no-op now (T7a-01), which is what keeps
+# this from also double-booking.
 _print_ams_mappings: dict[int, list[int]] = {}
 
 # Track cost center selection for the current print run: {archive_id: cost_center_id}

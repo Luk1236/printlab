@@ -13,6 +13,10 @@ class SpoolBuddyDevice(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     device_id: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    # Per-device credential (T7d-03): only the sha256 hex digest is stored;
+    # the plaintext is returned to the daemon exactly once at (re-)registration
+    # or after a key rotation and never leaves the backend again.
+    device_secret_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     hostname: Mapped[str] = mapped_column(String(100))
     ip_address: Mapped[str] = mapped_column(String(45))
     firmware_version: Mapped[str | None] = mapped_column(String(20))

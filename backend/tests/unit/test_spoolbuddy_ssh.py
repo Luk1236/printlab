@@ -634,14 +634,20 @@ async def test_perform_ssh_update_uses_stored_host_key(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_perform_ssh_update_corrupt_stored_key_falls_back_to_tofu(tmp_path):
-    """When stored ssh_host_key can't be parsed, update continues with known_hosts=None (Gap 2)."""
+async def test_perform_ssh_update_corrupt_stored_key_fails_closed(tmp_path):
+    """When stored ssh_host_key can't be parsed, the update must abort loudly (T7d-05).
+
+    The previous behaviour fell back to known_hosts=None and ran the
+    remaining steps — git fetch/checkout, pip install and the sudo systemctl
+    restarts — against an unverified host. Fail-closed now: error status,
+    no SSH commands, remedy in the message.
+    """
     ssh_dir = tmp_path / "spoolbuddy" / "ssh"
     ssh_dir.mkdir(parents=True)
     (ssh_dir / "id_ed25519").write_text("PRIVATE")
     (ssh_dir / "id_ed25519.pub").write_text("PUBLIC")
 
-    ssh_calls = []
+    ssh_calls: list[str] = []
 
     async def mock_ssh(ip, cmd, key, *, known_hosts=None, timeout=60):
         ssh_calls.append(cmd)
@@ -662,16 +668,55 @@ async def test_perform_ssh_update_corrupt_stored_key_falls_back_to_tofu(tmp_path
         patch("backend.app.api.routes.spoolbuddy.ws_manager", mock_ws),
     ):
         mock_settings.base_dir = tmp_path
-        # Must not raise — corrupt key degrades gracefully
         await perform_ssh_update("sb-test", "10.0.0.1")
 
-    # Update must have completed all steps despite the corrupt key
-    assert any("echo ok" in c for c in ssh_calls)
-    assert any("fetch" in c for c in ssh_calls)
-    assert any("checkout" in c for c in ssh_calls)
-    # Broadcast must show success, not error
+    # Fail-closed: no SSH steps ran without host key verification.
+    assert ssh_calls == []
+
     error_broadcasts = [c for c in mock_ws.broadcast.call_args_list if c[0][0].get("update_status") == "error"]
-    assert not error_broadcasts, f"Got unexpected error broadcast: {error_broadcasts}"
+    assert len(error_broadcasts) == 1
+    assert "host key" in error_broadcasts[0][0][0]["update_message"].lower()
+    assert "Remedy" in error_broadcasts[0][0][0]["update_message"]
+
+
+@pytest.mark.asyncio
+async def test_perform_ssh_update_tofu_import_failure_fails_closed(tmp_path):
+    """A just-stored TOFU key that cannot be imported aborts the update (T7d-05, sudo steps included)."""
+    ssh_dir = tmp_path / "spoolbuddy" / "ssh"
+    ssh_dir.mkdir(parents=True)
+    (ssh_dir / "id_ed25519").write_text("PRIVATE")
+    (ssh_dir / "id_ed25519.pub").write_text("PUBLIC")
+
+    ssh_calls: list[str] = []
+
+    async def mock_ssh(ip, cmd, key, *, known_hosts=None, timeout=60):
+        ssh_calls.append(cmd)
+        if "echo ok" in cmd:
+            return 0, "ok", "", "ssh-ed25519 AAAA freshkey"
+        return 0, "ok", "", None
+
+    mock_device, mock_ctx, mock_ws = _make_update_mocks(tmp_path)
+    mock_device.ssh_host_key = None  # nothing stored: the only import is the TOFU one
+
+    def failing_import(_arg):
+        raise ValueError("Malformed fresh key")
+
+    with (
+        patch("backend.app.services.spoolbuddy_ssh.settings") as mock_settings,
+        patch("backend.app.services.spoolbuddy_ssh._run_ssh_command", side_effect=mock_ssh),
+        patch("backend.app.services.spoolbuddy_ssh.detect_current_branch", return_value="main"),
+        patch("backend.app.services.spoolbuddy_ssh.asyncssh.import_known_hosts", side_effect=failing_import),
+        patch("backend.app.core.database.async_session", return_value=mock_ctx),
+        patch("backend.app.api.routes.spoolbuddy.ws_manager", mock_ws),
+    ):
+        mock_settings.base_dir = tmp_path
+        await perform_ssh_update("sb-test", "10.0.0.1")
+
+    # Only the connectivity check ran; nothing after the failed import.
+    assert ssh_calls == ['echo ok']
+    error_broadcasts = [c for c in mock_ws.broadcast.call_args_list if c[0][0].get("update_status") == "error"]
+    assert len(error_broadcasts) == 1
+    assert "host key" in error_broadcasts[0][0][0]["update_message"].lower()
 
 
 @pytest.mark.asyncio

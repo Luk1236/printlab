@@ -28,6 +28,7 @@ Design notes:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections import defaultdict
@@ -44,6 +45,7 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.services.filament_requirements import extract_filament_requirements
+from backend.app.services.inventory_mode import spoolman_owns_assignments
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +121,29 @@ def _resolve_source_3mf(item: PrintQueueItem) -> Path | None:
     return None
 
 
+def _spoolman_remaining_grams_from_spool(spool: dict) -> float | None:
+    """Live remaining grams off a raw Spoolman spool dict, or None.
+
+    Spoolman exposes either an absolute remaining_weight, or used_weight +
+    the spool's net weight (initial_weight, else filament.weight; #3194).
+    Either is sufficient — prefer remaining_weight when present (the user
+    may have overridden it). This is the shared rest-quantity logic for both
+    the requirement resolution and the backup pool (T7d-07): previously the
+    computation lived twice (phase 1 and ``build_slot_materials``) and could
+    drift.
+    """
+    remaining = spool.get("remaining_weight")
+    if isinstance(remaining, (int, float)) and remaining >= 0:
+        return float(remaining)
+
+    used = spool.get("used_weight")
+    total = spoolman_net_weight(spool)
+    if isinstance(used, (int, float)) and isinstance(total, (int, float)) and total > 0:
+        return max(0.0, float(total) - float(used))
+
+    return None
+
+
 async def _spoolman_remaining_grams(spoolman_spool_id: int) -> float | None:
     """Live remaining grams for a Spoolman spool, or None if unavailable."""
     try:
@@ -143,31 +168,7 @@ async def _spoolman_remaining_grams(spoolman_spool_id: int) -> float | None:
     if not spool:
         return None
 
-    # Spoolman exposes either an absolute remaining_weight, or used_weight +
-    # the spool's net weight (initial_weight, else filament.weight; #3194).
-    # Either is sufficient — prefer remaining_weight when present (the user
-    # may have overridden it).
-    remaining = spool.get("remaining_weight")
-    if isinstance(remaining, (int, float)) and remaining >= 0:
-        return float(remaining)
-
-    used = spool.get("used_weight")
-    total = spoolman_net_weight(spool)
-    if isinstance(used, (int, float)) and isinstance(total, (int, float)) and total > 0:
-        return max(0.0, float(total) - float(used))
-
-    return None
-
-
-async def _is_spoolman_mode(db: AsyncSession) -> bool:
-    """Check whether the user has opted in to Spoolman inventory mode."""
-    try:
-        from backend.app.api.routes.settings import get_setting
-
-        spoolman_enabled = await get_setting(db, "spoolman_enabled")
-        return bool(spoolman_enabled) and spoolman_enabled.lower() == "true"
-    except Exception:
-        return False
+    return _spoolman_remaining_grams_from_spool(spool)
 
 
 async def _warnings_disabled(db: AsyncSession) -> bool:
@@ -458,21 +459,60 @@ class SlotMaterial:
         }
 
 
-async def build_slot_materials(db: AsyncSession, printer_id: int) -> list[SlotMaterial]:
-    """Every inventory-bound slot on ``printer_id``, with identity and remaining grams.
+async def _load_slot_assignments(db: AsyncSession, printer_id: int, spoolman_mode: bool):
+    """All slot assignment rows of the printer, exactly once per call (T7d-07)."""
+    if spoolman_mode:
+        result = await db.execute(
+            select(SpoolmanSlotAssignment).where(SpoolmanSlotAssignment.printer_id == printer_id)
+        )
+        return list(result.scalars().all())
+    result = await db.execute(
+        select(SpoolAssignment)
+        .options(selectinload(SpoolAssignment.spool))
+        .where(SpoolAssignment.printer_id == printer_id)
+    )
+    return list(result.scalars().all())
 
-    Mode-agnostic: internal inventory resolves via ``SpoolAssignment`` joined to
-    ``Spool`` (``label_weight`` minus ``weight_used``), Spoolman mode via
-    ``SpoolmanSlotAssignment`` plus a live ``get_spool`` fetch. Slots whose
-    remaining weight can't be determined — no spool row, zero label weight,
-    Spoolman unreachable — are omitted entirely rather than reported as zero, so
-    a missing binding never manufactures a shortfall.
 
-    This is the pool the AMS-Filament-Backup accounting draws on (#1762), and
-    the same data the PrintModal pre-flight check consumes through
-    ``GET /printers/{id}/inventory-remain``. Both sides share it so the modal's
-    warning and the dispatcher's 409 can't disagree about what backs what up.
+async def _resolve_spool_cache(db: AsyncSession, assignments, spoolman_mode: bool) -> dict[int, dict | None]:
+    """Fetch each referenced Spoolman spool at most once, keyed by id (T7d-07).
+
+    The previous code issued one ``get_spool`` per slot AND again during the
+    backup-pool build — up to 2n live HTTP calls per queue start. Distinct
+    slots can reference the same spool, so the cache is per spool id.
     """
+    cache: dict[int, dict | None] = {}
+    if not spoolman_mode:
+        return cache
+    from backend.app.services.spoolman import SpoolmanClientError, SpoolmanNotFoundError, get_spoolman_client
+
+    try:
+        client = await get_spoolman_client()
+    except Exception:
+        client = None
+    if client is None:
+        return cache
+    for sa in assignments:
+        spool_id = sa.spoolman_spool_id
+        if spool_id in cache:
+            continue
+        try:
+            cache[spool_id] = await client.get_spool(spool_id)
+        except (SpoolmanNotFoundError, SpoolmanClientError):
+            cache[spool_id] = None
+        except Exception as e:
+            logger.debug("Spoolman pool fetch failed for spool %s: %s", spool_id, e)
+            cache[spool_id] = None
+    return cache
+
+
+async def _build_materials(
+    db: AsyncSession,
+    printer_id: int,
+    assignments,
+    spoolman_mode: bool,
+) -> list[SlotMaterial]:
+    """Turn assignment rows into ``SlotMaterial`` rows (shared by both callers)."""
     _, ams_extruder_map, is_dual = await _get_printer_backup_context(printer_id)
     materials: list[SlotMaterial] = []
 
@@ -495,39 +535,13 @@ async def build_slot_materials(db: AsyncSession, printer_id: int) -> list[SlotMa
             )
         )
 
-    if await _is_spoolman_mode(db):
-        sm_all = await db.execute(select(SpoolmanSlotAssignment).where(SpoolmanSlotAssignment.printer_id == printer_id))
-        from backend.app.services.spoolman import (
-            SpoolmanClientError,
-            SpoolmanNotFoundError,
-            get_spoolman_client,
-        )
-
-        try:
-            client = await get_spoolman_client()
-        except Exception:
-            client = None
-        if client is None:
-            return []
-        for sa in sm_all.scalars().all():
-            try:
-                spool_dict = await client.get_spool(sa.spoolman_spool_id)
-            except (SpoolmanNotFoundError, SpoolmanClientError):
-                continue
-            except Exception as e:
-                logger.debug("Spoolman pool fetch failed for spool %s: %s", sa.spoolman_spool_id, e)
-                continue
+    if spoolman_mode:
+        spool_cache = await _resolve_spool_cache(db, assignments, spoolman_mode=True)
+        for sa in assignments:
+            spool_dict = spool_cache.get(sa.spoolman_spool_id) if spool_cache else None
             if not spool_dict:
                 continue
-            remaining: float | None = None
-            rw = spool_dict.get("remaining_weight")
-            if isinstance(rw, (int, float)) and rw >= 0:
-                remaining = float(rw)
-            else:
-                used = spool_dict.get("used_weight")
-                total = spoolman_net_weight(spool_dict)
-                if isinstance(used, (int, float)) and isinstance(total, (int, float)) and total > 0:
-                    remaining = max(0.0, float(total) - float(used))
+            remaining = _spoolman_remaining_grams_from_spool(spool_dict)
             if remaining is None:
                 continue
             _append(
@@ -539,13 +553,8 @@ async def build_slot_materials(db: AsyncSession, printer_id: int) -> list[SlotMa
             )
         return materials
 
-    internal_all = await db.execute(
-        select(SpoolAssignment)
-        .options(selectinload(SpoolAssignment.spool))
-        .where(SpoolAssignment.printer_id == printer_id)
-    )
-    for assignment in internal_all.scalars().all():
-        spool = assignment.spool
+    for assignment in assignments:
+        spool = getattr(assignment, "spool", None)
         if spool is None:
             continue
         label_weight = float(spool.label_weight or 0)
@@ -560,6 +569,27 @@ async def build_slot_materials(db: AsyncSession, printer_id: int) -> list[SlotMa
             _identity_from_internal(spool),
         )
     return materials
+
+
+async def build_slot_materials(db: AsyncSession, printer_id: int) -> list[SlotMaterial]:
+    """Every inventory-bound slot on ``printer_id``, with identity and remaining grams.
+
+    Mode-agnostic: internal inventory resolves via ``SpoolAssignment`` joined to
+    ``Spool`` (``label_weight`` minus ``weight_used``), Spoolman mode via
+    ``SpoolmanSlotAssignment`` plus a live ``get_spool`` fetch — deduplicated
+    per spool id, at most one fetch per spool per call (T7d-07). Slots whose
+    remaining weight can't be determined — no spool row, zero label weight,
+    Spoolman unreachable — are omitted entirely rather than reported as zero, so
+    a missing binding never manufactures a shortfall.
+
+    This is the pool the AMS-Filament-Backup accounting draws on (#1762), and
+    the same data the PrintModal pre-flight check consumes through
+    ``GET /printers/{id}/inventory-remain``. Both sides share it so the modal's
+    warning and the dispatcher's 409 can't disagree about what backs what up.
+    """
+    spoolman_mode = await spoolman_owns_assignments(db)
+    assignments = await _load_slot_assignments(db, printer_id, spoolman_mode)
+    return await _build_materials(db, printer_id, assignments, spoolman_mode)
 
 
 async def compute_deficit_for_queue_item(
@@ -611,7 +641,7 @@ async def compute_deficit_for_queue_item(
     if source_path is None:
         # No archive and no library file — nothing was ever attached to check.
         return []
-    if not source_path.exists():
+    if not (await asyncio.to_thread(source_path.exists)):
         # Dispatch is not blocked: the upload that follows needs the same file
         # and fails within seconds, where wedging the queue here would strand
         # it. But skipping a safety check must leave a trace — a silent skip is
@@ -623,7 +653,9 @@ async def compute_deficit_for_queue_item(
         )
         return []
 
-    requirements = extract_filament_requirements(source_path, item.plate_id)
+    # T7d-06: the 3MF extraction (a full zip + XML parse) runs in a worker
+    # thread so it does not block the event loop at every queue start.
+    requirements = await asyncio.to_thread(extract_filament_requirements, source_path, item.plate_id)
     if not requirements:
         return []
 
@@ -631,7 +663,7 @@ async def compute_deficit_for_queue_item(
     if not mapping:
         return []
 
-    spoolman_mode = await _is_spoolman_mode(db)
+    spoolman_mode = await spoolman_owns_assignments(db)
     backup_on, ams_extruder_map, is_dual = await _get_printer_backup_context(item.printer_id)
     if not backup_on and item.printer_id:
         try:
@@ -643,6 +675,38 @@ async def compute_deficit_for_queue_item(
             logger.debug("Fehler ignoriert", exc_info=True)
 
     # ------------------------------------------------------------------ phase 1
+    # T7d-07: the printer's slot data is loaded exactly once, before the
+    # requirement loop. With backup ON the full pool is loaded (phase 3 needs
+    # it anyway); with backup OFF only the slots the print actually maps —
+    # previously this was one DB select plus one Spoolman ``get_spool`` per
+    # requirement, and again for the whole pool afterwards (up to 2n HTTP
+    # calls per queue start). The requirement resolution below now reads the
+    # same ``SlotMaterial`` rows, so per-requirement fetches are gone and the
+    # spoolman rest-quantity logic lives in one place.
+    needed_slots: set[tuple[int, int]] = set()
+    for req in requirements:
+        slot_id = req.get("slot_id")
+        used_grams = req.get("used_grams")
+        if not isinstance(slot_id, int) or slot_id <= 0:
+            continue
+        if not isinstance(used_grams, (int, float)) or used_grams <= 0:
+            continue
+        idx = slot_id - 1
+        if idx >= len(mapping):
+            continue
+        global_tray_id = mapping[idx]
+        if global_tray_id is None or global_tray_id < 0:
+            continue
+        needed_slots.add(_global_to_ams_key(global_tray_id))
+
+    if backup_on:
+        materials = await build_slot_materials(db, item.printer_id)
+    else:
+        assignments = await _load_slot_assignments(db, item.printer_id, spoolman_mode)
+        needed_assignments = [a for a in assignments if ((a.ams_id, a.tray_id) in needed_slots)]
+        materials = await _build_materials(db, item.printer_id, needed_assignments, spoolman_mode)
+    material_by_slot = {(m.ams_id, m.tray_id): m for m in materials}
+
     # Resolve each requirement to (ams_id, tray_id, identity, remaining_grams).
     # Slot identity is the identity of the spool *assigned to that slot*. A
     # ``None`` remaining means "couldn't determine" — treated as "no deficit"
@@ -676,65 +740,14 @@ async def compute_deficit_for_queue_item(
             continue
         ams_id, tray_id = _global_to_ams_key(global_tray_id)
 
-        identity = "attrs:|||"
-        remaining: float | None = None
-        if spoolman_mode:
-            sm_result = await db.execute(
-                select(SpoolmanSlotAssignment).where(
-                    SpoolmanSlotAssignment.printer_id == item.printer_id,
-                    SpoolmanSlotAssignment.ams_id == ams_id,
-                    SpoolmanSlotAssignment.tray_id == tray_id,
-                )
-            )
-            sm_assignment = sm_result.scalar_one_or_none()
-            if sm_assignment is None:
-                continue
-            # Live remaining_weight from Spoolman. The fetch also resolves the
-            # filament identity for pooling (material + colour + name).
-            from backend.app.services.spoolman import (
-                SpoolmanClientError,
-                SpoolmanNotFoundError,
-                get_spoolman_client,
-            )
-
-            try:
-                client = await get_spoolman_client()
-                spool_dict = await client.get_spool(sm_assignment.spoolman_spool_id) if client else None
-            except (SpoolmanNotFoundError, SpoolmanClientError):
-                spool_dict = None
-            except Exception as e:
-                logger.debug("Spoolman fetch failed for spool %s: %s", sm_assignment.spoolman_spool_id, e)
-                spool_dict = None
-            if spool_dict:
-                identity = _material_identity_spoolman(spool_dict)
-                rw = spool_dict.get("remaining_weight")
-                if isinstance(rw, (int, float)) and rw >= 0:
-                    remaining = float(rw)
-                else:
-                    used = spool_dict.get("used_weight")
-                    total = spoolman_net_weight(spool_dict)
-                    if isinstance(used, (int, float)) and isinstance(total, (int, float)) and total > 0:
-                        remaining = max(0.0, float(total) - float(used))
-        else:
-            internal_result = await db.execute(
-                select(SpoolAssignment)
-                .options(selectinload(SpoolAssignment.spool))
-                .where(
-                    SpoolAssignment.printer_id == item.printer_id,
-                    SpoolAssignment.ams_id == ams_id,
-                    SpoolAssignment.tray_id == tray_id,
-                )
-            )
-            assignment = internal_result.scalar_one_or_none()
-            if assignment is None or assignment.spool is None:
-                continue
-            spool = assignment.spool
-            identity = _material_identity_internal(spool)
-            label_weight = float(spool.label_weight or 0)
-            weight_used = float(spool.weight_used or 0)
-            if label_weight <= 0:
-                continue
-            remaining = max(0.0, label_weight - weight_used)
+        material = material_by_slot.get((ams_id, tray_id))
+        if material is None:
+            # No binding, undetermined remaining grams, or an unreachable
+            # Spoolman — preserve pre-#1762 behaviour: don't block on data
+            # we cannot establish.
+            continue
+        identity = material.material_key
+        remaining = material.remaining_grams
 
         if remaining is None:
             # Unable to determine remaining grams — preserve pre-#1762 behaviour
@@ -778,10 +791,12 @@ async def compute_deficit_for_queue_item(
     # from EVERY assigned spool on the printer (not just the slots in the
     # print's mapping). Then emit deficits only when the pool for a slot's
     # material is too small for the print's total required of that material.
+    # T7d-07: the pool was already loaded once in phase 1 — reuse it instead
+    # of issuing a second round of assignment selects + per-slot spool fetches.
     pool_by_key: dict[tuple[str, int], float] = defaultdict(float)
     required_by_key: dict[tuple[str, int], float] = defaultdict(float)
 
-    for slot in await build_slot_materials(db, item.printer_id):
+    for slot in materials:
         pool_by_key[(slot.material_key, slot.extruder)] += slot.remaining_grams
 
     for row in resolved:

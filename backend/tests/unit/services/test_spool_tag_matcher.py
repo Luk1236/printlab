@@ -110,7 +110,17 @@ async def test_create_spool_from_tray_inherits_material_number(db_session):
     first.material_number = "15"
     await db_session.commit()
 
-    second = await create_spool_from_tray(db_session, SAMPLE_TRAY)
+    # Same product, a second physical roll — new RFID identity. Since the
+    # active-tag_uid unique index (#T7c-02) a second scan of the same tag
+    # must go through get_spool_by_tag, not create a duplicate row.
+    second = await create_spool_from_tray(
+        db_session,
+        {
+            **SAMPLE_TRAY,
+            "tag_uid": "AABBCCDD11223345",
+            "tray_uuid": "AABBCCDD11223344AABBCCDD11223345",
+        },
+    )
     await db_session.commit()
 
     assert second.material_number == "15"
@@ -123,7 +133,13 @@ async def test_create_spool_from_tray_does_not_inherit_across_products(db_sessio
     donor.material_number = "15"
     await db_session.commit()
 
-    other = await create_spool_from_tray(db_session, {**SAMPLE_TRAY, "tray_type": "PETG"})
+    # A different physical roll — and, since #T7c-02's active-tag index, a
+    # different RFID identity (the duplicate-tag row is refused by the
+    # database now, not silently created).
+    other = await create_spool_from_tray(
+        db_session,
+        {**SAMPLE_TRAY, "tray_type": "PETG", "tag_uid": "AABBCCDD11223345", "tray_uuid": "AABBCCDD11223344AABBCCDD11223345"},
+    )
     await db_session.commit()
 
     assert other.material_number is None

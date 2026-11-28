@@ -133,6 +133,12 @@ class Permission(StrEnum):
 
     # AMS History
     AMS_HISTORY_READ = "ams_history:read"
+    # Destructive history cleanup behind its own permission, not READ (T7a-05):
+    # DELETE /maintenance/ams-history used to sit behind the same read
+    # permission as the sensor-history views, so every row-read-only user could
+    # wipe a printer's AMS measurements. Falls back to admin-only by default;
+    # grant it explicitly to the roles that manage this data.
+    AMS_HISTORY_DELETE = "ams_history:delete"
     PRINTER_SENSOR_HISTORY_READ = "printer_sensor_history:read"
 
     # Stats/Metrics
@@ -312,6 +318,7 @@ PERMISSION_CATEGORIES = {
     ],
     "Stats & History": [
         Permission.AMS_HISTORY_READ,
+        Permission.AMS_HISTORY_DELETE,
         Permission.PRINTER_SENSOR_HISTORY_READ,
         Permission.STATS_READ,
         Permission.STATS_FILTER_BY_USER,
@@ -475,6 +482,7 @@ DEFAULT_GROUPS = {
             Permission.FIRMWARE_READ.value,
             # Stats & History
             Permission.AMS_HISTORY_READ.value,
+            Permission.AMS_HISTORY_DELETE.value,
             Permission.PRINTER_SENSOR_HISTORY_READ.value,
             Permission.STATS_READ.value,
             Permission.SYSTEM_READ.value,

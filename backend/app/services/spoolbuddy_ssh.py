@@ -59,12 +59,18 @@ async def get_or_create_keypair() -> tuple[Path, Path]:
     the image runs under an arbitrary UID (e.g. PUID=1001) that is not listed
     in /etc/passwd — `ssh-keygen` calls `getpwuid()` for the current user's
     home directory and aborts with "no user exists for uid <N>".
+
+    T7d-06: the file reads/writes run in a worker thread so they do not block
+    the event loop (this is called in the heartbeat hot path).
     """
-    key_dir = _get_ssh_key_dir()
+    key_dir = await asyncio.to_thread(_get_ssh_key_dir)
     private_key = key_dir / "id_ed25519"
     public_key = key_dir / "id_ed25519.pub"
 
-    if private_key.exists() and public_key.exists():
+    def _pair_exists() -> bool:
+        return private_key.exists() and public_key.exists()
+
+    if await asyncio.to_thread(_pair_exists):
         return private_key, public_key
 
     logger.info("Generating SSH keypair for SpoolBuddy updates")
@@ -84,9 +90,9 @@ async def get_or_create_keypair() -> tuple[Path, Path]:
     # the previous ssh-keygen output so the authorized_keys line is identifiable.
     public_line = public_bytes + b" bambuddy-spoolbuddy\n"
 
-    private_key.write_bytes(private_bytes)
-    private_key.chmod(0o600)
-    public_key.write_bytes(public_line)
+    await asyncio.to_thread(private_key.write_bytes, private_bytes)
+    await asyncio.to_thread(private_key.chmod, 0o600)
+    await asyncio.to_thread(public_key.write_bytes, public_line)
 
     logger.info("SSH keypair generated at %s", key_dir)
     return private_key, public_key
@@ -95,7 +101,7 @@ async def get_or_create_keypair() -> tuple[Path, Path]:
 async def get_public_key() -> str:
     """Return the SSH public key content for pairing."""
     _, public_key = await get_or_create_keypair()
-    return public_key.read_text().strip()
+    return (await asyncio.to_thread(public_key.read_text)).strip()
 
 
 def detect_current_branch() -> str:
@@ -188,13 +194,21 @@ async def _run_ssh_command(
     return returncode, stdout, stderr, observed_host_key
 
 
-async def perform_ssh_update(device_id: str, ip_address: str, install_path: str | None = None) -> None:
+async def perform_ssh_update(device_id: str, ip_address: str) -> None:
     """SSH into a SpoolBuddy device and update it to match PrintLab's branch.
 
     Updates device.update_status/update_message in the DB and broadcasts
     progress via WebSocket at each step.  Host key verification uses TOFU:
     the device's SSH public key is stored on first connect and verified on
     all subsequent connections.
+
+    T7d-05: fail-closed. A host key that cannot be imported (or verified)
+    aborts the whole update with a clear message and remedy — the previous
+    behaviour silently continued with ``known_hosts=None``, which meant the
+    remaining steps (git fetch/checkout, pip install, the two sudo systemctl
+    restarts) ran against an unverified host. The former dead
+    ``install_path`` parameter was removed (T7d-17); the install path is the
+    module constant.
     """
     from sqlalchemy import select
 
@@ -202,31 +216,14 @@ async def perform_ssh_update(device_id: str, ip_address: str, install_path: str 
     from backend.app.core.database import async_session
     from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
 
-    install_path = install_path or DEFAULT_INSTALL_PATH
+    _HOST_KEY_ERROR = (
+        "Update aborted: the stored SSH host key of this device could not be verified/imported. "
+        "Remedy: reset the device's stored host key (device page → SSH host key) and confirm the device's "
+        "key on first reconnect; no update steps were executed without host key verification."
+    )
+    safe_path = shlex.quote(DEFAULT_INSTALL_PATH)
     branch = detect_current_branch()
     safe_branch = shlex.quote(branch)
-    safe_path = shlex.quote(install_path)
-
-    # Load the stored SSH host key for TOFU verification
-    stored_host_key: str | None = None
-    async with async_session() as db:
-        result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
-        dev = result.scalar_one_or_none()
-        if dev:
-            stored_host_key = dev.ssh_host_key
-
-    known_hosts: asyncssh.SSHKnownHosts | None = None
-    if stored_host_key:
-        try:
-            # asyncssh.import_known_hosts() expects str — passing bytes crashes
-            # inside its line-by-line parser with a TypeError.
-            known_hosts = asyncssh.import_known_hosts(f"{ip_address} {stored_host_key}\n")
-        except (ValueError, TypeError, asyncssh.Error) as exc:
-            logger.warning(
-                "Could not parse stored SSH host key for %s, falling back to TOFU: %s",
-                device_id,
-                exc,
-            )
 
     async def _update_progress(status: str, message: str) -> None:
         """Update device status in DB and broadcast via WebSocket."""
@@ -248,6 +245,28 @@ async def perform_ssh_update(device_id: str, ip_address: str, install_path: str 
                 "update_message": message[:255] if message else None,
             }
         )
+
+    # Load the stored SSH host key for TOFU verification
+    stored_host_key: str | None = None
+    async with async_session() as db:
+        result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
+        dev = result.scalar_one_or_none()
+        if dev:
+            stored_host_key = dev.ssh_host_key
+
+    known_hosts: asyncssh.SSHKnownHosts | None = None
+    if stored_host_key:
+        try:
+            # asyncssh.import_known_hosts() expects str — passing bytes crashes
+            # inside its line-by-line parser with a TypeError.
+            known_hosts = asyncssh.import_known_hosts(f"{ip_address} {stored_host_key}\n")
+        except (ValueError, TypeError, asyncssh.Error) as exc:
+            # T7d-05: fail-closed — never continue without host key
+            # verification (this path feeds every later step, including the
+            # sudo systemctl restarts).
+            logger.error("Could not import stored SSH host key for %s: %s", device_id, exc)
+            await _update_progress("error", _HOST_KEY_ERROR)
+            return
 
     try:
         private_key, _ = await get_or_create_keypair()
@@ -273,13 +292,16 @@ async def perform_ssh_update(device_id: str, ip_address: str, install_path: str 
             try:
                 known_hosts = asyncssh.import_known_hosts(f"{ip_address} {observed_key}\n")
             except (ValueError, TypeError, asyncssh.Error) as exc:
+                # T7d-05: fail-closed — the freshly observed key could not be
+                # converted into a verification pool. Aborting instead of
+                # continuing with known_hosts=None.
                 logger.error(
-                    "TOFU: could not parse just-stored host key for %s; "
-                    "remaining SSH steps in this run will not verify host key: %s",
+                    "TOFU: could not parse just-stored host key for %s, aborting update: %s",
                     device_id,
                     exc,
                 )
-                known_hosts = None
+                await _update_progress("error", _HOST_KEY_ERROR)
+                return
 
         # Step 2: Git fetch
         await _update_progress("updating", f"Fetching latest code (branch: {branch})...")
@@ -309,7 +331,7 @@ async def perform_ssh_update(device_id: str, ip_address: str, install_path: str 
 
         # Step 4: Install dependencies
         await _update_progress("updating", "Installing dependencies...")
-        venv_pip = shlex.quote(f"{install_path}/spoolbuddy/venv/bin/pip")
+        venv_pip = shlex.quote(f"{DEFAULT_INSTALL_PATH}/spoolbuddy/venv/bin/pip")
         rc, _, stderr, _ = await _run_ssh_command(
             ip_address,
             f"{venv_pip} install --upgrade spidev gpiod smbus2 httpx 2>&1",

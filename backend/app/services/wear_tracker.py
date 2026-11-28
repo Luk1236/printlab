@@ -10,6 +10,7 @@ Erfasst präzise Betriebsstunden und berechnet die Abnutzung von Verschleißteil
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -24,6 +25,15 @@ WEAR_FILE = settings.base_dir / "wear_tracking.json"
 _lock = threading.Lock()
 
 # Nenn-Lebensdauern in Betriebsstunden
+#
+# Reference (T7a-06): the lifetime/abrasive tables are ALSO curated in
+# ``services/wear_predictor.py`` (``COMPONENT_NOMINAL_HOURS`` /
+# ``ABRASIVE_FACTORS``). They are intentionally NOT merged into a shared
+# module, because the two consumers deliberately differ: the predictor knows
+# extra nozzle types and normalisation factors (nozzle_stainless, METAL,
+# PLA-GF/PETG-GF/PA-GF) that this tracker cannot evaluate (``_overview_from_data``
+# only knows two nozzle types). When you change a value or add a key here,
+# check the predictor's table — a unit test locks the values that must agree.
 LIFESPANS = {
     "nozzle_brass": 250.0,
     "nozzle_hardened_steel": 1500.0,
@@ -304,3 +314,35 @@ def get_printer_wear(printer_id: str = "default") -> dict[str, Any]:
         "carbon_filter_hours": float(printer_data.get("carbon_filter_hours", 0.0)),
         "nozzle_type": printer_data.get("nozzle_type", "hardened_steel"),
     }
+
+
+# --- Async-friendly wrappers (T7a-06) ----------------------------------------
+# Das JSON-I/O oben ist synchrone Platten-I/O — auf der SD-Karte eines Pi 5
+# blockiert das den Event-Loop, in dem MQTT, WebSockets und der Scheduler
+# laufen. Routen rufen die ``*_async``-Umleitungen hier auf; die Sync-Versionen
+# bleiben für die bestehenden Sync-Aufrufer (Archiv-Lebenszyklus-Hooks).
+
+async def get_wear_overview_async(printer_id: str = "default") -> dict[str, Any]:
+    """:func:`get_wear_overview` per ``asyncio.to_thread`` (T7a-06)."""
+    return await asyncio.to_thread(get_wear_overview, printer_id)
+
+
+async def reset_wear_component_async(printer_id: str = "default", component_key: str = "nozzle") -> bool:
+    """:func:`reset_wear_component` per ``asyncio.to_thread`` (T7a-06)."""
+    return await asyncio.to_thread(reset_wear_component, printer_id, component_key)
+
+
+async def record_print_usage_async(
+    printer_id: str = "default",
+    print_time_hours: float = 0.5,
+    filament_type: str = "PLA",
+    is_abrasive: bool = False,
+) -> dict[str, Any]:
+    """:func:`record_print_usage` per ``asyncio.to_thread`` (T7a-06)."""
+    return await asyncio.to_thread(
+        record_print_usage,
+        printer_id,
+        print_time_hours,
+        filament_type,
+        is_abrasive,
+    )

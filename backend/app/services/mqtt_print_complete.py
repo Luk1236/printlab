@@ -15,6 +15,7 @@ from sqlalchemy import or_, select
 
 from backend.app.api.routes.maintenance import _get_printer_maintenance_internal, ensure_default_types
 from backend.app.core.config import settings as app_settings
+from backend.app.core.tasks import spawn_background_task
 from backend.app.services import print_dispatch_context
 from backend.app.services.completion_photo_plate import (
     _apply_camera_rotation,
@@ -44,6 +45,35 @@ from backend.app.utils.print_jobs import is_internal_printer_job
 
 # der Logger-Name bleibt der der alten Heimat (Backend-Protokolle)
 logger = logging.getLogger("backend.app.main")
+
+
+def _schedule_spoolman_usage_report(printer_id: int, archive_id: int) -> asyncio.Task:
+    """Spawn the completion-time Spoolman usage report in the background (T7b-03).
+
+    The completion handler must not wait on Spoolman: a health check worth
+    5 seconds plus per-slot debits at 10-second read timeouts held the whole
+    callback chain — archive finalisation, queue reconciliation and the end
+    notifications — hostage. The report writes an outbox row it can retry
+    from (T7b-01), so it is fired without awaiting and, as a same-printer
+    catch-up, sweeps the older pending reports afterwards. Kept in a
+    function so the "returns immediately" property stays testable.
+    """
+    from backend.app.services.spoolman_tracking import retry_pending_reports as _retry_pending_reports
+
+    async def _report_completion_and_retry_pending(printer: int, archive: int) -> None:
+        try:
+            await _report_spoolman_usage(printer, archive)
+        except Exception as e:  # noqa: BLE001 — a failed report is reworked by the outbox, not fatal here
+            logger.warning("Spoolman usage reporting failed: %s", e)
+        try:
+            await _retry_pending_reports(printer_id=printer)
+        except Exception as e:  # noqa: BLE001 — the sweep must never break anything else
+            logger.warning("Spoolman pending-usage retry sweep failed: %s", e)
+
+    return spawn_background_task(
+        _report_completion_and_retry_pending(printer_id, archive_id),
+        name=f"spoolman-report-{printer_id}-{archive_id}",
+    )
 
 
 def _rt():
@@ -621,11 +651,15 @@ async def on_print_complete(printer_id: int, data: dict):
     # Spoolman: report filament usage (requires archive_id for tracking data lookup)
     if archive_id:
         if data.get("status") == "completed":
-            try:
-                await _report_spoolman_usage(printer_id, archive_id)
-                log_timing("Spoolman usage report")
-            except Exception as e:
-                logger.warning("Spoolman usage reporting failed: %s", e)
+            # T7b-03, off the inline path: the report runs a health check
+            # (5 s connect timeout), possibly three GET attempts plus one
+            # use_spool per slot (10 s read timeout each) — a slow Spoolman
+            # used to hold this callback chain, and everything after the
+            # tracking block (archive finalisation, queue reconciliation,
+            # end notifications) with it. The report is an outbox write
+            # (T7b-01): it can fail there and be retried, so it does not need
+            # to be waited for here.
+            _schedule_spoolman_usage_report(printer_id, archive_id)
         else:
             # Report partial usage if tracking data exists (only stored when weight sync is disabled)
             try:

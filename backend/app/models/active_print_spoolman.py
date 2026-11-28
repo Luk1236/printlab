@@ -1,9 +1,16 @@
 """Track Spoolman data for active prints."""
 
-from sqlalchemy import JSON, ForeignKey, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
+
+# Outbox states for the usage report (T7b-01). A row is ``recording`` from
+# print start until completion; ``pending`` means the report could not be
+# confirmed (Spoolman unreachable / booking failed) and will be retried by
+# the sweep; success deletes the row outright.
+SPOOLMAN_REPORT_STATE_RECORDING = "recording"
+SPOOLMAN_REPORT_STATE_PENDING = "pending"
 
 
 class ActivePrintSpoolman(Base):
@@ -62,3 +69,31 @@ class ActivePrintSpoolman(Base):
     # before this column existed, and printers that report no tray_now, simply
     # provide no evidence and are handled as before.
     tray_now_at_start: Mapped[int | None] = mapped_column(nullable=True)
+
+    # Outbox state of the usage report (T7b-01). The row historically was
+    # deleted *before* Spoolman was asked anything, so a network outage at
+    # print completion destroyed the booking evidence forever. The row now
+    # survives a failed report ("pending", see the state constants) and is
+    # reprocessed by ``spoolman_tracking.retry_pending_reports``; only a
+    # confirmed report (or a permanently rejected one) deletes it. Default
+    # matches the historical shape: rows that were deleted at completion as
+    # before.
+    report_state: Mapped[str] = mapped_column(String(16), nullable=False, default=SPOOLMAN_REPORT_STATE_RECORDING)
+
+    # How many report attempts have run without a confirmed booking. Drives
+    # both the retry backoff and the give-up ceiling.
+    report_attempts: Mapped[int] = mapped_column(nullable=False, default=0)
+
+    # Summary of the last failed attempt (type + key summary, no traceback).
+    report_error: Mapped[str | None] = mapped_column(nullable=True)
+
+    # Wall-clock (epoch) stamp of the last attempted report, used by the
+    # sweep for backoff. Real, not monotonic: the sweep may run after a
+    # process restart.
+    report_last_started_at: Mapped[float | None] = mapped_column(nullable=True)
+
+    # Ledger keys the print has already confirmed to Spoolman (T7b-02
+    # idempotency), e.g. "slot:1", "slot:2:seg:0", "delta:0-1". The retry
+    # re-attempts only the keys that are missing, so a partially booked
+    # print is neither lost nor double-charged.
+    reported_keys: Mapped[list | None] = mapped_column(JSON, nullable=True)

@@ -20,6 +20,23 @@ from backend.app.services.usage_tracker import (
 )
 
 
+@pytest.fixture
+def capture_spool_charges(monkeypatch):
+    """T7a-04: ``_charge_spool`` bucht über einen atomaren SQL-Akkumulator statt
+    per Attribute-Zuweisung; das ORM-Objekt wird im Testlauf nicht verändert.
+    Der Spy zeichnet die Abzüge auf (spool_id, Gramm, gerundet) und lässt die
+    bestehenden ``db.execute``-Sequenz-Mocks unberührt (kein Extra-Aufruf)."""
+    from backend.app.services import usage_tracker as usage_tracker_module
+
+    log: list[tuple[int, float]] = []
+
+    async def fake_charge(db, spool_id, weight_grams, last_used):
+        log.append((spool_id, round(float(weight_grams), 1)))
+
+    monkeypatch.setattr(usage_tracker_module, "_charge_spool", fake_charge)
+    return log
+
+
 def _make_spool(*, id=1, label_weight=1000, weight_used=0, tag_uid=None, tray_uuid=None, rgba=None):
     """Create a mock Spool object."""
     spool = MagicMock()
@@ -128,7 +145,7 @@ class TestOnPrintCompleteAMSDelta:
             yield
 
     @pytest.mark.asyncio
-    async def test_computes_delta_and_updates_spool(self):
+    async def test_computes_delta_and_updates_spool(self, capture_spool_charges):
         """Spool weight_used updated by remain% delta * label_weight."""
         # Set up session with start remain = 80%
         _active_sessions[1] = PrintSession(
@@ -162,8 +179,8 @@ class TestOnPrintCompleteAMSDelta:
         assert len(results) == 1
         assert results[0]["weight_used"] == 100.0
         assert results[0]["percent_used"] == 10
-        # weight_used should be old (50) + delta (100)
-        assert spool.weight_used == 150.0
+        # weight_used is accrued by the atomic SQL accumulator (T7a-04)
+        assert capture_spool_charges == [(1, 100.0)]
         db.commit.assert_called_once()
 
     @pytest.mark.asyncio
@@ -187,7 +204,7 @@ class TestOnPrintCompleteAMSDelta:
         db.commit.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_an_unloaded_tray_at_start_does_not_exclude_every_slot(self):
+    async def test_an_unloaded_tray_at_start_does_not_exclude_every_slot(self, capture_spool_charges):
         """tray_now reads 255 at rest -- its initial value, and what an
         unparseable reading falls back to. Mapped as a tray id that is (255, 1),
         so taking it as evidence of which slots the print used would exclude
@@ -254,7 +271,7 @@ class TestOnPrintCompleteAMSDelta:
         assert results == []
 
     @pytest.mark.asyncio
-    async def test_skips_fallback_for_trays_outside_print_mapping(self):
+    async def test_skips_fallback_for_trays_outside_print_mapping(self, capture_spool_charges):
         """#1269: swapping a spool in an UNUSED slot mid-print must NOT charge the old spool.
 
         Reproduces maugsburger's report: single-color print on AMS0-T3
@@ -316,7 +333,7 @@ class TestTrackFrom3MF:
     """Tests for Path 2: 3MF per-filament fallback tracking."""
 
     @pytest.mark.asyncio
-    async def test_updates_non_bl_spool_from_3mf(self):
+    async def test_updates_non_bl_spool_from_3mf(self, capture_spool_charges):
         """Non-BL spool gets weight_used from 3MF used_g for completed print."""
         spool = _make_spool(id=5, label_weight=1000, weight_used=100)
         assignment = _make_assignment(spool_id=5)
@@ -358,11 +375,11 @@ class TestTrackFrom3MF:
         assert len(results) == 1
         assert results[0]["spool_id"] == 5
         assert results[0]["weight_used"] == 25.5
-        # weight_used = old (100) + 3MF (25.5)
-        assert spool.weight_used == 125.5
+        # weight_used accrues through the atomic accumulator (T7a-04)
+        assert capture_spool_charges == [(5, 25.5)]
 
     @pytest.mark.asyncio
-    async def test_scales_by_progress_for_failed_print(self):
+    async def test_scales_by_progress_for_failed_print(self, capture_spool_charges):
         """Failed print scales 3MF estimate by progress percentage."""
         spool = _make_spool(id=1, label_weight=1000, weight_used=0)
         assignment = _make_assignment()
@@ -404,10 +421,10 @@ class TestTrackFrom3MF:
 
         assert len(results) == 1
         assert results[0]["weight_used"] == 50.0
-        assert spool.weight_used == 50.0
+        assert capture_spool_charges == [(1, 50.0)]
 
     @pytest.mark.asyncio
-    async def test_tracks_bl_spools_via_3mf(self):
+    async def test_tracks_bl_spools_via_3mf(self, capture_spool_charges):
         """BL spools (with tag_uid) ARE now tracked via 3MF (unified tracking)."""
         spool = _make_spool(tag_uid="ABCD1234", tray_uuid="A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4")
         assignment = _make_assignment()
@@ -489,7 +506,7 @@ class TestTrackFrom3MF:
         assert results == []
 
     @pytest.mark.asyncio
-    async def test_slot_to_tray_mapping(self):
+    async def test_slot_to_tray_mapping(self, capture_spool_charges):
         """3MF slot_id maps correctly to (ams_id, tray_id) via tray_now."""
         # tray_now=4 → ams_id=1, tray_id=0 (single filament uses tray_now)
         spool = _make_spool(id=9)
@@ -589,7 +606,7 @@ class TestSpoolAssignmentSnapshot:
         assert session.spool_assignments == {}
 
     @pytest.mark.asyncio
-    async def test_3mf_uses_snapshot_instead_of_live_query(self):
+    async def test_3mf_uses_snapshot_instead_of_live_query(self, capture_spool_charges):
         """_track_from_3mf uses snapshot spool_id without querying SpoolAssignment."""
         spool = _make_spool(id=42, label_weight=1000)
         archive = MagicMock()
@@ -632,7 +649,7 @@ class TestSpoolAssignmentSnapshot:
         assert results[0]["weight_used"] == 15.0
 
     @pytest.mark.asyncio
-    async def test_3mf_falls_back_to_live_query_without_snapshot(self):
+    async def test_3mf_falls_back_to_live_query_without_snapshot(self, capture_spool_charges):
         """_track_from_3mf queries SpoolAssignment when no snapshot exists."""
         spool = _make_spool(id=5, label_weight=1000)
         assignment = _make_assignment(spool_id=5)
@@ -676,7 +693,7 @@ class TestSpoolAssignmentSnapshot:
         assert results[0]["spool_id"] == 5
 
     @pytest.mark.asyncio
-    async def test_ams_delta_uses_snapshot_over_live_query(self):
+    async def test_ams_delta_uses_snapshot_over_live_query(self, capture_spool_charges):
         """AMS remain% fallback uses snapshot spool_id instead of live query."""
         spool = _make_spool(id=77, label_weight=1000)
 
@@ -717,7 +734,7 @@ class TestSpoolAssignmentSnapshot:
         assert results[0]["weight_used"] == 100.0
 
     @pytest.mark.asyncio
-    async def test_ams_delta_falls_back_to_live_query_without_snapshot(self):
+    async def test_ams_delta_falls_back_to_live_query_without_snapshot(self, capture_spool_charges):
         """AMS remain% fallback queries SpoolAssignment when snapshot is empty."""
         spool = _make_spool(id=33, label_weight=1000)
         assignment = _make_assignment(spool_id=33)
@@ -757,7 +774,7 @@ class TestSpoolAssignmentSnapshot:
         assert results[0]["spool_id"] == 33
 
     @pytest.mark.asyncio
-    async def test_snapshot_survives_mid_print_unlink(self):
+    async def test_snapshot_survives_mid_print_unlink(self, capture_spool_charges):
         """Core bug scenario: snapshot provides spool_id after mid-print unlink.
 
         Simulates the #459 scenario: spool runs empty mid-print, on_ams_change
@@ -824,8 +841,8 @@ class TestSpoolAssignmentSnapshot:
         assert len(results) >= 1
         assert results[0]["spool_id"] == 8
         assert results[0]["weight_used"] == 14.2
-        # Spool weight should be updated: 50 + 14.2 = 64.2
-        assert spool.weight_used == 64.2
+        # Spool weight accrues through the atomic accumulator: 50 + 14.2 (T7a-04)
+        assert capture_spool_charges == [(8, 14.2)]
 
 
 class TestSpoolColorToHex:
@@ -929,7 +946,7 @@ class TestArchiveFilamentColorRewrite:
     matched inventory spool colour at print completion (#1494)."""
 
     @pytest.mark.asyncio
-    async def test_archive_color_adopts_spool_color(self):
+    async def test_archive_color_adopts_spool_color(self, capture_spool_charges):
         """A print from a #000000 inventory spool whose 3MF says #161616 ends
         up with the archive showing the spool's #000000."""
         spool = _make_spool(id=5, label_weight=1000, weight_used=100, rgba="000000FF")

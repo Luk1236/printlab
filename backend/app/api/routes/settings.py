@@ -680,7 +680,17 @@ async def update_spoolman_settings(
                 "Spoolman" if now_enabled else "built-in",
             )
     if "spoolman_url" in settings:
-        await set_setting(db, "spoolman_url", normalize_str_setting("spoolman_url", settings["spoolman_url"]))
+        new_url = normalize_str_setting("spoolman_url", settings["spoolman_url"])
+        # The historically unwritten check (T7b-04): the URL used to be
+        # stored blind and only the every-access SSRF guard caught a bad
+        # value — as a 500 on the next sync instead of a 400 here. Empty is
+        # fine (that's how Spoolman is switched off URL-wise); a non-empty
+        # value must clear the same guard the client enforces.
+        if new_url:
+            from backend.app.api.routes._spoolman_helpers import assert_safe_spoolman_url
+
+            assert_safe_spoolman_url(new_url)
+        await set_setting(db, "spoolman_url", new_url)
     if "spoolman_sync_mode" in settings:
         await set_setting(
             db, "spoolman_sync_mode", normalize_str_setting("spoolman_sync_mode", settings["spoolman_sync_mode"])
@@ -894,6 +904,67 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
                     zf.write(file_path, arcname)
 
     return zip_file, filename
+
+
+@router.get("/spoolbuddy-legacy-devices")
+async def get_spoolbuddy_legacy_devices_setting(
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_READ),
+):
+    """Übergangs-Freischalt für SpoolBuddy-Geräte ohne Gerätegeheimnis (T7d-03)."""
+    from backend.app.api.routes.spoolbuddy import DEVICE_SECRET_LEGACY_SETTING_KEY
+
+    value = await get_setting(db, DEVICE_SECRET_LEGACY_SETTING_KEY) or "false"
+    return {"spoolbuddy_legacy_devices_allowed": value}
+
+
+@router.put("/spoolbuddy-legacy-devices")
+async def update_spoolbuddy_legacy_devices_setting(
+    settings: dict,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+):
+    """Übergangs-Freischalt für SpoolBuddy-Geräte ohne Gerätegeheimnis (T7d-03)."""
+    from backend.app.api.routes.spoolbuddy import DEVICE_SECRET_LEGACY_SETTING_KEY
+
+    if "spoolbuddy_legacy_devices_allowed" in settings:
+        await set_setting(
+            db,
+            DEVICE_SECRET_LEGACY_SETTING_KEY,
+            normalize_bool_setting(DEVICE_SECRET_LEGACY_SETTING_KEY, settings["spoolbuddy_legacy_devices_allowed"]),
+        )
+    await db.commit()
+    db.expire_all()
+    value = await get_setting(db, DEVICE_SECRET_LEGACY_SETTING_KEY) or "false"
+    return {"spoolbuddy_legacy_devices_allowed": value}
+
+
+@router.get("/hardware-simulation")
+async def get_hardware_simulation_settings(
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_READ),
+):
+    """Simulationsschalter für Geräte-Stubs ohne echte Hardware (T7d-01/T7d-02)."""
+    scanner = await get_setting(db, "scanner_stub_enabled") or "false"
+    scale = await get_setting(db, "scale_stub_enabled") or "false"
+    return {"scanner_stub_enabled": scanner, "scale_stub_enabled": scale}
+
+
+@router.put("/hardware-simulation")
+async def update_hardware_simulation_settings(
+    settings: dict,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+):
+    """Simulationsschalter für Geräte-Stubs ohne echte Hardware (T7d-01/T7d-02)."""
+    for key in ("scanner_stub_enabled", "scale_stub_enabled"):
+        if key in settings:
+            await set_setting(db, key, normalize_bool_setting(key, settings[key]))
+    await db.commit()
+    db.expire_all()
+    scanner = await get_setting(db, "scanner_stub_enabled") or "false"
+    scale = await get_setting(db, "scale_stub_enabled") or "false"
+    return {"scanner_stub_enabled": scanner, "scale_stub_enabled": scale}
 
 
 @router.get("/backup")

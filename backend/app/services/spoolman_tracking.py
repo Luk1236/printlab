@@ -5,10 +5,12 @@ per-filament usage to the correct Spoolman spools at print completion.
 Supports accurate partial usage reporting for failed/cancelled prints.
 """
 
+import asyncio
 import json
 import logging
 import math
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 from sqlalchemy import delete, select
 
@@ -16,6 +18,8 @@ from backend.app.api.routes._spoolman_helpers import spoolman_net_weight
 from backend.app.core.config import settings as app_settings
 from backend.app.core.database import async_session
 from backend.app.services.spoolman import (
+    DEFAULT_FILAMENT_COST_PER_KG,
+    DEFAULT_FILAMENT_DENSITY,
     SpoolmanClientError,
     SpoolmanNotFoundError,
     SpoolmanUnavailableError,
@@ -24,6 +28,99 @@ from backend.app.services.spoolman import (
 )
 
 logger = logging.getLogger(__name__)
+
+# ---- Outbox retry profile (T7b-01) ------------------------------------------
+# A usage report that could not be confirmed stays in the tracking row
+# ("pending") and is reprocessed by retry_pending_reports — called from the
+# completion path (mqtt_print_complete) and on the next print start of the
+# same printer (store_print_data, spawned in the background so print start
+# stays Spoolman-HTTP-free when nothing is pending).
+SPOOLMAN_REPORT_MAX_ATTEMPTS = 8
+SPOOLMAN_REPORT_BACKOFF_BASE = 60.0  # seconds after the first failure
+SPOOLMAN_REPORT_BACKOFF_CAP = 1800.0  # seconds between attempts at most
+
+
+def _report_backoff_seconds(attempts: int) -> float:
+    """Seconds a pending report must wait before the next attempt."""
+    return min(SPOOLMAN_REPORT_BACKOFF_BASE * max(1.0, 2.0 ** max(0, attempts - 1)), SPOOLMAN_REPORT_BACKOFF_CAP)
+
+
+@dataclass
+class _UsageLedger:
+    """Which per-print bookings are confirmed, and which are not (T7b-01/02).
+
+    The ledger is the memory between the outbox row and the booking paths:
+    every ``use_spool`` attempt is keyed (``slot:N``, ``slot:N:seg:M``,
+    ``delta:AMS-TRAY``); confirmed keys land in ``booked`` and are persisted
+    on the tracking row, failed keys are split into transient (network/5xx —
+    worth a retry) and terminal (4xx/404 — Spoolman said no, and retrying
+    against the same spool cannot change the answer, so the key is poisoned
+    rather than retried).
+
+    On a retry (``retry=True``, i.e. the row already carries attempts) every
+    charge goes through ``use_spool_idempotent``: the Spoolman-side note
+    written after a confirmed debit is consulted before charging again, so
+    a process that died between the debit and its own commit cannot
+    double-book.
+    """
+
+    archive_id: int
+    retry: bool = False
+    booked: set[str] = field(default_factory=set)
+    failed_transient: list[str] = field(default_factory=list)
+    failed_terminal: list[str] = field(default_factory=list)
+
+    @staticmethod
+    def slot_key(slot_id: int) -> str:
+        return f"slot:{slot_id}"
+
+    @staticmethod
+    def segment_key(slot_id: int, seg_idx: int) -> str:
+        return f"slot:{slot_id}:seg:{seg_idx}"
+
+    @staticmethod
+    def delta_key(slot_key: str) -> str:
+        return f"delta:{slot_key}"
+
+    def spoolman_note(self, ledger_key: str) -> str:
+        return f"printlab:{self.archive_id}:{ledger_key}"
+
+    def note_failure(self, ledger_key: str, exc: Exception) -> None:
+        """Classify a booking failure. Terminal keys are poisoned: never retried."""
+        if isinstance(exc, (SpoolmanNotFoundError, SpoolmanClientError)):
+            self.failed_terminal.append(ledger_key)
+            # Poisoned rather than dropped: a later retry must skip this key,
+            # because Spoolman's rejection (negative remaining weight, deleted
+            # spool) will not change between attempts.
+            self.booked.add(ledger_key)
+        else:
+            self.failed_transient.append(ledger_key)
+
+
+async def _charge_spool(
+    client,
+    ledger: _UsageLedger | None,
+    spool_id: int,
+    grams: float,
+    ledger_key: str | None,
+) -> bool:
+    """Charge grams to one spool, idempotently on retries (T7b-02).
+
+    Returns True when this call changed anything (charged now, or the
+    Spoolman-side note proved the debit had already landed). Without a
+    ledger — and on a ledger's first pass, where the row guarantees this
+    print has not been booked yet — this is the plain ``use_spool`` call
+    the partial-usage path and external callers make; behaviour unchanged.
+    Retries (the outbox row already carries failed attempts) go through
+    ``use_spool_idempotent``, which consults the note written by the
+    earlier attempt before debiting again, so a process that died between
+    its own debit and its bookkeeping commit cannot double-book.
+    """
+    if ledger is None or not ledger.retry:
+        await client.use_spool(spool_id, grams)
+        return True
+    return bool(await client.use_spool_idempotent(spool_id, grams, ledger.spoolman_note(ledger_key)))
+
 
 # Zero UUID used by Bambu printers for empty/unset tray_uuid
 _ZERO_UUID = "00000000000000000000000000000000"
@@ -481,9 +578,15 @@ async def store_print_data(
         # Resolve the queue item once — used both for the plate-scoped 3MF parsing
         # fallback (#1697: multi-plate file dispatched for one plate must only count
         # that plate's filament) and for the ams_mapping fallback below.
+        #
+        # printer_id filters here too (T7b-12): two printers can run the same
+        # archive in parallel (reprint + dispatch), and an unfiltered lookup
+        # answers scalar_one_or_none() with MultipleResultsFound — dropping
+        # the tracking row of the second start entirely.
         queue_result = await db.execute(
             select(PrintQueueItem)
             .where(PrintQueueItem.archive_id == archive_id)
+            .where(PrintQueueItem.printer_id == printer_id)
             .where(PrintQueueItem.status == "printing")
         )
         queue_item = queue_result.scalar_one_or_none()
@@ -492,15 +595,22 @@ async def store_print_data(
         effective_plate_id = (
             plate_id if plate_id is not None else (queue_item.plate_id if queue_item is not None else None)
         )
-        filament_usage = extract_filament_usage_from_3mf(full_path, effective_plate_id) or None
 
-        layer_usage = extract_layer_filament_usage_from_3mf(full_path, effective_plate_id)
+        # The three extractors are pure Zipfile/regex/XML work over the whole
+        # archive — hundreds of milliseconds to seconds on a Pi 5 for a
+        # multi-MB 3MF (T7b-06, same family as T5-05). Run off the event
+        # loop; nothing below depends on thread affinity.
+        filament_usage = (
+            await asyncio.to_thread(extract_filament_usage_from_3mf, full_path, effective_plate_id)
+        ) or None
+
+        layer_usage = await asyncio.to_thread(extract_layer_filament_usage_from_3mf, full_path, effective_plate_id)
         if layer_usage:
             # Convert int keys to string for JSON serialization
             layer_usage_json = {str(k): v for k, v in layer_usage.items()}
             logger.debug("[SPOOLMAN] Parsed %s layers from G-code", len(layer_usage))
 
-        filament_properties = extract_filament_properties_from_3mf(full_path)
+        filament_properties = await asyncio.to_thread(extract_filament_properties_from_3mf, full_path)
     else:
         # No 3MF on disk — common for "Untitled" prints whose .gcode.3mf
         # was never on the printer's FTP. Logged at debug since the
@@ -571,6 +681,24 @@ async def store_print_data(
     )
     if layer_usage_json:
         logger.debug("[SPOOLMAN] Layer usage data available for partial tracking")
+
+    # T7b-01 fallback catch-up: the completion path keeps undelivered usage
+    # reports in the outbox and retries them on the next print of the same
+    # printer. Fire-and-forget so a print start stays Spoolman-HTTP-free
+    # whenever nothing is pending; the sweep is a single SELECT when there
+    # is nothing to do.
+    async def _retry_pending_for_this_printer() -> None:
+        try:
+            await retry_pending_reports(printer_id=printer_id)
+        except Exception as exc:  # noqa: BLE001 — a failed sweep must never fail the print start
+            logger.debug("[SPOOLMAN] Pending usage retry sweep failed: %s", exc)
+
+    from backend.app.core.tasks import spawn_background_task
+
+    spawn_background_task(
+        _retry_pending_for_this_printer(),
+        name=f"spoolman-pending-retry-{printer_id}",
+    )
 
 
 async def cleanup_tracking(
@@ -775,6 +903,7 @@ async def _report_spool_usage_for_slots(
     slot_colors_out: dict[int, str] | None = None,
     slot_materials_out: dict[int, str] | None = None,
     cost_out: _PrintCost | None = None,
+    usage_ledger: _UsageLedger | None = None,
 ) -> int:
     """Report usage to Spoolman for a list of (slot_id, grams) pairs.
 
@@ -789,6 +918,11 @@ async def _report_spool_usage_for_slots(
     ``{slot_id: color_hex}`` for every resolved spool — used by
     :func:`report_usage` to stamp the archive's filament colour from the
     Spoolman spool rather than the slicer's 3MF value (#1494).
+
+    With ``usage_ledger`` the charges become idempotent and are
+    quitted: a slot the ledger already lists as booked (a retry running
+    on a partially booked outbox row) is skipped, and a failed charge is
+    classified transient/terminal instead of being lost silently (T7b-02).
 
     Returns number of spools successfully updated.
     """
@@ -874,21 +1008,34 @@ async def _report_spool_usage_for_slots(
                 slot_materials_out[slot_id] = spool_material
 
         try:
-            await client.use_spool(spool_id_to_use, grams_used)
-            logger.info(
-                "[SPOOLMAN] %s: slot %s: %sg -> spool %s (via %s)",
-                method_label,
-                slot_id,
-                grams_used,
-                spool_id_to_use,
-                resolution_path,
-            )
-            spools_updated += 1
-            # Priced only after the charge landed, so a spool Spoolman refused
-            # cannot contribute to what the print is said to have cost.
-            if cost_out is not None:
-                cost_out.add(grams_used, spool_obj, f"Slot {slot_id}")
+            ledger_key = usage_ledger.slot_key(slot_id) if usage_ledger is not None else None
+            if usage_ledger is not None and ledger_key in usage_ledger.booked:
+                # Already charged (earlier attempt, or a permanently rejected
+                # key from one): the retry must not touch it again.
+                logger.info("[SPOOLMAN] %s: slot %s already booked, skipping on retry", method_label, slot_id)
+                spools_updated += 1
+            else:
+                charged_now = await _charge_spool(client, usage_ledger, spool_id_to_use, grams_used, ledger_key)
+                logger.info(
+                    "[SPOOLMAN] %s: slot %s: %sg -> spool %s (via %s)%s",
+                    method_label,
+                    slot_id,
+                    grams_used,
+                    spool_id_to_use,
+                    resolution_path,
+                    "" if charged_now else " (already confirmed in Spoolman, skipped the debit)",
+                )
+                spools_updated += 1
+                if usage_ledger is not None and ledger_key is not None:
+                    usage_ledger.booked.add(ledger_key)
+                # Priced only after the charge landed, so a spool Spoolman
+                # refused cannot contribute to what the print is said to have
+                # cost.
+                if cost_out is not None and charged_now:
+                    cost_out.add(grams_used, spool_obj, f"Slot {slot_id}")
         except (SpoolmanNotFoundError, SpoolmanClientError, SpoolmanUnavailableError) as exc:
+            if usage_ledger is not None and ledger_key is not None:
+                usage_ledger.note_failure(ledger_key, exc)
             logger.warning("[SPOOLMAN] Failed to record usage for spool %s: %s", spool_id_to_use, exc)
 
     return spools_updated
@@ -909,6 +1056,7 @@ async def _report_spool_usage_split_by_tray_changes(
     slot_colors_out: dict[int, str] | None = None,
     slot_materials_out: dict[int, str] | None = None,
     cost_out: _PrintCost | None = None,
+    usage_ledger: _UsageLedger | None = None,
 ) -> tuple[int, set[int]]:
     """Split each slot's grams across ``tray_changes`` and charge per-segment.
 
@@ -940,7 +1088,7 @@ async def _report_spool_usage_split_by_tray_changes(
             total_weight=float(total_weight),
             slot_id=slot_id,
             layer_usage=layer_usage,
-            density=float(props.get("density", 1.24)),
+            density=float(props.get("density", DEFAULT_FILAMENT_DENSITY)),
             diameter=float(props.get("diameter", 1.75)),
             total_layers=total_layers,
             last_layer_num=last_layer_num,
@@ -1018,21 +1166,33 @@ async def _report_spool_usage_split_by_tray_changes(
                 slot_materials_out[slot_id] = spool_material
 
             try:
-                await client.use_spool(spool_id_to_use, round(segment_grams, 2))
-                logger.info(
-                    "[SPOOLMAN] %s: slot %s seg %s tray=%d: %.2fg -> spool %s (via %s)",
-                    method_label,
-                    slot_id,
-                    seg_idx,
-                    tray_global,
-                    segment_grams,
-                    spool_id_to_use,
-                    resolution_path,
-                )
-                spools_updated += 1
-                if cost_out is not None:
-                    cost_out.add(round(segment_grams, 2), spool_obj, f"Split slot {slot_id} seg {seg_idx}")
+                ledger_key = usage_ledger.segment_key(slot_id, seg_idx) if usage_ledger is not None else None
+                if usage_ledger is not None and ledger_key in usage_ledger.booked:
+                    logger.info("[SPOOLMAN] Split slot %s seg %s already booked, skipping on retry", slot_id, seg_idx)
+                    spools_updated += 1
+                else:
+                    charged_now = await _charge_spool(
+                        client, usage_ledger, spool_id_to_use, round(segment_grams, 2), ledger_key
+                    )
+                    logger.info(
+                        "[SPOOLMAN] %s: slot %s seg %s tray=%d: %.2fg -> spool %s (via %s)%s",
+                        method_label,
+                        slot_id,
+                        seg_idx,
+                        tray_global,
+                        segment_grams,
+                        spool_id_to_use,
+                        resolution_path,
+                        "" if charged_now else " (already confirmed in Spoolman, skipped the debit)",
+                    )
+                    spools_updated += 1
+                    if usage_ledger is not None and ledger_key is not None:
+                        usage_ledger.booked.add(ledger_key)
+                    if cost_out is not None and charged_now:
+                        cost_out.add(round(segment_grams, 2), spool_obj, f"Split slot {slot_id} seg {seg_idx}")
             except (SpoolmanNotFoundError, SpoolmanClientError, SpoolmanUnavailableError) as exc:
+                if usage_ledger is not None and ledger_key is not None:
+                    usage_ledger.note_failure(ledger_key, exc)
                 logger.warning(
                     "[SPOOLMAN] Split slot %s seg %s: failed to record usage for spool %s: %s",
                     slot_id,
@@ -1192,7 +1352,7 @@ async def _report_partial_usage(
 
                 if not density:
                     props = filament_properties.get(str(slot_id), filament_properties.get(slot_id, {}))
-                    density = props.get("density", 1.24)
+                    density = props.get("density", DEFAULT_FILAMENT_DENSITY)
                     logger.debug("[SPOOLMAN] Using fallback density %s for slot %s", density, slot_id)
 
                 grams_used = round(mm_to_grams(mm_used, diameter, density), 2)
@@ -1261,10 +1421,20 @@ async def report_usage(printer_id: int, archive_id: int):
        ``start_remain - current_remain``, multiply by the resolved
        Spoolman filament's reference weight, and write the delta. Mirrors
        ``usage_tracker.on_print_complete`` Path 2 (line 517).
+
+    The tracking row is an **outbox** (T7b-01): it is deleted only after
+    the report is confirmed. When Spoolman is unreachable or a booking
+    fails transiently, the row is kept with ``report_state="pending"``
+    (attempt counted) and reprocessed by :func:`retry_pending_reports`,
+    which re-attempts only the keys the ledger has not confirmed. Bookings
+    Spoolman rejects outright (4xx, e.g. a debit that would drive
+    ``remaining_weight`` negative) are poisoned on the ledger and the row
+    is discarded with a loud warning — never silently. See
+    ``_UsageLedger`` and ``_charge_spool``.
     """
     async with async_session() as db:
         from backend.app.api.routes.settings import get_setting
-        from backend.app.models.active_print_spoolman import ActivePrintSpoolman
+        from backend.app.models.active_print_spoolman import SPOOLMAN_REPORT_STATE_PENDING, ActivePrintSpoolman
 
         # Get tracking data stored at print start
         result = await db.execute(
@@ -1292,22 +1462,68 @@ async def report_usage(printer_id: int, archive_id: int):
         tray_now_at_start = getattr(tracking, "tray_now_at_start", None)
         printer_serial = await _get_printer_serial(printer_id)
 
-        # Delete tracking row (we're done with it)
-        await db.delete(tracking)
-        await db.commit()
+        # The stale comment here used to announce the row's deletion — which
+        # happened right here, historically (T7b-01). The row is an outbox
+        # now: it survives until the report is confirmed, is kept "pending"
+        # for the retry sweep on transient failures, and is discarded loudly
+        # on terminal refusals.
+        report_state = getattr(tracking, "report_state", None)
+        report_attempts = int(getattr(tracking, "report_attempts", 0) or 0)
+        booked_keys_raw = getattr(tracking, "reported_keys", None) or []
 
         if not filament_usage and not tray_remain_start:
             logger.debug("[SPOOLMAN] No usage data or remain-snapshot for archive %s", archive_id)
+            await db.delete(tracking)
+            await db.commit()
             return
 
-        # Check if Spoolman is enabled
+        # Check if Spoolman is enabled — a disabled integration has nothing
+        # it will ever report to, so the row is retired (same outcome as
+        # before, just after the cheap checks instead of before them).
         spoolman_enabled = await get_setting(db, "spoolman_enabled")
         if not spoolman_enabled or spoolman_enabled.lower() != "true":
+            logger.info(
+                "[SPOOLMAN] Spoolman disabled at completion for archive %s — discarding tracking row un-reported",
+                archive_id,
+            )
+            await db.delete(tracking)
+            await db.commit()
             return
+
+        if report_state == SPOOLMAN_REPORT_STATE_PENDING and report_attempts >= SPOOLMAN_REPORT_MAX_ATTEMPTS:
+            logger.warning(
+                "[SPOOLMAN] Archive %s: usage report gave up after %d attempts — discarding tracking "
+                "row with %d unconfirmed booking(s) (%s)",
+                archive_id,
+                report_attempts,
+                len(booked_keys_raw),
+                getattr(tracking, "report_error", "") or "unknown error",
+            )
+            await db.delete(tracking)
+            await db.commit()
+            return
+
+        ledger = _UsageLedger(
+            archive_id=archive_id,
+            retry=report_attempts > 0,
+            booked={str(k) for k in booked_keys_raw},
+        )
 
         client = await _get_spoolman_client_with_fallback()
         if not client:
-            logger.warning("[SPOOLMAN] Not reachable for usage reporting")
+            logger.warning(
+                "[SPOOLMAN] Not reachable for usage reporting for archive %s — row kept for retry "
+                "(T7b-01 outbox, attempt %d/%d)",
+                archive_id,
+                report_attempts + 1,
+                SPOOLMAN_REPORT_MAX_ATTEMPTS,
+            )
+            tracking.report_state = SPOOLMAN_REPORT_STATE_PENDING
+            tracking.report_attempts = report_attempts + 1
+            tracking.report_error = "unreachable"
+            tracking.report_last_started_at = time.time()
+            tracking.reported_keys = sorted(ledger.booked)
+            await db.commit()
             return
 
         # Consult the live printer state for the tray-change log written by
@@ -1428,6 +1644,7 @@ async def report_usage(printer_id: int, archive_id: int):
                     slot_colors_out=slot_colors,
                     slot_materials_out=slot_materials,
                     cost_out=print_cost,
+                    usage_ledger=ledger,
                 )
                 spools_updated += split_updated
                 handled_global_tray_ids |= split_handled
@@ -1445,6 +1662,7 @@ async def report_usage(printer_id: int, archive_id: int):
                     slot_colors_out=slot_colors,
                     slot_materials_out=slot_materials,
                     cost_out=print_cost,
+                    usage_ledger=ledger,
                 )
                 # Track which physical slots the 3MF path already covered so
                 # Path 2 doesn't double-charge them.
@@ -1478,6 +1696,8 @@ async def report_usage(printer_id: int, archive_id: int):
                 slot_colors_out=slot_colors,
                 slot_materials_out=slot_materials,
                 cost_out=print_cost,
+                usage_ledger=ledger,
+                ams_trays=ams_trays,
             )
             spools_updated += fallback_updates
 
@@ -1485,6 +1705,58 @@ async def report_usage(printer_id: int, archive_id: int):
             logger.info("[SPOOLMAN] Archive %s: no spools updated", archive_id)
         else:
             logger.info("[SPOOLMAN] Archive %s: updated %s spool(s)", archive_id, spools_updated)
+
+        # --- Outbox outcome (T7b-01) ------------------------------------
+        # After the booking runs the row's fate is decided from the ledger:
+        # transient failures survive as "pending" for the retry sweep, a
+        # wholly refused report is discarded loudly, success deletes the row.
+        if ledger.failed_transient:
+            unresolved = ", ".join(ledger.failed_transient)
+            if report_attempts + 1 >= SPOOLMAN_REPORT_MAX_ATTEMPTS:
+                logger.warning(
+                    "[SPOOLMAN] Archive %s: usage report gave up after %d attempts — "
+                    "discarding tracking row with unconfirmed booking(s): %s",
+                    archive_id,
+                    report_attempts + 1,
+                    unresolved,
+                )
+                await db.delete(tracking)
+                await db.commit()
+            else:
+                logger.warning(
+                    "[SPOOLMAN] Archive %s: %d booking(s) could not be charged (%s) — row kept in "
+                    "'pending' for retry (%d/%d attempts)",
+                    archive_id,
+                    len(ledger.failed_transient),
+                    unresolved,
+                    report_attempts + 1,
+                    SPOOLMAN_REPORT_MAX_ATTEMPTS,
+                )
+                tracking.report_state = SPOOLMAN_REPORT_STATE_PENDING
+                tracking.report_attempts = report_attempts + 1
+                tracking.report_error = f"transient: {unresolved}"
+                tracking.report_last_started_at = time.time()
+                tracking.reported_keys = sorted(ledger.booked)
+                await db.commit()
+        elif ledger.failed_terminal:
+            logger.warning(
+                "[SPOOLMAN] Archive %s: Spoolman rejected %d booking(s) outright (%s; likely a negative "
+                "remaining weight or a deleted spool) — discarding tracking row permanently (reported keys: %s)",
+                archive_id,
+                len(ledger.failed_terminal),
+                ", ".join(ledger.failed_terminal),
+                ", ".join(sorted(ledger.booked)) or "none",
+            )
+            await db.delete(tracking)
+            await db.commit()
+        else:
+            await db.delete(tracking)
+            await db.commit()
+            logger.info(
+                "[SPOOLMAN] Archive %s: usage confirmed (%d booking(s)); tracking row deleted",
+                archive_id,
+                len(ledger.booked),
+            )
 
         # Stamp the archive's filament colour from the matched Spoolman spools
         # so it reflects the curated inventory colour, not the slicer's 3MF
@@ -1573,6 +1845,8 @@ async def _report_remain_delta_for_slots(
     slot_colors_out: dict[int, str] | None = None,
     slot_materials_out: dict[int, str] | None = None,
     cost_out: _PrintCost | None = None,
+    usage_ledger: _UsageLedger | None = None,
+    ams_trays: dict[int, dict] | None = None,
 ) -> int:
     """AMS remain%-delta path: write ``(start - current) * filament.weight``
     grams to Spoolman for slots the 3MF path didn't cover.
@@ -1649,10 +1923,40 @@ async def _report_remain_delta_for_slots(
             )
             continue  # No consumption captured at AMS granularity, or refilled
 
-        spool_id = await _resolve_spool_id_via_slot_assignment(printer_id, ams_id, tray_id)
+        # T7b-11: an RFID-linked spool (tray_uuid or tag_uid published by the
+        # printer into ams_trays) must be charged here even without a slot
+        # assignment row — previously this path credited only the local
+        # spoolman_slot_assignments table, so an NFC-linked spool was charged
+        # with 3MF prints but not when the 3MF was missing. The deterministic
+        # fallback tag is deliberately NOT used here: extra.tag holding a
+        # slot's fallback tag is what the #1457/#1459 cleanup exists to clear,
+        # and charging against it would credit whatever spool last sat in
+        # that slot.
+        spool_id = None
+        resolution_path = ""
+        tray_info = (ams_trays or {}).get(global_tray_id) or {}
+        for raw_tag in (tray_info.get("tray_uuid") or "", tray_info.get("tag_uid") or ""):
+            tag = (raw_tag or "").strip()
+            if tag and _is_non_zero_identifier(tag):
+                by_tag = None
+                try:
+                    by_tag = await client.find_spool_by_tag(tag)
+                except Exception as exc:  # noqa: BLE001 — a failed tag lookup must not break the delta path
+                    logger.debug("[SPOOLMAN] AMS%d-T%d: find_spool_by_tag failed: %s", ams_id, tray_id, exc)
+                # isinstance guard: a mocked/half-implemented client can
+                # return something truthy that is not a spool dict.
+                if isinstance(by_tag, dict) and by_tag.get("id"):
+                    spool_id = by_tag["id"]
+                    resolution_path = "tag"
+                    break
+        if spool_id is None:
+            spool_id = await _resolve_spool_id_via_slot_assignment(printer_id, ams_id, tray_id)
+            if spool_id is not None:
+                resolution_path = "slot-assignment"
         if spool_id is None:
             logger.info(
-                "[SPOOLMAN] AMS%d-T%d: consumed %d%% but has no Spoolman slot assignment, nothing charged",
+                "[SPOOLMAN] AMS%d-T%d: consumed %d%% but resolves to no Spoolman spool (tag, slot assignment), "
+                "nothing charged",
                 ams_id,
                 tray_id,
                 delta_pct,
@@ -1681,18 +1985,33 @@ async def _report_remain_delta_for_slots(
         grams_used = round((delta_pct / 100.0) * ref_weight, 2)
         if grams_used <= 0:
             continue
+        ledger_key = usage_ledger.delta_key(slot_key) if usage_ledger is not None else None
+        if usage_ledger is not None and ledger_key in usage_ledger.booked:
+            logger.info("[SPOOLMAN] AMS%d-T%d: delta already booked, skipping on retry", ams_id, tray_id)
+            continue
         try:
-            await client.use_spool(spool_id, grams_used)
-        except Exception as exc:  # noqa: BLE001
+            charged_now = await _charge_spool(client, usage_ledger, spool_id, grams_used, ledger_key)
+            if usage_ledger is not None and ledger_key is not None:
+                usage_ledger.booked.add(ledger_key)
+        except (SpoolmanNotFoundError, SpoolmanClientError, SpoolmanUnavailableError) as exc:
+            if usage_ledger is not None and ledger_key is not None:
+                usage_ledger.note_failure(ledger_key, exc)
             logger.warning(
                 "[SPOOLMAN] AMS%d-T%d: use_spool(%s, %.2fg) failed: %s", ams_id, tray_id, spool_id, grams_used, exc
             )
             continue
 
         spools_updated += 1
+        if not charged_now:
+            logger.info(
+                "[SPOOLMAN] Archive %s AMS%d-T%d: delta already confirmed in Spoolman, debited nothing extra",
+                archive_id,
+                ams_id,
+                tray_id,
+            )
         # ``spool`` here is the full row fetched above for its net weight,
         # so the price is already in hand (#2591).
-        if cost_out is not None:
+        if cost_out is not None and charged_now:
             cost_out.add(grams_used, spool, f"AMS{ams_id}-T{tray_id}")
         # No 3MF slot_id for this path — use the AMS slot key so the maps can
         # still be inspected by callers if needed. The archive rewrites
@@ -1708,7 +2027,7 @@ async def _report_remain_delta_for_slots(
             if material:
                 slot_materials_out[-(global_tray_id + 1)] = material
         logger.info(
-            "[SPOOLMAN] Archive %s AMS%d-T%d: %.2fg via remain-delta (%d%% of %.0fg) -> spool %s",
+            "[SPOOLMAN] Archive %s AMS%d-T%d: %.2fg via remain-delta (%d%% of %.0fg) -> spool %s (via %s)",
             archive_id,
             ams_id,
             tray_id,
@@ -1716,6 +2035,7 @@ async def _report_remain_delta_for_slots(
             delta_pct,
             ref_weight,
             spool_id,
+            resolution_path or "unknown",
         )
     if not_in_print:
         logger.info(
@@ -1788,9 +2108,9 @@ async def _apply_spool_cost_to_archive(db, archive_id: int, print_cost: _PrintCo
         # the least important thing this pass produces.
         try:
             _setting = await get_setting(db, "default_filament_cost")
-            default_cost_per_kg = float(_setting) if _setting else 25.0
+            default_cost_per_kg = float(_setting) if _setting else DEFAULT_FILAMENT_COST_PER_KG
         except (TypeError, ValueError):
-            default_cost_per_kg = 25.0
+            default_cost_per_kg = DEFAULT_FILAMENT_COST_PER_KG
         if default_cost_per_kg > 0:
             total += (unpriced_grams / 1000.0) * default_cost_per_kg
 
@@ -1901,3 +2221,55 @@ async def _apply_spool_types_to_archive(
         )
         archive.filament_type = joined
         await db.commit()
+
+
+async def retry_pending_reports(printer_id: int | None = None) -> int:
+    """Work the usage-report outbox: re-report rows Spoolman could not confirm.
+
+    The completion path keeps its tracking row alive ("pending", T7b-01)
+    when Spoolman is unreachable or a booking fails transiently; this sweep
+    re-runs those reports, honouring per-row backoff and the attempt ceiling.
+    Called from the print-completion background task (same printer) and, as
+    a fire-and-forget fallback, from the next print start of the same
+    printer (``store_print_data``) — deliberately no new periodic job: an
+    outbox entry older than the printer's next print is exactly the "not
+    still" rescue the finding asked for.
+
+    Returns the number of rows a re-report was attempted for. Never raises:
+    one broken row must not strand the others.
+    """
+    from backend.app.api.routes.settings import get_setting
+    from backend.app.models.active_print_spoolman import SPOOLMAN_REPORT_STATE_PENDING, ActivePrintSpoolman
+
+    async with async_session() as db:
+        spoolman_enabled = await get_setting(db, "spoolman_enabled")
+        if not spoolman_enabled or spoolman_enabled.lower() != "true":
+            return 0
+
+        stmt = select(ActivePrintSpoolman).where(ActivePrintSpoolman.report_state == SPOOLMAN_REPORT_STATE_PENDING)
+        if printer_id is not None:
+            stmt = stmt.where(ActivePrintSpoolman.printer_id == printer_id)
+        rows = (await db.execute(stmt)).scalars().all()
+
+        now = time.time()
+        due = [
+            row
+            for row in rows
+            if now - (getattr(row, "report_last_started_at", None) or 0.0)
+            >= _report_backoff_seconds(int(getattr(row, "report_attempts", 0) or 0))
+        ]
+        if not due:
+            return 0
+        targets = [(getattr(row, "printer_id", None), getattr(row, "archive_id", None)) for row in due]
+
+    for printer, archive in targets:
+        if printer is None or archive is None:
+            continue
+        try:
+            logger.info("[SPOOLMAN] Retry outbox: re-reporting usage for printer=%s archive=%s", printer, archive)
+            await report_usage(printer, archive)
+        except Exception as exc:  # noqa: BLE001 — one row must not strand the others
+            logger.warning(
+                "[SPOOLMAN] Retry outbox: report for printer=%s archive=%s failed: %s", printer, archive, exc
+            )
+    return len(targets)

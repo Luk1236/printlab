@@ -66,8 +66,28 @@ def _make_queue_item(ams_mapping=None, status="printing", plate_id=None):
     return item
 
 
+def _is_dml_statement(statement) -> bool:
+    """True for UPDATE/INSERT/DELETE constructs (e.g. the T7a-04 accumulator)."""
+    return type(statement).__name__.lower().startswith(("update", "insert", "delete"))
+
+
+def _dml_result():
+    """A MagicMock result DML statements get without consuming a sequence slot."""
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    result.scalar.return_value = None
+    result.scalars.return_value.first.return_value = None
+    result.scalars.return_value.all.return_value = []
+    result.rowcount = 1
+    return result
+
+
 def _mock_db_execute(*return_values):
-    """Create a mock db with execute() that returns values in sequence."""
+    """Create a mock db with execute() that returns values in sequence.
+
+    DML statements (UPDATE/INSERT/DELETE, e.g. the T7a-04 weight accumulator)
+    pass through without consuming a sequence slot.
+    """
     db = AsyncMock()
     results = []
     for val in return_values:
@@ -84,6 +104,9 @@ def _mock_db_sequential(responses):
     call_count = [0]
 
     async def mock_execute(*args, **kwargs):
+        statement = args[0] if args else None
+        if _is_dml_statement(statement):
+            return _dml_result()
         idx = call_count[0]
         call_count[0] += 1
         result = MagicMock()

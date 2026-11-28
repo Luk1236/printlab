@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -10,6 +10,23 @@ class Spool(Base):
     """Spool inventory item for tracking filament spools and their properties."""
 
     __tablename__ = "spool"
+
+    # Ein RFID-Tag gehört zu genau einer aktiven Spule (#T7c-02). Partiell
+    # (nicht archivierte Zeilen, NULL ausgeschlossen): archivierte Rollen
+    # dürfen denselben Tag noch tragen, bis beim nächsten link-tag der
+    # Konfliktcheck ihn von dort räumt — der link-tag-Pfad, der Bulk-Create
+    # und der RFID-Auto-Link prüfen vorher alle gegen genau dieselbe Menge.
+    # Für Bestandsdatenbanken ist das Index-SQL im Datenbank-Migrationspfad
+    # nachzuziehen (CREATE UNIQUE INDEX ... WHERE archived_at IS NULL).
+    __table_args__ = (
+        Index(
+            "uq_spool_tag_uid_active",
+            "tag_uid",
+            unique=True,
+            sqlite_where=text("tag_uid IS NOT NULL AND archived_at IS NULL"),
+            postgresql_where=text("tag_uid IS NOT NULL AND archived_at IS NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     material: Mapped[str] = mapped_column(String(50))  # PLA, PETG, ABS, etc.

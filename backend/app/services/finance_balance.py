@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.finance import CostCenter, UserWallet, WalletTransaction
 from backend.app.models.settings import Settings as AppSettingModel
 from backend.app.schemas.settings import AppSettings as AppSettingsSchema
+from backend.app.utils.money import as_float
 
 
 async def resolve_configured_currency(db: AsyncSession) -> str:
@@ -60,7 +61,7 @@ async def calculate_personal_balance(db: AsyncSession, user_id: int) -> float:
             personal_balance_condition(user_id),
         )
     )
-    return round(float(result.scalar_one() or 0.0), 2)
+    return as_float(result.scalar_one() or 0.0)
 
 
 async def is_personal_transaction(db: AsyncSession, user_id: int, cost_center_id: int | None) -> bool:

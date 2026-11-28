@@ -33,7 +33,9 @@ class TestInventoryCsvExport:
         assert response.status_code == 200, response.text
         assert response.headers["content-type"].startswith("text/csv")
         body = response.text
-        lines = body.strip().splitlines()
+        # Export writes UTF-8 with BOM so Excel decodes it as UTF-8 (#T7c-04).
+        assert body.startswith("\ufeff")
+        lines = body.lstrip("\ufeff").strip().splitlines()
         # Header row uses the fixed schema.
         assert lines[0].split(",")[0] == "material"
         assert "rgba" in lines[0]

@@ -136,12 +136,16 @@ def _mock_db_sequential(responses):
 
     async def mock_execute(*args, **kwargs):
         idx = call_count[0]
-        call_count[0] += 1
         result = MagicMock()
-        if idx < len(responses):
-            result.scalar_one_or_none.return_value = responses[idx]
-        else:
-            result.scalar_one_or_none.return_value = None
+        if not getattr(args[0], "is_dml", False):
+            # SELECT: consume one ordered response. DML (the weight_used
+            # accumulator UPDATE, T7a-04) carries no row and must not shift
+            # the response sequence.
+            call_count[0] += 1
+            if idx < len(responses):
+                result.scalar_one_or_none.return_value = responses[idx]
+            else:
+                result.scalar_one_or_none.return_value = None
         return result
 
     db.execute = mock_execute
@@ -568,9 +572,13 @@ class TestCostAggregation:
         call_count = [0]
 
         async def mock_execute(*args, **kwargs):
+            result = MagicMock()
+            if getattr(args[0], "is_dml", False):
+                # DML (the weight_used accumulator UPDATE, T7a-04) carries no
+                # result row and must not shift the response sequence.
+                return result
             idx = call_count[0]
             call_count[0] += 1
-            result = MagicMock()
             if idx < len(responses):
                 method, value = responses[idx]
                 if method == "scalar":
@@ -654,9 +662,13 @@ class TestCostAggregation:
         call_count = [0]
 
         async def mock_execute(*args, **kwargs):
+            result = MagicMock()
+            if getattr(args[0], "is_dml", False):
+                # DML (the weight_used accumulator UPDATE, T7a-04) carries no
+                # result row and must not shift the response sequence.
+                return result
             idx = call_count[0]
             call_count[0] += 1
-            result = MagicMock()
             if idx < len(responses):
                 method, value = responses[idx]
                 result.scalar.return_value = value
@@ -734,9 +746,13 @@ class TestCostAggregation:
         call_count = [0]
 
         async def mock_execute(*args, **kwargs):
+            result = MagicMock()
+            if getattr(args[0], "is_dml", False):
+                # DML (the weight_used accumulator UPDATE, T7a-04) carries no
+                # result row and must not shift the response sequence.
+                return result
             idx = call_count[0]
             call_count[0] += 1
-            result = MagicMock()
             if idx < len(responses):
                 _, value = responses[idx]
                 result.scalar.return_value = value
@@ -820,9 +836,13 @@ class TestCostAggregation:
         call_count = [0]
 
         async def mock_execute(*args, **kwargs):
+            result = MagicMock()
+            if getattr(args[0], "is_dml", False):
+                # DML (the weight_used accumulator UPDATE, T7a-04) carries no
+                # result row and must not shift the response sequence.
+                return result
             idx = call_count[0]
             call_count[0] += 1
-            result = MagicMock()
             if idx < len(responses):
                 _, value = responses[idx]
                 result.scalar.return_value = value

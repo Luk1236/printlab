@@ -97,3 +97,28 @@ def extract_member_limited(zf: zipfile.ZipFile, name: str, dest: Path, *, max_by
         dest.unlink(missing_ok=True)
         raise
     return total
+
+
+def iter_member_lines(
+    zf: zipfile.ZipFile,
+    name: str | zipfile.ZipInfo,
+    *,
+    max_bytes: int | None = None,
+):
+    """Einen Zip-Teil **zeilenweise** als Text liefern, ohne ihn komplett in den Speicher zu lesen (T7a-02).
+
+    Für Textformate von beträchtlicher Größe, deren Zeilen selbst klein sind — das eingebettete G-code
+    einer Platte, das bis 768 MB fassen darf, aber nicht mehr als ein paar hundert Byte je Zeile schreibt.
+    ``read_member`` müsste dafür das ganze Teil dekodieren, bevor die erste Zeile geparst wird.
+
+    Prüft die deklarierte Größe vorher gegen dieselbe Grenze wie :func:`read_member` (``*max_bytes*``
+    überschreibt sie) und wirft :class:`ZipLimitError`, bevor etwas entpackt wird. Zeilen enden auf
+    ``"\\n"``; das Dekodieren folgt mit ``errors="ignore"`` dem bisherigen :func:`read_member`-Verhalten.
+    """
+    info = name if isinstance(name, zipfile.ZipInfo) else zf.getinfo(name)
+    limit = member_limit(info.filename) if max_bytes is None else max_bytes
+    if info.file_size > limit:
+        raise ZipLimitError(f"{info.filename!r} unpacks to {info.file_size} bytes, limit is {limit}")
+    with zf.open(info) as src:
+        for raw in src:
+            yield raw.decode("utf-8", errors="ignore")

@@ -1245,13 +1245,15 @@ class TestArchivesAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_print_log_thumbnail_route_lazy_nulls_missing_file(
+    async def test_print_log_thumbnail_route_keeps_stored_path_on_missing_file(
         self, async_client: AsyncClient, archive_factory, printer_factory, db_session
     ):
-        """#1348 follow-up: GET /print-log/{id}/thumbnail self-heals when the
-        thumbnail_path on a log entry points at a missing file (failed print
-        whose thumbnail was never written, or a stale path that escaped the
-        delete-time cleanup)."""
+        """T7a-08: GET /print-log/{id}/thumbnail must not write to the database.
+
+        When the stored thumbnail_path points at a missing file the route
+        answers 404 and logs a warning; the stored path stays untouched (a GET
+        is not a self-heal — the eager cleanup on delete and the failed-print
+        path own that responsibility)."""
         from sqlalchemy import select
 
         from backend.app.models.print_log import PrintLogEntry
@@ -1266,12 +1268,14 @@ class TestArchivesAPI:
         await db_session.commit()
 
         # Auth is disabled in the integration test config, so the stream-token
-        # guard is bypassed — the route runs the lazy-NULL branch directly.
+        # guard is bypassed — the route runs the missing-file branch directly.
         resp = await async_client.get(f"/api/v1/print-log/{run.id}/thumbnail")
         assert resp.status_code == 404
 
         await db_session.refresh(run)
-        assert run.thumbnail_path is None, "missing file must self-heal to NULL"
+        assert run.thumbnail_path == "archives/missing/never_written/thumbnail.png", (
+            "a GET must not rewrite the database (T7a-08: no side effects in reads)"
+        )
 
     @pytest.mark.asyncio
     @pytest.mark.integration

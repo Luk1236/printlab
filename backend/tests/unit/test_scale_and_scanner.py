@@ -1,4 +1,13 @@
-"""Unit-Tests für HX711 Spulen-Wägezelle und Handscanner-Workflow (Phase 21)."""
+"""Unit-Tests für HX711 Spulen-Wägezelle und Handscanner-Workflow (Phase 21).
+
+T7d-01/T7d-02: sowohl der HX711-Waagen-Stub als auch der Handscanner-Stub
+stehen hinter Einstellungs-Schaltern (``scale_stub_enabled`` /
+``scanner_stub_enabled``, jeweils Standard: aus). Ausgeschaltet antworten die
+Endpunkte mit 503 und es entsteht kein Erfolg und kein Datenbankeintrag;
+eingeschaltet tragen die Antworten ``simulated: true``. Die
+Preflight-Prüfung ("can_safely_print") meldet ohne echte Hardware **nie**
+True.
+"""
 
 import pytest
 from httpx import AsyncClient
@@ -46,19 +55,23 @@ def test_read_spool_net_weight() -> None:
     assert res["net_filament_grams"] == 770.0
 
 
-def test_spool_preflight_verification() -> None:
-    # Ausreichend Material: 400g benötigt, 770g vorhanden -> OK
+def test_spool_preflight_is_never_safe_without_real_hardware() -> None:
+    """T7d-02: ohne echte Wägezelle gibt die Preflight-Prüfung nie „safe“."""
     ok_res = verify_job_filament_preflight(
         required_grams=400.0,
         spool_type="bambu_reusable",
         safety_margin_grams=15.0,
         mock_gross_grams=1000.0,
     )
-    assert ok_res["can_safely_print"] is True
-    assert ok_res["deficit_grams"] == 0.0
-    assert ok_res["warning"] is None
+    # Selbst mit scheinbar ausreichend Material auf der (simulierten) Spule
+    # gilt: keine echte Hardware → keine Freigabe, sondern neutrales Ergebnis
+    # mit Grund.
+    assert ok_res["can_safely_print"] is False
+    assert ok_res["hardware_available"] is False
+    assert ok_res["simulated"] is True
+    assert "Keine echte Wägezelle" in ok_res["warning"]
 
-    # Zu wenig Material: 800g benötigt (+ 10g Puffer = 810g), aber nur 770g da
+    # Auch ein (simulierter) Mangel bleibt ein Mangel — aber nie eine Freigabe.
     fail_res = verify_job_filament_preflight(
         required_grams=800.0,
         spool_type="bambu_reusable",
@@ -66,47 +79,100 @@ def test_spool_preflight_verification() -> None:
         mock_gross_grams=1000.0,
     )
     assert fail_res["can_safely_print"] is False
-    assert fail_res["deficit_grams"] == 40.0
-    assert "Filamentmangel" in fail_res["warning"]
+    assert "Keine echte Wägezelle" in fail_res["warning"]
 
 
-def test_handheld_scanner_workflows() -> None:
-    # 1. Spule
+def test_handheld_scanner_classifies_without_fabricated_inventory() -> None:
+    """Ohne Simulation liefert der Scanner nur die Klassifikation (T7d-01)."""
     s_res = process_barcode_input("SPOOL-10482")
     assert s_res["action_type"] == "spool_identify"
-    assert s_res["matched_entity"]["spool_id"] == "10482"
+    assert s_res["matched_entity"] == {"spool_id": "10482"}
+    assert "remaining_grams" not in s_res["matched_entity"]
+    assert "simulated" not in s_res
 
-    # 2. Druckauftrag
-    j_res = process_barcode_input("JOB-82910482")
-    assert j_res["action_type"] == "job_inspect"
-    assert j_res["matched_entity"]["job_id"] == "82910482"
-
-    # 3. Bestellung
-    o_res = process_barcode_input("ORD-2026-0091")
-    assert o_res["action_type"] == "order_update"
-    assert o_res["matched_entity"]["new_status"] == "PACKED"
-
-    # 4. Spoolman Nummer
     num_res = process_barcode_input("42")
     assert num_res["action_type"] == "spool_identify"
-    assert num_res["matched_entity"]["spool_id"] == "42"
+    assert num_res["matched_entity"] == {"spool_id": "42"}
 
-    # Slot-Zuweisung
-    assign = assign_spool_to_printer_slot(spool_id="10482", printer_id="P1", tray_slot=2)
+    o_res = process_barcode_input("ORD-2026-0091")
+    assert o_res["action_type"] == "order_update"
+    assert o_res["matched_entity"] == {"order_id": "2026-0091"}
+
+
+def test_handheld_scanner_simulated_mode_is_marked() -> None:
+    """Mit Simulation bleiben die Demo-Daten, aber ausdrücklich markiert."""
+    s_res = process_barcode_input("SPOOL-10482", simulated=True)
+    assert s_res["simulated"] is True
+    assert s_res["matched_entity"]["spool_id"] == "10482"
+
+    assign = assign_spool_to_printer_slot(spool_id="10482", printer_id="P1", tray_slot=2, simulated=True)
     assert assign["success"] is True
+    assert assign["simulated"] is True
     assert assign["tray_slot"] == 2
 
 
+def test_handheld_scanner_slot_assignment_rejected_without_simulated() -> None:
+    """T7d-01: ohne Simulation wird kein „Erfolg“ gemeldet."""
+    with pytest.raises(ValueError):
+        assign_spool_to_printer_slot(spool_id="10482", printer_id="P1", tray_slot=2)
+
+
 @pytest.mark.asyncio
-async def test_scale_and_scanner_api_endpoints(async_client: AsyncClient) -> None:
+async def test_scale_and_scanner_api_endpoints_disabled_by_default(async_client: AsyncClient) -> None:
+    """Standard (Schalter aus) → 503 mit Handlungsvorschlag; kein Erfolg."""
+    # Scale Status bleibt erreichbar (ehrliche Anzeige), Mess-/Schreibendpunkte nicht.
+    st_resp = await async_client.get("/api/v1/hardware/scale/status")
+    assert st_resp.status_code == 200
+    assert st_resp.json()["stub_enabled"] is False
+
+    t_resp = await async_client.post("/api/v1/hardware/scale/tare")
+    assert t_resp.status_code == 503
+    assert "Waagen-Hardware" in t_resp.json()["detail"]
+
+    r_resp = await async_client.post(
+        "/api/v1/hardware/scale/read-spool",
+        json={"spool_type": "bambu_reusable"},
+    )
+    assert r_resp.status_code == 503
+
+    pf_resp = await async_client.post(
+        "/api/v1/hardware/scale/verify-preflight",
+        json={"required_grams": 120.0, "spool_type": "bambu_reusable"},
+    )
+    assert pf_resp.status_code == 503
+
+    sc_resp = await async_client.post(
+        "/api/v1/hardware/scanner/scan",
+        json={"raw_barcode": "SPOOL:502"},
+    )
+    assert sc_resp.status_code == 503
+    assert "scanner_stub_enabled" in sc_resp.json()["detail"]
+
+    as_resp = await async_client.post(
+        "/api/v1/hardware/scanner/assign-spool-to-slot",
+        json={"spool_id": "502", "printer_id": "P1", "tray_slot": 1},
+    )
+    assert as_resp.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_scale_and_scanner_api_endpoints_enabled(async_client: AsyncClient, db_session) -> None:
+    """Schalter an → Endpunkte antworten, mit simulated: true."""
+    from backend.app.models.settings import Settings
+
+    db_session.add(Settings(key="scanner_stub_enabled", value="true"))
+    db_session.add(Settings(key="scale_stub_enabled", value="true"))
+    await db_session.commit()
+
     # Scale Status
     st_resp = await async_client.get("/api/v1/hardware/scale/status")
     assert st_resp.status_code == 200
-    assert st_resp.json()["is_active"] is True
+    assert st_resp.json()["stub_enabled"] is True
 
     # Scale Tare
     t_resp = await async_client.post("/api/v1/hardware/scale/tare")
     assert t_resp.status_code == 200
+    assert t_resp.json()["simulated"] is True
 
     # Scale Read Spool
     r_resp = await async_client.post(
@@ -115,6 +181,7 @@ async def test_scale_and_scanner_api_endpoints(async_client: AsyncClient) -> Non
     )
     assert r_resp.status_code == 200
     assert "net_filament_grams" in r_resp.json()
+    assert r_resp.json()["simulated"] is True
 
     # Preflight Check
     pf_resp = await async_client.post(
@@ -122,7 +189,10 @@ async def test_scale_and_scanner_api_endpoints(async_client: AsyncClient) -> Non
         json={"required_grams": 120.0, "spool_type": "bambu_reusable"},
     )
     assert pf_resp.status_code == 200
-    assert "can_safely_print" in pf_resp.json()
+    body = pf_resp.json()
+    assert "can_safely_print" in body
+    assert body["simulated"] is True
+    assert body["can_safely_print"] is False  # nie „safe“ ohne echte Waage
 
     # Scanner Scan
     sc_resp = await async_client.post(
@@ -131,6 +201,7 @@ async def test_scale_and_scanner_api_endpoints(async_client: AsyncClient) -> Non
     )
     assert sc_resp.status_code == 200
     assert sc_resp.json()["action_type"] == "spool_identify"
+    assert sc_resp.json()["simulated"] is True
 
     # Scanner Spool Assignment
     as_resp = await async_client.post(
@@ -139,3 +210,66 @@ async def test_scale_and_scanner_api_endpoints(async_client: AsyncClient) -> Non
     )
     assert as_resp.status_code == 200
     assert as_resp.json()["success"] is True
+    assert as_resp.json()["simulated"] is True
+
+
+@pytest.mark.asyncio
+async def test_hardware_simulation_settings_route_roundtrip(async_client: AsyncClient) -> None:
+    """GET/PUT /settings/hardware-simulation writes the stub switches (T7d-01/02)."""
+    resp = await async_client.get("/api/v1/settings/hardware-simulation")
+    assert resp.status_code == 200
+    assert resp.json() == {"scanner_stub_enabled": "false", "scale_stub_enabled": "false"}
+
+    put = await async_client.put(
+        "/api/v1/settings/hardware-simulation",
+        json={"scanner_stub_enabled": True},  # JSON boolean normalises to "true"
+    )
+    assert put.status_code == 200
+    body = put.json()
+    assert body["scanner_stub_enabled"] == "true"
+    assert body["scale_stub_enabled"] == "false"
+
+    # The read side of the stubs follows the switch.
+    sc_resp = await async_client.post(
+        "/api/v1/hardware/scanner/scan",
+        json={"raw_barcode": "SPOOL:502"},
+    )
+    assert sc_resp.status_code == 200
+    assert sc_resp.json()["simulated"] is True
+
+
+@pytest.mark.asyncio
+async def test_scanner_stub_leaves_no_spool_assignment_in_db(async_client: AsyncClient, db_session) -> None:
+    """T7d-01/Regression: der Stub darf keinen Spool-Eintrag in der DB erzeugen."""
+    from sqlalchemy import select
+
+    from backend.app.models.settings import Settings
+    from backend.app.models.spool import Spool
+    from backend.app.models.spool_assignment import SpoolAssignment
+
+    async def _count():
+        result = await db_session.execute(select(SpoolAssignment))
+        return len(list(result.scalars().all()))
+
+    before = await _count()
+
+    # Schalter aus → 503
+    as_resp = await async_client.post(
+        "/api/v1/hardware/scanner/assign-spool-to-slot",
+        json={"spool_id": "502", "printer_id": "P1", "tray_slot": 1},
+    )
+    assert as_resp.status_code == 503
+    assert await _count() == before
+
+    # Schalter an → zwar 200, aber weiterhin kein DB-Eintrag (der Stub ist
+    # ein Stub: er schreibt nichts).
+    db_session.add(Settings(key="scanner_stub_enabled", value="true"))
+    await db_session.commit()
+    as_resp = await async_client.post(
+        "/api/v1/hardware/scanner/assign-spool-to-slot",
+        json={"spool_id": "502", "printer_id": "P1", "tray_slot": 1},
+    )
+    assert as_resp.status_code == 200
+    assert await _count() == before
+    spool_rows = (await db_session.execute(select(Spool))).scalars().all()
+    assert all(not getattr(s, "tag_uid", None) for s in spool_rows)

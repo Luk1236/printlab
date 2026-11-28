@@ -326,7 +326,7 @@ class TestAmsSyncUsesTheSpoolsWeight:
             patch("backend.app.api.routes.spoolman_inventory.printer_manager") as pm,
         ):
             pm.get_status = MagicMock(return_value=state)
-            response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights")
+            response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
 
         assert response.status_code == 200
         assert response.json()["synced"] == 1

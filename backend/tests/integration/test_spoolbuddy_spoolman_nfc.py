@@ -17,6 +17,29 @@ SPOOLBUDDY_API = "/api/v1/spoolbuddy"
 INVENTORY_API = "/api/v1/spoolman/inventory"
 
 
+# --- T7d-03 (test support) ---------------------------------------------------
+#
+# These scenarios were written before SpoolBuddy devices carried their own
+# secret; the tag/scale endpoints now authenticate the reporting device. The
+# fixture below simulates the transitional "legacy devices accepted" state
+# by loading the device without the secret check. Enforcement itself is
+# tested in tests/integration/test_spoolbuddy_device_secret.py.
+
+
+@pytest.fixture(autouse=True)
+def legacy_spoolbuddy_devices(monkeypatch):
+    from sqlalchemy import select
+
+    from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
+
+    async def _allow_legacy_device(device_id, _presented, db):
+        result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
+        device = result.scalar_one_or_none()
+        return device if device is not None else MagicMock()
+
+    monkeypatch.setattr("backend.app.api.routes.spoolbuddy._authenticate_device", _allow_legacy_device)
+
+
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------

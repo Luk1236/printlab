@@ -1,6 +1,5 @@
-import calendar
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+import asyncio
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func, or_, select
@@ -19,7 +18,6 @@ from backend.app.models.finance import (
     WalletTransaction,
     normalize_transaction_type,
 )
-from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.schemas.finance import (
     CostCenterBudgetUpdateRequest,
@@ -44,9 +42,39 @@ from backend.app.services.finance_balance import (
     resolve_configured_currency,
     sync_personal_wallet_balance,
 )
-from backend.app.services.finance_budget import get_cost_center_reserved_map
+from backend.app.services.finance_budget import (
+    get_budget_window_start_utc,
+    get_cost_center_reserved_map,
+)
+from backend.app.utils.money import as_float, money
 
 router = APIRouter(prefix="/finance", tags=["finance"])
+
+# T7d-09: in-process per-wallet serialization. SQLite (the deployment's
+# default) ignores ``with_for_update``, so the write-lock window below is
+# additionally guarded by this asyncio lock; on PostgreSQL the row lock does
+# the cross-process job and this is a harmless no-op on top.
+_wallet_adjustment_locks: dict[int, asyncio.Lock] = {}
+_wallet_adjustment_locks_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _wallet_adjustment_lock(user_id: int) -> asyncio.Lock:
+    """The per-wallet lock for the running event loop.
+
+    asyncio primitives bind to the loop that creates them; carrying one
+    across loops (server restart, per-test loops) raises ``RuntimeError``.
+    The registry is rebuilt when the running loop changes — race-free within
+    one loop because this function awaits nothing.
+    """
+    global _wallet_adjustment_locks, _wallet_adjustment_locks_loop
+    loop = asyncio.get_running_loop()
+    if _wallet_adjustment_locks_loop is not loop:
+        _wallet_adjustment_locks = {}
+        _wallet_adjustment_locks_loop = loop
+    lock = _wallet_adjustment_locks.get(user_id)
+    if lock is None:
+        lock = _wallet_adjustment_locks[user_id] = asyncio.Lock()
+    return lock
 
 
 def _serialize_wallet_transaction(tx: WalletTransaction) -> WalletTransactionResponse:
@@ -69,54 +97,9 @@ def _serialize_wallet_transaction(tx: WalletTransaction) -> WalletTransactionRes
     )
 
 
-def _clamp_day(year: int, month: int, desired_day: int) -> int:
-    return min(max(1, desired_day), calendar.monthrange(year, month)[1])
-
-
-async def _get_budget_window_start_utc(db: AsyncSession) -> datetime:
-    """Resolve monthly budget window start in UTC using configurable reset day/timezone.
-
-    Defaults preserve current behavior: day=1, timezone=UTC.
-    """
-    desired_day = 1
-    tz_name = "UTC"
-
-    result = await db.execute(
-        select(Settings).where(Settings.key.in_(["finance_budget_reset_day", "finance_budget_reset_timezone"]))
-    )
-    for setting in result.scalars().all():
-        if setting.key == "finance_budget_reset_day":
-            try:
-                parsed = int(setting.value)
-                if 1 <= parsed <= 31:
-                    desired_day = parsed
-            except (TypeError, ValueError):
-                pass
-        elif setting.key == "finance_budget_reset_timezone":
-            value = (setting.value or "").strip()
-            if value:
-                tz_name = value
-
-    try:
-        tz = ZoneInfo(tz_name)
-    except ZoneInfoNotFoundError:
-        tz = timezone.utc
-
-    now_local = datetime.now(tz)
-    current_month_reset_day = _clamp_day(now_local.year, now_local.month, desired_day)
-
-    if now_local.day >= current_month_reset_day:
-        start_local = datetime(now_local.year, now_local.month, current_month_reset_day, tzinfo=tz)
-    else:
-        prev_year = now_local.year
-        prev_month = now_local.month - 1
-        if prev_month == 0:
-            prev_month = 12
-            prev_year -= 1
-        prev_month_reset_day = _clamp_day(prev_year, prev_month, desired_day)
-        start_local = datetime(prev_year, prev_month, prev_month_reset_day, tzinfo=tz)
-
-    return start_local.astimezone(timezone.utc)
+# T7d-13: the budget-window helper lives in ``services/finance_budget`` now
+# (one implementation, ``get_budget_window_start_utc``); the former duplicate
+# (``_clamp_day`` + local copy of the same query) was removed from here.
 
 
 async def _get_cost_center_usage_maps(
@@ -138,7 +121,7 @@ async def _get_cost_center_usage_maps(
         .group_by(WalletTransaction.cost_center_id)
     )
 
-    budget_window_start_utc = await _get_budget_window_start_utc(db)
+    budget_window_start_utc = await get_budget_window_start_utc(db)
 
     month_rows = await db.execute(
         select(WalletTransaction.cost_center_id, func.coalesce(func.sum(spend_expr), 0.0))
@@ -351,13 +334,55 @@ async def _create_wallet_adjustment(
     if cost_center_id is not None:
         await _get_cost_center_or_404(db, cost_center_id)
 
-    wallet = await _get_or_create_wallet(db, target_user_id)
+    # T7d-09: the whole read-check-write cycle runs inside the per-wallet
+    # lock and with the wallet row locked (``with_for_update`` ignored by
+    # SQLite, a real row lock on PostgreSQL), so two concurrent withdrawals
+    # can no longer both pass the balance check from the same stale balance.
+    # The previously duplicated cost-center branch (``func.sum`` + check,
+    # same TOCTOU) is locked through the same window via its balance rebuild.
+    async with _wallet_adjustment_lock(target_user_id):
+        return await _create_wallet_adjustment_locked(
+            db,
+            target_user_id=target_user_id,
+            actor_user_id=actor_user_id,
+            amount=amount,
+            transaction_type=transaction_type,
+            description=description,
+            cost_center_id=cost_center_id,
+        )
+
+
+async def _create_wallet_adjustment_locked(
+    db: AsyncSession,
+    *,
+    target_user_id: int,
+    actor_user_id: int,
+    amount: float,
+    transaction_type: str,
+    description: str | None,
+    cost_center_id: int | None,
+) -> WalletAdjustmentResponse:
+    # T7d-13: cent-exact arithmetic through the money utility; a withdrawal
+    # is only allowed while the resulting cent-rounded balances stay >= 0.
+    amount = float(money(amount))
+
+    wallet_result = await db.execute(
+        select(UserWallet).where(UserWallet.user_id == target_user_id).with_for_update()
+    )
+    wallet = wallet_result.scalar_one_or_none()
+    if wallet is None:
+        wallet = UserWallet(user_id=target_user_id, balance=0.0)
+        db.add(wallet)
+        await db.flush()
+        await db.refresh(wallet)
     affects_personal_wallet = await is_personal_transaction(db, target_user_id, cost_center_id)
 
     # Calculate balance_after for this specific transaction context
     if cost_center_id is None:
-        # Personal transaction: validate and update user wallet
-        new_balance = wallet.balance + amount
+        # Personal transaction: recompute from the ledger (the canonical
+        # balance) inside the locked window, then validate and update.
+        ledger_balance = float(money(wallet.balance))
+        new_balance = as_float(ledger_balance + amount)
         if new_balance < 0:
             raise HTTPException(status_code=400, detail="Insufficient balance for withdrawal")
         balance_after = new_balance
@@ -369,12 +394,12 @@ async def _create_wallet_adjustment(
                 WalletTransaction.is_voided.is_(False),
             )
         )
-        current_cc_balance = float(result.scalar() or 0.0)
-        new_cc_balance = current_cc_balance + amount
+        current_cc_balance = as_float(result.scalar() or 0.0)
+        new_cc_balance = as_float(current_cc_balance + amount)
         if new_cc_balance < 0:
             raise HTTPException(status_code=400, detail="Insufficient cost center balance for withdrawal")
         balance_after = new_cc_balance
-        if affects_personal_wallet and wallet.balance + amount < 0:
+        if affects_personal_wallet and as_float(float(money(wallet.balance)) + amount) < 0:
             raise HTTPException(status_code=400, detail="Insufficient balance for withdrawal")
 
     tx = WalletTransaction(

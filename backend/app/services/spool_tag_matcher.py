@@ -1,4 +1,13 @@
-"""RFID tag matching and auto-assignment for spool inventory."""
+"""RFID tag matching and auto-assignment for spool inventory.
+
+This module deliberately reaches back into route modules for two helpers
+(``api.routes.cloud._BUILTIN_FILAMENT_NAMES`` and
+``api.routes.inventory._find_tray_in_ams_data``) — the documented layer-
+break from T7c-09. Extracting them (e.g. into ``services/tray_lookup.py``)
+would remove the triple copy across ``inventory.py``, ``spool_linkage.py``
+and this module, but that refactor was intentionally left out of scope here;
+the imports below are the single documented occurrence each.
+"""
 
 import logging
 
@@ -49,6 +58,24 @@ def is_bambu_tag(tag_uid: str, tray_uuid: str, tray_info_idx: str) -> bool:
     return uuid_valid or (is_valid_tag(tag_uid, tray_uuid) and has_preset)
 
 
+def _robust_int(raw, default: int | None = None) -> int | None:
+    """Defensiver Zahlen-Cast für AMS-Tray-Felder (T7c-11).
+
+    Die Firmware-Streuung liefert hier auch Dezimalbrüche („1000.5“) oder
+    Strings mit Einheitenrest. Zuerst int, dann float (gebr.) probieren; ein
+    Wert, der beides nicht kann, fällt auf das mitgegebene Fallback — die
+    RFID-Pipeline bricht an „normalen“ MQTT-Daten nicht mehr mit 500.
+    """
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return int(round(float(raw)))
+    except (TypeError, ValueError):
+        return default
+
+
 async def create_spool_from_tray(db: AsyncSession, tray_data: dict) -> Spool:
     """Create a new Spool inventory entry from AMS tray MQTT data.
 
@@ -66,7 +93,12 @@ async def create_spool_from_tray(db: AsyncSession, tray_data: dict) -> Spool:
     tray_info_idx = tray_data.get("tray_info_idx", "")
     nozzle_min = tray_data.get("nozzle_temp_min", 0)
     nozzle_max = tray_data.get("nozzle_temp_max", 0)
-    label_weight = int(tray_data.get("tray_weight", 1000))
+    # T7c-11: tray_weight & Co. aus MQTT defensiv casten — ein Dezimalbruch
+    # oder unlesbarer Einheitstext fällt auf den 1-kg-Standard bzw. None,
+    # statt die RFID-Auto-Add-Pipeline mit ValueError/500 abzubrechen.
+    label_weight = _robust_int(tray_data.get("tray_weight"), 1000)
+    if label_weight is None or label_weight <= 0:
+        label_weight = 1000
 
     # Parse material and subtype from tray_sub_brands ("PLA Basic" → material="PLA", subtype="Basic")
     material = tray_type or "PLA"
@@ -229,8 +261,10 @@ async def create_spool_from_tray(db: AsyncSession, tray_data: dict) -> Spool:
         weight_used=weight_used,
         slicer_filament=tray_info_idx or None,
         slicer_filament_name=slicer_filament_name,
-        nozzle_temp_min=int(nozzle_min) if nozzle_min else None,
-        nozzle_temp_max=int(nozzle_max) if nozzle_max else None,
+        # T7c-11: defensive Casts — Firmware kann Dezimalbrüche senden;
+        # 0 bleibt (wie vorher) "nicht gesetzt".
+        nozzle_temp_min=(_robust_int(nozzle_min, None) or None),
+        nozzle_temp_max=(_robust_int(nozzle_max, None) or None),
         tag_uid=tag_uid if tag_uid and tag_uid != ZERO_TAG_UID else None,
         tray_uuid=tray_uuid if tray_uuid and tray_uuid != ZERO_TRAY_UUID else None,
         data_origin="rfid_auto",
@@ -369,15 +403,70 @@ async def find_matching_untagged_spool(db: AsyncSession, tray_data: dict) -> Spo
 
 
 async def link_tag_to_inventory_spool(db: AsyncSession, spool: Spool, tray_data: dict) -> None:
-    """Link RFID tag data from AMS tray to an existing inventory spool."""
+    """Link RFID tag data from AMS tray to an existing inventory spool.
+
+    Auto-Link überschreibt keine RFID-Identität, die eine andere aktive
+    Spule bereits trägt (T7c-02): statt blind hineinzuschreiben (und mit dem
+    aktiven tag_uid-Index eine Doppelbelegung zu erzeugen) wird der
+    Konflikt protokolliert und die Felder gelassen — der Konfliktcheck der
+    link-tag-Route regt den Nutzer zum manuellen Umlinken an.
+    """
     tag_uid = tray_data.get("tag_uid", "")
     tray_uuid = tray_data.get("tray_uuid", "")
     tray_info_idx = tray_data.get("tray_info_idx", "")
 
     if tag_uid and tag_uid != ZERO_TAG_UID:
-        spool.tag_uid = tag_uid
+        if spool.tag_uid and spool.tag_uid.upper() == tag_uid.upper():
+            pass  # already this spool's tag
+        elif spool.tag_uid:
+            logger.warning(
+                "Auto-link skipped tag_uid for spool %d: it already carries %s and the tray reports %s",
+                spool.id,
+                spool.tag_uid,
+                tag_uid,
+            )
+        else:
+            conflict = await db.execute(
+                select(Spool).where(
+                    func.upper(Spool.tag_uid) == tag_uid.upper(),
+                    Spool.id != spool.id,
+                    Spool.archived_at.is_(None),
+                )
+            )
+            if conflict.scalars().first() is not None:
+                logger.warning(
+                    "Auto-link skipped tag_uid %s for spool %d: another active spool already carries it",
+                    tag_uid,
+                    spool.id,
+                )
+            else:
+                spool.tag_uid = tag_uid
     if tray_uuid and tray_uuid != ZERO_TRAY_UUID:
-        spool.tray_uuid = tray_uuid
+        if spool.tray_uuid and spool.tray_uuid.upper() == tray_uuid.upper():
+            pass  # already this spool's uuid
+        elif spool.tray_uuid:
+            logger.warning(
+                "Auto-link skipped tray_uuid for spool %d: it already carries %s and the tray reports %s",
+                spool.id,
+                spool.tray_uuid,
+                tray_uuid,
+            )
+        else:
+            conflict = await db.execute(
+                select(Spool).where(
+                    func.upper(Spool.tray_uuid) == tray_uuid.upper(),
+                    Spool.id != spool.id,
+                    Spool.archived_at.is_(None),
+                )
+            )
+            if conflict.scalars().first() is not None:
+                logger.warning(
+                    "Auto-link skipped tray_uuid %s for spool %d: another active spool already carries it",
+                    tray_uuid,
+                    spool.id,
+                )
+            else:
+                spool.tray_uuid = tray_uuid
     spool.data_origin = "rfid_linked"
     spool.tag_type = "bambulab"
 
@@ -434,7 +523,11 @@ async def get_spool_by_tag(db: AsyncSession, tag_uid: str, tray_uuid: str) -> Sp
             return spool
 
         # Compatibility fallback: some readers report 4-byte UID (8 hex) while
-        # stored values may contain longer forms. Prefer suffix match only.
+        # stored values may contain longer forms. Suffix/variant matching only
+        # on a UNIQUE winner (#T7c-03): the fallback normalises the candidate
+        # set, counts every (suffix / first-char variance / short-UID variance)
+        # hit, and refuses the lookup when two distinct candidates qualify —
+        # a wrong-spool match charges consumption to the wrong roll.
         if len(tag_uid_norm) >= 8:
             suffix8 = tag_uid_norm[-8:]
             short_uid_body = tag_uid_norm[1:] if len(tag_uid_norm) == 8 else ""
@@ -455,43 +548,69 @@ async def get_spool_by_tag(db: AsyncSession, tag_uid: str, tray_uuid: str) -> Sp
                     Spool.archived_at.is_(None),
                     or_(*like_patterns),
                 )
-                .limit(100)
             )
-            for candidate in candidates.scalars().all():
+            candidate_rows = list(candidates.scalars().all())
+
+            exact_matches: list[Spool] = []
+            suffix_matches: list[Spool] = []
+            variance_matches: list[Spool] = []
+            for candidate in candidate_rows:
                 candidate_uid = _normalize_tag_uid(candidate.tag_uid)
                 if not candidate_uid:
                     continue
                 if candidate_uid == tag_uid_norm:
-                    return candidate
-                if len(candidate_uid) > len(tag_uid_norm) and candidate_uid.endswith(tag_uid_norm):
-                    return candidate
-                if len(tag_uid_norm) > len(candidate_uid) and tag_uid_norm.endswith(candidate_uid):
-                    return candidate
+                    exact_matches.append(candidate)
+                elif (len(candidate_uid) > len(tag_uid_norm) and candidate_uid.endswith(tag_uid_norm)) or (
+                    len(tag_uid_norm) > len(candidate_uid) and tag_uid_norm.endswith(candidate_uid)
+                ):
+                    suffix_matches.append(candidate)
                 # Backward-compatible matching: allow first-character mismatch
                 # when remaining characters match. This handles cases where the same
                 # physical tag reports different first bytes across different readers
                 # (e.g., one reader reports "A45012F", another reports "B45012F").
-                if len(tag_uid_norm) == len(candidate_uid) and len(tag_uid_norm) > 1:
+                # Only ever accepted on a unique winner below (#T7c-03).
+                elif len(tag_uid_norm) == len(candidate_uid) and len(tag_uid_norm) > 1:
                     # Same length: check if all chars except the first match
                     if candidate_uid[1:] == tag_uid_norm[1:]:
-                        logger.warning(
-                            "Matched spool %d via first-char variance: stored=%s → scanned=%s",
-                            candidate.id,
-                            candidate_uid,
-                            tag_uid_norm,
-                        )
-                        return candidate
+                        variance_matches.append(candidate)
                 # Short UID (8 chars) matching: allow first-character mismatch
                 # within the first 8 bytes when remaining 7 chars match.
-                if len(tag_uid_norm) == 8 and len(candidate_uid) >= 8:
+                elif len(tag_uid_norm) == 8 and len(candidate_uid) >= 8:
                     if candidate_uid[:8][1:] == tag_uid_norm[1:]:
-                        logger.warning(
-                            "Matched spool %d via short UID variance: stored=%s → scanned=%s",
-                            candidate.id,
-                            candidate_uid,
-                            tag_uid_norm,
-                        )
-                        return candidate
+                        variance_matches.append(candidate)
+
+            if exact_matches:
+                return exact_matches[0]
+
+            tier, tier_name = next(
+                ((m, n) for m, n in ((suffix_matches, "suffix"), (variance_matches, "variance")) if m),
+                (None, None),
+            )
+            if tier is None:
+                return None
+            if len(tier) > 1:
+                # Mehrfachtreffer: keine automatische Zuweisung auf die erste
+                # der früheren `.limit(100)`-Zeilen. Protokoll + kein Match
+                # (#T7c-03) — die Buchung landet auf keiner Spule, statt auf
+                # der falschen.
+                logger.warning(
+                    "Tag %s is ambiguous: %d %s-matched spools (%s) — refusing auto-match",
+                    tag_uid_norm,
+                    len(tier),
+                    tier_name,
+                    ", ".join(str(s.id) for s in tier),
+                )
+                return None
+            winner = tier[0]
+            if tier_name == "variance":
+                logger.warning(
+                    "Matched spool %d via %s variance: stored=%s → scanned=%s",
+                    winner.id,
+                    tier_name,
+                    _normalize_tag_uid(winner.tag_uid),
+                    tag_uid_norm,
+                )
+            return winner
 
     return None
 

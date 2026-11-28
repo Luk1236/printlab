@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -17,6 +17,7 @@ from backend.app.core.permissions import Permission
 from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.user import User
 from backend.app.schemas.print_log import PrintLogEntrySchema, PrintLogEntryUpdate, PrintLogResponse
+from backend.app.utils.safe_path import PathTraversalError, assert_under
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,23 @@ _SORTABLE_COLUMNS = {
     "energy": PrintLogEntry.energy_kwh,
     "energy_cost": PrintLogEntry.energy_cost,
 }
+
+
+def _as_utc_naive(dt: datetime | None) -> datetime | None:
+    """Normalise a client-supplied timestamp against the UTC column store.
+
+    ``PrintLogEntry`` timestamps are written by ``server_default=func.now()``,
+    which stores UTC (naive) in SQLite. Comparing a client ``date_from``/``
+    date_to`` against that column unguarded shifts every filter by the local
+    UTC offset — a ``date_to`` in local time dropped entries past the offset
+    boundary. Semantics fixed here (T7a-08): **aware** inputs are converted to
+    UTC, **naive** inputs are taken as UTC and documented as such.
+    """
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
 
 
 @router.get("/", response_model=PrintLogResponse)
@@ -87,6 +105,10 @@ async def get_print_log(
     if search:
         query = query.where(PrintLogEntry.print_name.ilike(f"%{search}%"))
         count_query = count_query.where(PrintLogEntry.print_name.ilike(f"%{search}%"))
+    # Date filters hit a UTC column store (see _as_utc_naive) — normalise
+    # client timestamps so a local-time input cannot silently shift the window.
+    date_from = _as_utc_naive(date_from)
+    date_to = _as_utc_naive(date_to)
     if date_from:
         query = query.where(PrintLogEntry.created_at >= date_from)
         count_query = count_query.where(PrintLogEntry.created_at >= date_from)
@@ -150,12 +172,11 @@ async def get_print_log_thumbnail(
     same ``created_by_id`` filter ``get_print_log`` applies, including its
     treatment of an ownerless entry as not-yours.
 
-    Self-heals stale entries: when thumbnail_path points to a file that no
-    longer exists on disk (archive was deleted, or print failed before the
-    thumbnail was ever written), NULL the path on the entry so subsequent
-    page renders skip the request entirely. The frontend's <img> tag is
-    gated on entry.thumbnail_path being truthy, so the next fetch of the
-    log list will simply not request this thumbnail again.
+    Reads only (T7a-08): it no longer self-heals stale entries by NULLing
+    ``thumbnail_path`` in the database — a GET with a write side effect can
+    collide with paginated re-fetches and caches. A missing file is reported
+    with the same 404 as before; a stale path stays until something that owns
+    the entry updates it.
     """
     user, can_read_all = auth_result
     entry = await db.get(PrintLogEntry, entry_id)
@@ -164,10 +185,20 @@ async def get_print_log_thumbnail(
     if not can_read_all and (user is None or entry.created_by_id != user.id):
         raise HTTPException(404, "Thumbnail not found")
 
-    thumb_path = settings.base_dir / entry.thumbnail_path
+    # Bound the DB-stored path to the data directory before touching disk:
+    # thumbnails are written internally today, but nothing structural stops a
+    # future import feature from filling the column (T7a-08).
+    try:
+        thumb_path = assert_under(settings.base_dir, settings.base_dir / entry.thumbnail_path, http=False)
+    except PathTraversalError:
+        logger.warning("Print log entry %d references a thumbnail path outside the data directory", entry_id)
+        raise HTTPException(404, "Thumbnail not found") from None
     if not thumb_path.exists():
-        entry.thumbnail_path = None
-        await db.commit()
+        logger.warning(
+            "Print log entry %d references missing thumbnail %r — leaving the stored path untouched",
+            entry_id,
+            entry.thumbnail_path,
+        )
         raise HTTPException(404, "Thumbnail file not found")
 
     return FileResponse(

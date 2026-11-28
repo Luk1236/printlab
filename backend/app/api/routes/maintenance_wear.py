@@ -17,7 +17,7 @@ from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.permissions import Permission
 from backend.app.services.humidity_guard import evaluate_ams_humidity
 from backend.app.services.wear_predictor import predict_job_wear
-from backend.app.services.wear_tracker import get_wear_overview, reset_wear_component
+from backend.app.services.wear_tracker import get_wear_overview_async, reset_wear_component_async
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,8 @@ async def get_printer_wear_status(
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
     """Liefert den detaillierten Verschleißzustand aller Baugruppen."""
-    return get_wear_overview(printer_id)
+    # JSON-I/O in wear_tracker is blocking disk IO — served via to_thread (T7a-06).
+    return await get_wear_overview_async(printer_id)
 
 
 @router.post("/wear/{printer_id}/reset")
@@ -73,7 +74,7 @@ async def reset_printer_component(
             f"Ungültige Komponente '{component}'. Gültig sind: {', '.join(sorted(valid_components))}",
         )
 
-    ok = reset_wear_component(printer_id, clean_comp)
+    ok = await reset_wear_component_async(printer_id, clean_comp)
     if not ok:
         raise HTTPException(404, f"Drucker '{printer_id}' oder Komponente nicht gefunden.")
 
@@ -81,7 +82,7 @@ async def reset_printer_component(
     return {
         "success": True,
         "message": f"Wartungszähler für '{clean_comp}' erfolgreich zurückgesetzt.",
-        "wear_status": get_wear_overview(printer_id),
+        "wear_status": await get_wear_overview_async(printer_id),
     }
 
 

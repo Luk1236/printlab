@@ -40,8 +40,18 @@ async def upsert_slot_preset(
 ) -> None:
     """Primitive upsert. No-op when ``preset_id`` is empty (the column is
     NOT NULL on the model, and an empty string isn't a useful key to
-    overwrite by). Soft-fails on DB errors so a broken upsert never
-    cascades into the surrounding spool-assign flow.
+    overwrite by).
+
+    Schreibt in der mitgegebenen Session und committet sie NICHT (T7c-10):
+    der RFID-Hintergrundpfad möchte seinen Spool-/Zuweisungs-Flush nicht
+    vorzeitig vom Preset-Helfer committen lassen, und ein db-Fehler des
+    Preset-Writes darf die ausstehende Transaktion des Aufrufers nicht
+    abbrechen und "weitergenutzt" werden. Der Aufrufer commitet — die drei
+    Produktions-Aufrufstellen haben alle eine eigene Commit-/Fehlergrenze
+    (assign-Route nach dem MQTT-Tail, mqtt_status_flow nach dem
+    Auto-Assign-Block bzw. beim Slot-Assignment-Persistieren). Fehler
+    laufen daher in die vorhandenen Caller-Guards, statt hier still
+    verschluckt zu werden.
 
     ``configured_tray_info_idx`` is the filament id the slot was given along
     with this preset, when the caller knows it; the slot card stops trusting
@@ -50,40 +60,30 @@ async def upsert_slot_preset(
     """
     if not preset_id:
         return
-    try:
-        existing = await db.execute(
-            select(SlotPresetMapping).where(
-                SlotPresetMapping.printer_id == printer_id,
-                SlotPresetMapping.ams_id == ams_id,
-                SlotPresetMapping.tray_id == tray_id,
-            )
+    existing = await db.execute(
+        select(SlotPresetMapping).where(
+            SlotPresetMapping.printer_id == printer_id,
+            SlotPresetMapping.ams_id == ams_id,
+            SlotPresetMapping.tray_id == tray_id,
         )
-        mapping = existing.scalar_one_or_none()
-        if mapping:
-            mapping.preset_id = preset_id
-            mapping.preset_name = preset_name
-            mapping.preset_source = preset_source
-            mapping.tray_info_idx = configured_tray_info_idx or None
-        else:
-            mapping = SlotPresetMapping(
-                printer_id=printer_id,
-                ams_id=ams_id,
-                tray_id=tray_id,
-                preset_id=preset_id,
-                preset_name=preset_name,
-                preset_source=preset_source,
-                tray_info_idx=configured_tray_info_idx or None,
-            )
-            db.add(mapping)
-        await db.commit()
-    except Exception as e:
-        logger.warning(
-            "Failed to save slot preset mapping for printer=%d ams=%d tray=%d: %s",
-            printer_id,
-            ams_id,
-            tray_id,
-            e,
+    )
+    mapping = existing.scalar_one_or_none()
+    if mapping:
+        mapping.preset_id = preset_id
+        mapping.preset_name = preset_name
+        mapping.preset_source = preset_source
+        mapping.tray_info_idx = configured_tray_info_idx or None
+    else:
+        mapping = SlotPresetMapping(
+            printer_id=printer_id,
+            ams_id=ams_id,
+            tray_id=tray_id,
+            preset_id=preset_id,
+            preset_name=preset_name,
+            preset_source=preset_source,
+            tray_info_idx=configured_tray_info_idx or None,
         )
+        db.add(mapping)
 
 
 async def upsert_slot_preset_for_spool(

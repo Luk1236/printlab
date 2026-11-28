@@ -11,17 +11,45 @@ import asyncio
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 
 logger = logging.getLogger(__name__)
+
+# Label-weight fallback in grams (T7a-07). ``label_weight`` is NOT NULL with a
+# default of 1000 in the model, but a stored 0 is possible; the `or 1000` at
+# the two percent-usage sites used to divide by zero there, while the path-2
+# delta site divided unprotected and charged against whatever the column held.
+# The fallback is named so the assumption is greppable and documented in one
+# place rather than magic at three sites.
+DEFAULT_SPOOL_LABEL_WEIGHT_G = 1000
+
+# --- Replay guard for completion bookings (T7a-01) ---------------------------
+# A completed archive's bookings replay when the same completion path runs
+# twice for it: the debug simulate route when it fires after the real
+# completion, a duplicate MQTT end message that slipped past bambu_mqtt's
+# ``_completion_triggered`` guard, or a restart-recovery completion for a
+# print that already finished. The second run booked ``weight_used`` and a
+# ``SpoolUsageHistory`` row a second time.
+#
+# The guard is deliberately in-process and time-bounded — NOT a unique index
+# on ``(spool_id, archive_id)``: reprints share the archive with their
+# original run (#1378) and each run legitimately books its own consumption,
+# so a database-level uniqueness on that pair would drop every reprint's
+# booking after the first. A booking only suppresses a repeat of the *same*
+# status; a different-status completion for the same archive (a retry for a
+# failed run booked minutes ago) books again.
+_RECENT_BOOKING_WINDOW_SECONDS = 5 * 60.0
+# {archive_id: (monotonic time of last booking commit, status booked for)}
+_recent_bookings: dict[int, tuple[float, str]] = {}
 
 
 def _decode_mqtt_mapping(mapping_raw: list | None) -> list[int] | None:
@@ -297,8 +325,29 @@ def _tray_map_from_json(mapping: dict | None) -> dict[tuple[int, int], int]:
     return result
 
 
+def _own_session(db: AsyncSession | None = None) -> async_sessionmaker:
+    """Session maker for the helpers that own their transaction (T7a-03).
+
+    ``persist_session`` / ``record_tray_change`` / ``clear_persisted_session``
+    must commit what they write, but they must not commit whoever else's open
+    transaction they were handed — a caller with pending work of its own would
+    have that work side-committed mid-flight. They therefore open a session of
+    their own *on the same engine*: the engine is derived from the passed
+    session (which keeps a swapped-out test engine working), and ``None``
+    falls back to the app-level maker.
+    """
+    if db is None:
+        from backend.app.core.database import async_session
+
+        return async_session
+
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
+    return async_sessionmaker(AsyncEngine(db.sync_session.bind), class_=AsyncSession, expire_on_commit=False)
+
+
 async def persist_session(
-    db: AsyncSession,
+    db: AsyncSession | None,
     session: PrintSession,
     tray_change_log: list | None = None,
 ) -> None:
@@ -307,39 +356,48 @@ async def persist_session(
     Overwrites any existing row for the printer: a printer runs one print at a
     time, and a row left behind by a completion we never saw must not outlive
     the next print start.
+
+    ``db`` is only used to resolve the engine; the write runs in its own
+    session and commits there, so the caller's transaction is never
+    committed as a side effect (T7a-03).
     """
     from backend.app.models.active_print_session import ActivePrintSession
 
-    row = await db.get(ActivePrintSession, session.printer_id)
-    if row is None:
-        row = ActivePrintSession(printer_id=session.printer_id)
-        db.add(row)
+    async with _own_session(db)() as own_db:
+        row = await own_db.get(ActivePrintSession, session.printer_id)
+        if row is None:
+            row = ActivePrintSession(printer_id=session.printer_id)
+            own_db.add(row)
 
-    row.print_name = session.print_name or ""
-    row.started_at = session.started_at.replace(tzinfo=None)
-    row.tray_now_at_start = session.tray_now_at_start
-    row.plate_id = session.plate_id
-    row.ams_mapping = list(session.ams_mapping) if session.ams_mapping else None
-    row.spool_assignments = _tray_map_to_json(session.spool_assignments) or None
-    row.tray_remain_start = _tray_map_to_json(session.tray_remain_start) or None
-    row.tray_change_log = [list(entry) for entry in (tray_change_log or [])] or None
+        row.print_name = session.print_name or ""
+        row.started_at = session.started_at.replace(tzinfo=None)
+        row.tray_now_at_start = session.tray_now_at_start
+        row.plate_id = session.plate_id
+        row.ams_mapping = list(session.ams_mapping) if session.ams_mapping else None
+        row.spool_assignments = _tray_map_to_json(session.spool_assignments) or None
+        row.tray_remain_start = _tray_map_to_json(session.tray_remain_start) or None
+        row.tray_change_log = [list(entry) for entry in (tray_change_log or [])] or None
 
-    await db.commit()
+        await own_db.commit()
 
 
-async def record_tray_change(db: AsyncSession, printer_id: int, tray_global: int, layer_num: int) -> None:
+async def record_tray_change(db: AsyncSession | None, printer_id: int, tray_global: int, layer_num: int) -> None:
     """Append one tray change to the persisted log.
 
     No-op when no print-start row exists — a tray change outside a tracked
     print has nothing to attribute.
+
+    ``db`` is only used to resolve the engine; the write runs in its own
+    session and commits there, so the caller's transaction is never
+    committed as a side effect (T7a-03).
     """
     from backend.app.models.active_print_session import ActivePrintSession
 
     # Read-modify-write on a JSON column: two changes close together (a runout
     # parks the extruder and the backup tray loads moments later) would
     # otherwise race and drop a segment boundary.
-    async with _tray_change_locks.setdefault(printer_id, asyncio.Lock()):
-        row = await db.get(ActivePrintSession, printer_id)
+    async with _tray_change_locks.setdefault(printer_id, asyncio.Lock()), _own_session(db)() as own_db:
+        row = await own_db.get(ActivePrintSession, printer_id)
         if row is None:
             return
 
@@ -351,7 +409,7 @@ async def record_tray_change(db: AsyncSession, printer_id: int, tray_global: int
             return
         log.append(entry)
         row.tray_change_log = log
-        await db.commit()
+        await own_db.commit()
 
 
 async def get_persisted_print_name(db: AsyncSession, printer_id: int) -> str | None:
@@ -409,14 +467,19 @@ async def restore_session(db: AsyncSession, printer_id: int, register_active: bo
     return log
 
 
-async def clear_persisted_session(db: AsyncSession, printer_id: int) -> None:
-    """Drop the persisted print-start row once the print is closed out."""
+async def clear_persisted_session(db: AsyncSession | None, printer_id: int) -> None:
+    """Drop the persisted print-start row once the print is closed out.
+
+    ``db`` is only used to resolve the engine; the delete runs in its own
+    session and commits there (T7a-03).
+    """
     from backend.app.models.active_print_session import ActivePrintSession
 
-    row = await db.get(ActivePrintSession, printer_id)
-    if row is not None:
-        await db.delete(row)
-        await db.commit()
+    async with _own_session(db)() as own_db:
+        row = await own_db.get(ActivePrintSession, printer_id)
+        if row is not None:
+            await own_db.delete(row)
+            await own_db.commit()
 
 
 async def discard_session(db: AsyncSession, printer_id: int) -> None:
@@ -439,6 +502,29 @@ def _to_epoch_seconds(value: datetime | None) -> float | None:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.timestamp()
+
+
+async def _charge_spool(db: AsyncSession, spool_id: int, weight_grams: float, last_used: datetime) -> None:
+    """Debit ``weight_grams`` from a spool with an atomic SQL accumulator (T7a-04).
+
+    The ORM read-modify-write this replaces (``spool.weight_used += g``) lost
+    the debit whenever a concurrent writer — a manual weight edit, the
+    live-rest%-force-sync or another printer on the same spool — committed
+    between the read and the write. A single
+    ``UPDATE ... SET weight_used = COALESCE(weight_used, 0) + :g`` accumulates
+    server-side, so one of two competing debits is never silently dropped.
+    ``synchronize_session="fetch"`` keeps the in-session object in step for
+    anything downstream that still reads it.
+    """
+    await db.execute(
+        update(Spool)
+        .where(Spool.id == spool_id)
+        .values(
+            weight_used=func.coalesce(Spool.weight_used, 0.0) + weight_grams,
+            last_used=last_used,
+        )
+        .execution_options(synchronize_session="fetch")
+    )
 
 
 async def _resolve_spool_id_for_tray(
@@ -571,8 +657,11 @@ async def on_print_start(
 
     # --- Diagnostic logging: dump mapping-related MQTT fields at print start ---
     # This helps us understand what each printer model reports for slot-to-tray mapping.
+    # DEBUG, not INFO (T7a-10): this fires once per print with every raw MQTT
+    # field — on a Pi 5 that is a small write to the SD card per print, and the
+    # issues these dumps were hunting (#1607, #1820, #2812) are all closed.
     mapping_field = state.raw_data.get("mapping")
-    logger.info(
+    logger.debug(
         "[UsageTracker] PRINT START printer %d: mapping=%s, tray_now=%d, last_loaded_tray=%s",
         printer_id,
         mapping_field,
@@ -582,7 +671,7 @@ async def on_print_start(
     # Log all raw_data keys containing "map" or "ams" for discovery
     map_keys = {k: state.raw_data[k] for k in state.raw_data if "map" in k.lower()}
     if map_keys:
-        logger.info("[UsageTracker] PRINT START printer %d: mapping-related keys: %s", printer_id, map_keys)
+        logger.debug("[UsageTracker] PRINT START printer %d: mapping-related keys: %s", printer_id, map_keys)
     # Log per-tray summary: tray_now, tray_tar, tray_type, tray_color for each slot
     for ams_unit in ams_data:
         ams_id = int(ams_unit.get("id", 0))
@@ -594,7 +683,7 @@ async def on_print_start(
                 f"now={ams_raw.get('tray_now', '?') if isinstance(ams_raw, dict) else '?'}, "
                 f"tar={ams_raw.get('tray_tar', '?') if isinstance(ams_raw, dict) else '?'})"
             )
-        logger.info("[UsageTracker] PRINT START printer %d AMS %d: %s", printer_id, ams_id, ", ".join(tray_summary))
+        logger.debug("[UsageTracker] PRINT START printer %d AMS %d: %s", printer_id, ams_id, ", ".join(tray_summary))
 
     # Snapshot spool assignments so usage isn't lost if on_ams_change unlinks mid-print
     spool_assignments: dict[tuple[int, int], int] = {}
@@ -716,15 +805,48 @@ async def on_print_complete(
     )
 
     # --- Diagnostic logging: dump mapping-related MQTT fields at print completion ---
+    # DEBUG (T7a-10): same reasoning as the print-start dumps.
     state = printer_manager.get_status(printer_id)
     if state and state.raw_data:
-        logger.info(
+        logger.debug(
             "[UsageTracker] PRINT COMPLETE printer %d: mapping=%s, tray_now=%s, last_loaded_tray=%s",
             printer_id,
             state.raw_data.get("mapping"),
             state.tray_now,
             getattr(state, "last_loaded_tray", "N/A"),
         )
+
+    # --- Replay guard (T7a-01) ---
+    # A simulated completion (debug route) or a duplicate/recovered completion
+    # for an archive that was already booked must not debit the spools and
+    # write history rows a second time. See the comment on
+    # ``_recent_bookings`` for why this is in-process rather than a unique
+    # index. A completion with a *different* status — a retry run for an
+    # archive whose failed run was booked minutes ago — books again.
+    simulated = bool(data.get("simulated"))
+    if archive_id is not None and _recent_bookings:
+        now_mono = time.monotonic()
+        stale = [k for k, ts in _recent_bookings.items() if now_mono - ts[0] > _RECENT_BOOKING_WINDOW_SECONDS]
+        for k in stale:
+            _recent_bookings.pop(k, None)
+    if archive_id is not None:
+        last_booking = _recent_bookings.get(archive_id)
+        within_window = (
+            last_booking is not None
+            and (time.monotonic() - last_booking[0]) < _RECENT_BOOKING_WINDOW_SECONDS
+            and last_booking[1] == status
+        )
+        if simulated or within_window:
+            logger.warning(
+                "[UsageTracker] Suppressing repeat %s completion for printer %d archive %s "
+                "(simulated=%s, last booking %.0f s ago) — spools already booked for this print",
+                status,
+                printer_id,
+                archive_id,
+                simulated,
+                (time.monotonic() - last_booking[0]) if last_booking is not None else -1,
+            )
+            return []
 
     # --- Path 1 (PRIMARY): 3MF per-filament estimates ---
     print_name = (
@@ -748,25 +870,48 @@ async def on_print_complete(
             )
 
     if archive_id or threemf_path:
-        threemf_results = await _track_from_3mf(
-            printer_id,
-            archive_id,
-            status,
-            print_name,
-            handled_trays,
-            printer_manager,
-            db,
-            ams_mapping=ams_mapping,
-            tray_now_at_start=session.tray_now_at_start if session else -1,
-            last_progress=data.get("last_progress", 0.0),
-            last_layer_num=data.get("last_layer_num", 0),
-            default_filament_cost=default_filament_cost,
-            spool_assignments=session.spool_assignments if session else None,
-            print_started_at=session.started_at if session else None,
-            threemf_path=threemf_path,
-            plate_id=session.plate_id if session else None,
-        )
-        results.extend(threemf_results)
+        try:
+            threemf_results = await _track_from_3mf(
+                printer_id,
+                archive_id,
+                status,
+                print_name,
+                handled_trays,
+                printer_manager,
+                db,
+                ams_mapping=ams_mapping,
+                tray_now_at_start=session.tray_now_at_start if session else -1,
+                last_progress=data.get("last_progress", 0.0),
+                last_layer_num=data.get("last_layer_num", 0),
+                default_filament_cost=default_filament_cost,
+                spool_assignments=session.spool_assignments if session else None,
+                print_started_at=session.started_at if session else None,
+                threemf_path=threemf_path,
+                plate_id=session.plate_id if session else None,
+            )
+            results.extend(threemf_results)
+        except Exception:
+            # T7a-03: a Path-1 exception must not silently discard the whole
+            # booking — the caller's outer handler only logs a warning, and it
+            # closes this session without committing, so everything Path 1
+            # charged before the failure would be lost uncommitted. Commit the
+            # partial bookings, then let Path 2 still charge the trays Path 1
+            # did not get to.
+            logger.exception(
+                "[UsageTracker] 3MF tracking failed for printer %d archive %s — committing partial bookings, "
+                "continuing with the remain%%-fallback",
+                printer_id,
+                archive_id,
+            )
+            try:
+                await db.commit()
+            except Exception:
+                logger.exception(
+                    "[UsageTracker] Could not commit the partial bookings of failed Path 1 "
+                    "(printer %d archive %s)",
+                    printer_id,
+                    archive_id,
+                )
 
     # --- Path 2 (FALLBACK): AMS remain% delta (only for trays not handled by 3MF) ---
     if session and session.tray_remain_start:
@@ -894,14 +1039,22 @@ async def on_print_complete(
                     )
                     continue
 
-                spool_id = await _resolve_spool_id_for_tray(
-                    printer_id=printer_id,
-                    ams_id=assign_ams_id,
-                    tray_id=assign_tray_id,
-                    db=db,
-                    spool_assignments_snapshot=session.spool_assignments,
-                    print_started_at=session.started_at,
-                )
+                try:
+                    spool_id = await _resolve_spool_id_for_tray(
+                        printer_id=printer_id,
+                        ams_id=assign_ams_id,
+                        tray_id=assign_tray_id,
+                        db=db,
+                        spool_assignments_snapshot=session.spool_assignments,
+                        print_started_at=session.started_at,
+                    )
+                except Exception:
+                    logger.exception(
+                        "[UsageTracker] Spool lookup failed for printer %d %s — skipping this tray",
+                        printer_id,
+                        tray_label,
+                    )
+                    continue
                 if spool_id is None:
                     logger.info(
                         "[UsageTracker] %s: no spool assigned, skipping fallback for printer %d",
@@ -911,17 +1064,35 @@ async def on_print_complete(
                     continue
 
                 # Load spool
-                spool_result = await db.execute(select(Spool).where(Spool.id == spool_id))
-                spool = spool_result.scalar_one_or_none()
+                try:
+                    spool_result = await db.execute(select(Spool).where(Spool.id == spool_id))
+                    spool = spool_result.scalar_one_or_none()
+                except Exception:
+                    logger.exception(
+                        "[UsageTracker] Spool %s load failed for printer %d %s — skipping this tray",
+                        spool_id,
+                        printer_id,
+                        tray_label,
+                    )
+                    continue
                 if not spool:
                     continue
 
                 # Compute weight consumed
-                weight_grams = (delta_pct / 100.0) * spool.label_weight
+                weight_grams = (delta_pct / 100.0) * (spool.label_weight or DEFAULT_SPOOL_LABEL_WEIGHT_G)
 
-                # Update spool
-                spool.weight_used = (spool.weight_used or 0) + weight_grams
-                spool.last_used = datetime.now(timezone.utc)
+                # Update spool — atomic SQL accumulator, not an ORM
+                # read-modify-write (T7a-04)
+                try:
+                    await _charge_spool(db, spool.id, weight_grams, datetime.now(timezone.utc))
+                except Exception:
+                    logger.exception(
+                        "[UsageTracker] Spool %d debit failed for printer %d %s — skipping this tray",
+                        spool.id,
+                        printer_id,
+                        tray_label,
+                    )
+                    continue
 
                 # Calculate cost for this usage
                 cost = None
@@ -935,7 +1106,9 @@ async def on_print_complete(
                     printer_id=printer_id,
                     print_name=session.print_name,
                     weight_used=round(weight_grams, 1),
-                    percent_used=delta_pct,
+                    # One decimal place (T7a-07): coarse whole-percent rounding
+                    # dropped small bookings from the record entirely.
+                    percent_used=round(delta_pct, 1),
                     status=status,
                     cost=cost,
                     archive_id=archive_id,
@@ -947,7 +1120,7 @@ async def on_print_complete(
                     {
                         "spool_id": spool.id,
                         "weight_used": round(weight_grams, 1),
-                        "percent_used": delta_pct,
+                        "percent_used": round(delta_pct, 1),
                         "ams_id": assign_ams_id,
                         "tray_id": assign_tray_id,
                         "material": spool.material,
@@ -970,7 +1143,12 @@ async def on_print_complete(
                 )
 
     if results:
+        # The commit is the booking's unit-of-work boundary: everything charged
+        # by either path lands in one transaction, and the replay guard only
+        # suppresses further completions once a booking has survived (T7a-01).
         await db.commit()
+        if archive_id is not None:
+            _recent_bookings[archive_id] = (time.monotonic(), status)
 
     # --- Update PrintArchive.cost from THIS print session only ---
     #
@@ -1179,8 +1357,10 @@ async def _resolve_3mf_fallback(archive, db: AsyncSession, base_dir):
         for lib_file in lib_result.scalars().all():
             lib_path = Path(lib_file.file_path)
             candidate = lib_path if lib_path.is_absolute() else base_dir / lib_file.file_path
-            if candidate.exists() and candidate.suffix == ".3mf":
-                conflict = _donor_3mf_conflicts(candidate, expected_plate)
+            # `exists()` and the donor check's zip parse are blocking
+            # filesystem/IO — off the event loop (T7a-02).
+            if await asyncio.to_thread(candidate.exists) and candidate.suffix == ".3mf":
+                conflict = await asyncio.to_thread(_donor_3mf_conflicts, candidate, expected_plate)
                 if conflict:
                     logger.warning(
                         "[UsageTracker] 3MF fallback: not using library file %s for archive %s — %s",
@@ -1197,7 +1377,9 @@ async def _resolve_3mf_fallback(archive, db: AsyncSession, base_dir):
                 )
                 return candidate
     except Exception as e:
-        logger.debug("[UsageTracker] 3MF fallback: library lookup failed: %s", e)
+        # Warning, not debug (T7a-03): an unreadable donor must be
+        # distinguishable from "there was none" in the log.
+        logger.warning("[UsageTracker] 3MF fallback: library lookup failed: %s", e)
 
     # 2. Try previous archives with the same filename that have a valid file_path
     try:
@@ -1213,8 +1395,8 @@ async def _resolve_3mf_fallback(archive, db: AsyncSession, base_dir):
         )
         for prev_archive in prev_result.scalars().all():
             candidate = base_dir / prev_archive.file_path
-            if candidate.exists() and candidate.suffix == ".3mf":
-                conflict = _donor_3mf_conflicts(candidate, expected_plate)
+            if await asyncio.to_thread(candidate.exists) and candidate.suffix == ".3mf":
+                conflict = await asyncio.to_thread(_donor_3mf_conflicts, candidate, expected_plate)
                 if conflict:
                     logger.warning(
                         "[UsageTracker] 3MF fallback: not using archive %s's file for archive %s — %s",
@@ -1231,7 +1413,7 @@ async def _resolve_3mf_fallback(archive, db: AsyncSession, base_dir):
                 )
                 return candidate
     except Exception as e:
-        logger.debug("[UsageTracker] 3MF fallback: previous archive lookup failed: %s", e)
+        logger.warning("[UsageTracker] 3MF fallback: previous archive lookup failed: %s", e)
 
     return None
 
@@ -1276,8 +1458,8 @@ async def _find_3mf_by_filename(
         for lib_file in lib_result.scalars().all():
             lib_path = Path(lib_file.file_path)
             candidate = lib_path if lib_path.is_absolute() else base_dir / lib_file.file_path
-            if candidate.exists() and candidate.suffix == ".3mf":
-                conflict = _donor_3mf_conflicts(candidate, expected_plate)
+            if await asyncio.to_thread(candidate.exists) and candidate.suffix == ".3mf":
+                conflict = await asyncio.to_thread(_donor_3mf_conflicts, candidate, expected_plate)
                 if conflict:
                     logger.warning(
                         "[UsageTracker] 3MF (no-archive): not using library file %s for '%s' — %s",
@@ -1289,7 +1471,7 @@ async def _find_3mf_by_filename(
                 logger.info("[UsageTracker] 3MF (no-archive): found library file %s for '%s'", candidate, filename)
                 return candidate
     except Exception as e:
-        logger.debug("[UsageTracker] 3MF (no-archive): library lookup failed: %s", e)
+        logger.warning("[UsageTracker] 3MF (no-archive): library lookup failed: %s", e)
 
     # 2. Try previous archives with a valid 3MF file_path
     try:
@@ -1304,8 +1486,8 @@ async def _find_3mf_by_filename(
         )
         for prev_archive in prev_result.scalars().all():
             candidate = base_dir / prev_archive.file_path
-            if candidate.exists() and candidate.suffix == ".3mf":
-                conflict = _donor_3mf_conflicts(candidate, expected_plate)
+            if await asyncio.to_thread(candidate.exists) and candidate.suffix == ".3mf":
+                conflict = await asyncio.to_thread(_donor_3mf_conflicts, candidate, expected_plate)
                 if conflict:
                     logger.warning(
                         "[UsageTracker] 3MF (no-archive): not using archive %s's file for '%s' — %s",
@@ -1321,7 +1503,7 @@ async def _find_3mf_by_filename(
                 )
                 return candidate
     except Exception as e:
-        logger.debug("[UsageTracker] 3MF (no-archive): previous archive lookup failed: %s", e)
+        logger.warning("[UsageTracker] 3MF (no-archive): previous archive lookup failed: %s", e)
 
     return None
 
@@ -1386,7 +1568,7 @@ async def _track_from_3mf(
         # Try archive's own file_path first
         if archive.file_path:
             candidate = app_settings.base_dir / archive.file_path
-            if candidate.exists():
+            if await asyncio.to_thread(candidate.exists):
                 file_path = candidate
 
         # Fallback: find 3MF from library or a previous archive with the same filename
@@ -1434,7 +1616,10 @@ async def _track_from_3mf(
                     plate_queue_item.id,
                 )
 
-    filament_usage = extract_filament_usage_from_3mf(file_path, plate_id)
+    # The zip parse is pure CPU/IO and can take seconds on the Pi for a large
+    # plate — off the event loop (T7a-02), which in the same loop serves MQTT,
+    # WebSockets and the scheduler.
+    filament_usage = await asyncio.to_thread(extract_filament_usage_from_3mf, file_path, plate_id)
     if not filament_usage and plate_id is not None:
         # The plate isn't in this file. That happens when the archive's own 3MF
         # is gone and `_resolve_3mf_fallback` substituted a same-named file from
@@ -1442,7 +1627,7 @@ async def _track_from_3mf(
         # file is wrong for a single-plate run, but it is closer than recording
         # nothing at all — and unlike the silent whole-file sum this replaces,
         # it says so.
-        filament_usage = extract_filament_usage_from_3mf(file_path, None)
+        filament_usage = await asyncio.to_thread(extract_filament_usage_from_3mf, file_path, None)
         if filament_usage:
             logger.warning(
                 "[UsageTracker] 3MF: plate %s not present in %s — falling back to the whole-file total",
@@ -1613,10 +1798,12 @@ async def _track_from_3mf(
                     mm_to_grams,
                 )
 
-                layer_usage = extract_layer_filament_usage_from_3mf(file_path, plate_id)
+                # The embedded G-code member is streamed line by line inside the
+                # parser and read off the event loop (T7a-02).
+                layer_usage = await asyncio.to_thread(extract_layer_filament_usage_from_3mf, file_path, plate_id)
                 if layer_usage:
                     cumulative_mm = get_cumulative_usage_at_layer(layer_usage, current_layer)
-                    filament_props = extract_filament_properties_from_3mf(file_path)
+                    filament_props = await asyncio.to_thread(extract_filament_properties_from_3mf, file_path)
                     layer_grams = {}
                     for filament_id, mm_used in cumulative_mm.items():
                         slot_id = filament_id + 1  # 0-based to 1-based
@@ -1625,7 +1812,14 @@ async def _track_from_3mf(
                         diameter = props.get("diameter", 1.75)
                         layer_grams[slot_id] = mm_to_grams(mm_used, diameter, density)
             except Exception:
-                pass  # Fall back to linear scaling
+                # Partial-print accuracy degrades to linear scaling, which the
+                # caller reports alongside the booking — but the failure itself
+                # must be visible, not swallowed (T7a-03).
+                logger.exception(
+                    "[UsageTracker] 3MF: per-layer G-code parse failed for archive %s — "
+                    "falling back to linear scaling",
+                    archive_id,
+                )
 
     results = []
     # Trays this print drew from that no longer have an assignment to charge.
@@ -1663,11 +1857,21 @@ async def _track_from_3mf(
                     extract_layer_filament_usage_from_3mf,
                 )
 
-                split_layer_usage = extract_layer_filament_usage_from_3mf(file_path, plate_id)
-                filament_props = extract_filament_properties_from_3mf(file_path)
+                # Off the event loop and streamed line by line in the parser
+                # (T7a-02); the tray-switch segment boundaries then come from
+                # real layers instead of a linear split.
+                split_layer_usage = await asyncio.to_thread(extract_layer_filament_usage_from_3mf, file_path, plate_id)
+                filament_props = await asyncio.to_thread(extract_filament_properties_from_3mf, file_path)
                 split_props = filament_props.get(slot_id, {})
             except Exception:
-                pass  # Fall back to linear splitting
+                # Segment splitting degrades to the linear split the caller of
+                # compute_tray_split_grams already handles — that is fine, but
+                # the parse failure must be visible (T7a-03).
+                logger.exception(
+                    "[UsageTracker] 3MF: per-layer G-code parse for the tray split failed for archive %s — "
+                    "falling back to linear splitting",
+                    archive_id,
+                )
 
             from backend.app.utils.tray_split import compute_tray_split_grams
 
@@ -1703,7 +1907,10 @@ async def _track_from_3mf(
 
                 seg_start_layer = tray_changes[seg_idx][1]
                 is_last = seg_idx + 1 >= len(tray_changes)
-                logger.info(
+                # DEBUG (T7a-10): one line per split segment — a long runout
+                # print otherwise writes this per print onto the Pi's SD card
+                # after the issues it hunted (#1607, #1820, #2812) closed.
+                logger.debug(
                     "[UsageTracker] 3MF split: segment %d tray=%d (AMS%d-T%d) layers %d-%s -> %.1fg",
                     seg_idx,
                     tray_global,
@@ -1736,10 +1943,26 @@ async def _track_from_3mf(
                 if not spool:
                     continue
 
-                spool.weight_used = (spool.weight_used or 0) + segment_grams
-                spool.last_used = datetime.now(timezone.utc)
+                try:
+                    # Atomic SQL accumulator, not an ORM read-modify-write
+                    # (T7a-04): two trays can legitimately map to the same
+                    # spool, and a debit lost to a concurrent writer is a
+                    # silent undercharge.
+                    await _charge_spool(db, spool.id, segment_grams, datetime.now(timezone.utc))
+                except Exception:
+                    logger.exception(
+                        "[UsageTracker] Spool %d debit failed for printer %d AMS%d-T%d (split segment) — "
+                        "skipping this segment",
+                        spool.id,
+                        printer_id,
+                        seg_ams_id,
+                        seg_tray_id,
+                    )
+                    continue
 
-                percent = round(segment_grams / (spool.label_weight or 1000) * 100)
+                # One decimal place (T7a-07): whole-percent rounding used to
+                # drop small tray-split segments from the record entirely.
+                percent = round(segment_grams / (spool.label_weight or DEFAULT_SPOOL_LABEL_WEIGHT_G) * 100, 1)
 
                 cost = None
                 cost_per_kg = spool.cost_per_kg if spool.cost_per_kg is not None else default_filament_cost
@@ -1773,7 +1996,7 @@ async def _track_from_3mf(
                     }
                 )
 
-                logger.info(
+                logger.debug(
                     "[UsageTracker] Spool %d consumed %.1fg (3MF split seg%d) on printer %d AMS%d-T%d (%s)",
                     spool.id,
                     segment_grams,
@@ -1847,7 +2070,8 @@ async def _track_from_3mf(
             ams_id = global_tray_id // 4
             tray_id = global_tray_id % 4
 
-        logger.info(
+        # DEBUG (T7a-10): one line per slot per print.
+        logger.debug(
             "[UsageTracker] 3MF: slot_id=%d -> global_tray=%d -> AMS%d-T%d (used_g=%.1f, tray_now_override=%s)",
             slot_id,
             global_tray_id,
@@ -1900,11 +2124,22 @@ async def _track_from_3mf(
         if weight_grams <= 0:
             continue
 
-        # Update spool
-        spool.weight_used = (spool.weight_used or 0) + weight_grams
-        spool.last_used = datetime.now(timezone.utc)
+        # Update spool — atomic SQL accumulator, not an ORM
+        # read-modify-write (T7a-04)
+        try:
+            await _charge_spool(db, spool.id, weight_grams, datetime.now(timezone.utc))
+        except Exception:
+            logger.exception(
+                "[UsageTracker] Spool %d debit failed for printer %d AMS%d-T%d — skipping this slot",
+                spool.id,
+                printer_id,
+                ams_id,
+                tray_id,
+            )
+            continue
 
-        percent = round(weight_grams / (spool.label_weight or 1000) * 100)
+        # One decimal place (T7a-07); `or DEFAULT_...` guards a stored 0 too.
+        percent = round(weight_grams / (spool.label_weight or DEFAULT_SPOOL_LABEL_WEIGHT_G) * 100, 1)
 
         # Calculate cost for this usage
         cost = None
@@ -1947,7 +2182,7 @@ async def _track_from_3mf(
             map_src = f", {mapping_source}_map"
         else:
             map_src = ""
-        logger.info(
+        logger.debug(
             "[UsageTracker] Spool %d consumed %.1fg (3MF%s%s) on printer %d AMS%d-T%d (%s)",
             spool.id,
             weight_grams,

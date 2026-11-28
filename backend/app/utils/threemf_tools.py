@@ -22,7 +22,7 @@ from xml.etree.ElementTree import Element as XmlElement
 
 import defusedxml.ElementTree as ET
 
-from backend.app.utils.zip_limits import read_member, read_member_large
+from backend.app.utils.zip_limits import iter_member_lines, read_member, read_member_large
 
 logger = logging.getLogger(__name__)
 
@@ -31,15 +31,12 @@ DEFAULT_FILAMENT_DIAMETER = 1.75  # mm
 DEFAULT_FILAMENT_DENSITY = 1.24  # g/cm³ (PLA)
 
 
-def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, float]]:
-    """Parse G-code to extract per-layer, per-filament cumulative extrusion in mm.
+def _parse_gcode_lines(lines) -> dict[int, dict[int, float]]:
+    """Extract per-layer, per-filament cumulative extrusion from an iterable of G-code lines.
 
-    This function tracks filament extrusion across layers and tool changes,
-    building a cumulative usage map that can be used to calculate partial
-    usage at any layer.
-
-    Args:
-        gcode_content: The raw G-code content as a string
+    Body of :func:`parse_gcode_layer_filament_usage`, factored out so the 3MF
+    reader can stream the embedded G-code line by line instead of decoding the
+    whole member (up to 768 MB) at once (T7a-02).
 
     Returns:
         A nested dictionary mapping layer numbers to filament usage:
@@ -63,8 +60,8 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     active_filament: int | None = None
     cumulative_extrusion: dict[int, float] = {}  # filament_id -> total mm
 
-    for line in gcode_content.splitlines():
-        line = line.strip()
+    for raw_line in lines:
+        line = raw_line.strip()
         if not line:
             continue
 
@@ -143,6 +140,19 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     return layer_filaments
 
 
+def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, float]]:
+    """Parse G-code to extract per-layer, per-filament cumulative extrusion in mm.
+
+    This function tracks filament extrusion across layers and tool changes,
+    building a cumulative usage map that can be used to calculate partial
+    usage at any layer.
+
+    Returns a dict mapping layer numbers to filament usage; see
+    :func:`_parse_gcode_lines` for the shape and the parsed commands.
+    """
+    return _parse_gcode_lines(gcode_content.splitlines())
+
+
 def mm_to_grams(
     length_mm: float,
     diameter_mm: float = DEFAULT_FILAMENT_DIAMETER,
@@ -185,6 +195,14 @@ def extract_layer_filament_usage_from_3mf(
     Returns:
         Dictionary mapping layers to filament usage, or None if parsing fails.
         Format: {layer: {filament_id: cumulative_mm}, ...}
+
+    The G-code member is read **line by line** out of the open zip entry
+    (``zip_limits.iter_member_lines``, T7a-02): a failed/aborted long plate
+    embeds a member of hundreds of MB, and the previous
+    ``read_member(...) → decode(...)`` path materialised the whole string in
+    memory and in the event loop. The per-line stream keeps memory at the
+    longest line; the same size cap as ``read_member`` still applies
+    up-front.
     """
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
@@ -200,9 +218,7 @@ def extract_layer_filament_usage_from_3mf(
             if gcode_path is None:
                 return None
 
-            gcode_content = read_member(zf, gcode_path).decode("utf-8", errors="ignore")
-
-            return parse_gcode_layer_filament_usage(gcode_content)
+            return _parse_gcode_lines(iter_member_lines(zf, gcode_path))
     except Exception:
         return None
 

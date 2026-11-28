@@ -57,26 +57,19 @@ from backend.app.services.location_service import (
     resolve_spoolman_location_string,
 )
 from backend.app.services.printer_manager import printer_manager
-from backend.app.services.slicer_filament_resolver import resolve_slicer_filament
 from backend.app.services.slot_nozzle import resolve_slot_nozzle
-from backend.app.services.spool_filament_preset import resolve_spoolman_preset
 from backend.app.services.spoolman import (
     SpoolmanClient,
     SpoolmanClientError,
     SpoolmanNotFoundError,
     SpoolmanUnavailableError,
+    configure_ams_slot_for_spool,
     get_spoolman_client,
     init_spoolman_client,
 )
 from backend.app.services.spoolman_tracking import get_fallback_spool_tag_for_slot
 from backend.app.services.tag_conflict import tag_already_linked
 from backend.app.utils.color_utils import spoolman_color_hex
-from backend.app.utils.filament_ids import (
-    GENERIC_FILAMENT_IDS,
-    filament_id_to_setting_id,
-    normalize_slicer_filament,
-)
-from backend.app.utils.filament_types import nozzle_temp_range, printer_filament_type
 
 logger = logging.getLogger(__name__)
 
@@ -230,12 +223,19 @@ async def _translate_spoolman_errors():
     except SpoolmanNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Spool not found in Spoolman") from exc
     except SpoolmanClientError as exc:
+        # Spoolman's own rejection text is Spoolman internals — it stays in
+        # the log; the API response carries a stable message plus the status
+        # code (T7b-09).
+        logger.warning(
+            "Spoolman rejected a request (HTTP %s): %s",
+            exc.status_code,
+            exc.response_text[:500],
+        )
         raise HTTPException(
             status_code=502,
             detail={
                 "message": "Spoolman rejected the request",
                 "upstream_status": exc.status_code,
-                "upstream_body": getattr(exc, "response_text", ""),
             },
         ) from exc
     except SpoolmanUnavailableError as exc:
@@ -1421,11 +1421,16 @@ async def get_all_spoolman_slot_assignments(
 async def sync_spoolman_ams_weights(
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    apply: bool = False,
 ):
     """Sync remaining weight back to Spoolman for all slot-assigned spools.
 
     Reads live AMS remain% from connected printers, computes
-    remaining = label_weight * remain% / 100, and PATCHes Spoolman.
+    remaining = label_weight * remain% / 100.
+
+    Report-only by default (T7b-15): without ``apply=true`` nothing is written
+    and the planned writes are returned as ``would_sync``, so a stale or
+    coarse AMS percentage can never silently overwrite the Spoolman stock.
     """
     client = await _get_client(db)
 
@@ -1439,6 +1444,7 @@ async def sync_spoolman_ams_weights(
 
     synced = 0
     skipped = 0
+    would_sync: list[dict] = []
 
     def _find_tray(ams_data: list, ams_id: int, tray_id: int) -> dict | None:
         if not ams_data:
@@ -1517,6 +1523,11 @@ async def sync_spoolman_ams_weights(
             continue
 
         remaining = round(label_weight * remain_val / 100.0, 1)
+        if not apply:
+            # Report-only: collect the planned write instead of executing it.
+            would_sync.append({"spoolman_spool_id": assignment.spoolman_spool_id, "remaining_weight": remaining})
+            skipped += 1
+            continue
         try:
             async with _translate_spoolman_errors():
                 await client.update_spool_full(assignment.spoolman_spool_id, remaining_weight=remaining)
@@ -1541,7 +1552,7 @@ async def sync_spoolman_ams_weights(
                 )
             skipped += 1
 
-    return {"synced": synced, "skipped": skipped}
+    return {"synced": synced, "skipped": skipped, "would_sync": would_sync}
 
 
 @router.post("/slot-assignments")
@@ -1620,233 +1631,34 @@ async def assign_spoolman_slot(
     try:
         mqtt_client = printer_manager.get_client(body.printer_id)
         if mqtt_client:
-            # Spoolman's material is free text, so it arrives as whatever the
-            # user typed there -- "PLA+", "PolyTerra PLA". The sub-brand keeps
-            # that wording; the slot's type has to be one the printer and the
-            # slicer know (issue #2902).
-            material = mapped.get("material") or ""
-            tray_type = printer_filament_type(material)
-            brand = mapped.get("brand") or ""
-            subtype = mapped.get("subtype") or ""
-            if brand:
-                tray_sub_brands = f"{brand} {material} {subtype}".strip()
-            elif subtype:
-                tray_sub_brands = f"{material} {subtype}".strip()
-            else:
-                tray_sub_brands = material
-
-            tray_color = (mapped.get("rgba") or "808080FF").upper()
-            if len(tray_color) == 6:
-                tray_color = tray_color + "FF"
-
-            # Printer state, read here rather than further down because the
-            # per-model preset override below needs the slot's nozzle
-            # diameter and the K-profile cascade further down needs the same
-            # value -- one read, so they cannot disagree. (The previous
-            # `mqtt_client.printer_state` access via hasattr always returned
-            # None -- the attribute is `state`, not `printer_state` -- so the
-            # K-profile cascade silently skipped state.kprofiles, defaulted
-            # nozzle_diameter to 0.4, and left slot_extruder unset.)
+            # Printer state and nozzle are read here rather than in the shared
+            # helper: the state read is printer_manager territory (and
+            # patchable per route), while everything after it is the same code
+            # the tag-link route runs (T7b-07).
             state = printer_manager.get_status(body.printer_id)
             slot_nozzle = resolve_slot_nozzle(
                 state, body.ams_id, body.tray_id, printer_manager.get_model(body.printer_id)
             )
-            nozzle_diameter = slot_nozzle.diameter
 
-            # Per-printer-model preset override, same cascade as internal
-            # mode: a cloud/Orca preset is bound to a model, so one stored
-            # preset per spool is wrong across two models. Returns Spoolman's
-            # own value when no override is set.
-            slot_slicer_filament, slot_slicer_filament_name = await resolve_spoolman_preset(
-                db,
-                spoolman_spool_id=body.spoolman_spool_id,
-                printer_model=printer_manager.get_model(body.printer_id),
-                nozzle_diameter=nozzle_diameter,
-                fallback_filament=mapped.get("slicer_filament"),
-                fallback_name=mapped.get("slicer_filament_name"),
-            )
-
-            # #1713: resolve the spool's stored slicer_filament reference
-            # (cloud preset, local preset, GF-prefix builtin, or numeric
-            # LocalPreset id) to the printer-side tray_info_idx + setting_id.
-            # Previously the Spoolman path dropped slicer_filament on the
-            # floor and only the generic-material fallback fired; the user-
-            # configured profile never reached the printer. Shared with the
-            # internal-mode route via the same helper so the two flows can't
-            # drift again.
-            tray_info_idx, setting_id, sub_brand_override, type_override = await resolve_slicer_filament(
+            await configure_ams_slot_for_spool(
                 db=db,
-                current_user=current_user,
-                slicer_filament=slot_slicer_filament,
-                slicer_filament_name=slot_slicer_filament_name,
-                material=material,
-            )
-            if sub_brand_override:
-                tray_sub_brands = sub_brand_override
-            # A preset carries its own type; the reduction above only infers
-            # one from Spoolman's free-text material. The preset wins when the
-            # spool has one (issue #2902, @doncaruana).
-            if type_override:
-                tray_type = printer_filament_type(type_override)
-
-            material_upper = material.upper().strip()
-            # Fall back to generic-material id when slicer_filament is empty
-            # or the resolver discarded an unresolvable value. Matches the
-            # internal-mode tail in inventory.py:_apply_spool_to_slot_inner,
-            # including the order: the spool's own wording first and the
-            # reduced type only after it, so "PETG HF" keeps its own generic
-            # preset (GFG96) rather than trading it for "PETG"'s GFG99.
-            if not tray_info_idx:
-                tray_info_idx = (
-                    GENERIC_FILAMENT_IDS.get(material_upper)
-                    or GENERIC_FILAMENT_IDS.get(material_upper.split("-")[0].split(" ")[0])
-                    or GENERIC_FILAMENT_IDS.get(tray_type.upper())
-                    or ""
-                )
-
-            # Ensure setting_id is always derivable from tray_info_idx. The
-            # local-preset path can leave it empty when the LP's setting JSON
-            # has no filament_id and falls through to the generic material id;
-            # without this fallback the slicer gets a half-configured slot
-            # (filament id without setting id) and the slot detail modal
-            # renders empty fields. Same pattern as the internal-mode tail.
-            if tray_info_idx and not setting_id:
-                setting_id = filament_id_to_setting_id(tray_info_idx)
-
-            temp_defaults = nozzle_temp_range(material, tray_type)
-            temp_min = mapped.get("nozzle_temp_min") or temp_defaults[0]
-            temp_max = temp_defaults[1]
-
-            # Pull printer state from printer_manager. The previous
-            # `mqtt_client.printer_state` access via hasattr always returned
-            # None (the attribute is `state`, not `printer_state`), so the
-            # K-profile cascade silently skipped state.kprofiles, defaulted
-            # nozzle_diameter to 0.4, and left slot_extruder unset.
-            slot_extruder = slot_nozzle.extruder
-
-            # Prefer exact extruder match, fall back to extruder-agnostic kp
-            # for the same nozzle. Hard-skipping on mismatch silently dropped
-            # valid stored profiles when the AMS-extruder mapping had shifted.
-            exact_kp = None
-            fallback_kp = None
-            for kp in kp_rows:
-                if kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
-                    continue
-                if not slot_nozzle.flow_matches(kp.nozzle_type):
-                    continue
-                if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
-                    exact_kp = kp
-                    break
-                if fallback_kp is None:
-                    fallback_kp = kp
-            matching_kp = exact_kp or fallback_kp
-
-            # Resolve the printer-side calibration entry by cali_idx so we
-            # know the authoritative filament_id (the printer indexes its
-            # calibration table by filament_id, not setting_id).
-            printer_kp = None
-            if matching_kp and state and state.kprofiles:
-                for pkp in state.kprofiles:
-                    if pkp.slot_id == matching_kp.cali_idx and pkp.nozzle_diameter == nozzle_diameter:
-                        printer_kp = pkp
-                        break
-                if printer_kp is None:
-                    logger.warning(
-                        "Spoolman assign: cali_idx=%d not present in printer's "
-                        "calibration table — stored kp may be stale.",
-                        matching_kp.cali_idx,
-                    )
-
-            # Realign the slot's filament context (tray_info_idx + setting_id)
-            # to the kp's calibration context. Without this, ams_filament_setting
-            # declares the slot under generic PLA while extrusion_cali_sel points
-            # the cali_idx at a different preset — the printer can't link them
-            # and falls back to the default profile. P-prefix local presets are
-            # valid for tray_info_idx; PFUS-prefix cloud-user presets are not
-            # (the slicer rejects them).
-            effective_tray_info_idx = tray_info_idx
-            effective_setting_id = setting_id
-            if printer_kp and printer_kp.filament_id:
-                if not printer_kp.filament_id.startswith("PFUS"):
-                    effective_tray_info_idx = printer_kp.filament_id
-                if printer_kp.setting_id:
-                    effective_setting_id = printer_kp.setting_id
-            elif matching_kp and matching_kp.setting_id:
-                derived = normalize_slicer_filament(matching_kp.setting_id)[0]
-                if derived and not derived.startswith("PFUS"):
-                    effective_tray_info_idx = derived
-                effective_setting_id = matching_kp.setting_id
-            if effective_tray_info_idx != tray_info_idx or effective_setting_id != setting_id:
-                logger.info(
-                    "Spoolman assign: realigning tray_info_idx %r → %r, setting_id %r → %r (kp_id=%s, source=%s)",
-                    tray_info_idx,
-                    effective_tray_info_idx,
-                    setting_id,
-                    effective_setting_id,
-                    matching_kp.id if matching_kp else None,
-                    "printer" if printer_kp else "stored",
-                )
-
-            mqtt_client.ams_set_filament_setting(
+                mqtt_client=mqtt_client,
+                printer_id=body.printer_id,
                 ams_id=body.ams_id,
                 tray_id=body.tray_id,
-                tray_info_idx=effective_tray_info_idx,
-                tray_type=tray_type,
-                tray_sub_brands=tray_sub_brands,
-                tray_color=tray_color,
-                nozzle_temp_min=temp_min,
-                nozzle_temp_max=temp_max,
-                setting_id=effective_setting_id,
-            )
-
-            if matching_kp and matching_kp.cali_idx is not None:
-                # Use printer-reported filament_id when available, otherwise
-                # fall back to the realigned tray_info_idx so both commands
-                # reference the same filament context.
-                cali_filament_id = (
-                    printer_kp.filament_id if printer_kp and printer_kp.filament_id else None
-                ) or effective_tray_info_idx
-                mqtt_client.extrusion_cali_sel(
-                    ams_id=body.ams_id,
-                    tray_id=body.tray_id,
-                    cali_idx=matching_kp.cali_idx,
-                    filament_id=cali_filament_id,
-                    nozzle_diameter=nozzle_diameter,
-                )
-                logger.info(
-                    "Spoolman assign: applied K-profile cali_idx=%d "
-                    "(kp_id=%d, filament_id=%s) for spool %d on printer %d AMS%d-T%d",
-                    matching_kp.cali_idx,
-                    matching_kp.id,
-                    cali_filament_id,
-                    body.spoolman_spool_id,
-                    body.printer_id,
-                    body.ams_id,
-                    body.tray_id,
-                )
-            else:
-                # No stored K-profile for this spool — always reset the slot to
-                # Default K (cali_idx=-1). The live cali_idx belongs to whatever
-                # filament was there before, so preserving it would apply the
-                # wrong filament's calibration to the new spool.
-                mqtt_client.extrusion_cali_sel(
-                    ams_id=body.ams_id,
-                    tray_id=body.tray_id,
-                    cali_idx=-1,
-                    filament_id=effective_tray_info_idx,
-                    nozzle_diameter=nozzle_diameter,
-                )
-                logger.info(
-                    "No stored K-profile for Spoolman spool %d — reset slot to Default K (cali_idx=-1)",
-                    body.spoolman_spool_id,
-                )
-
-            logger.info(
-                "Auto-configured AMS slot ams=%d tray=%d for Spoolman spool %d on printer %d",
-                body.ams_id,
-                body.tray_id,
-                body.spoolman_spool_id,
-                body.printer_id,
+                spoolman_spool_id=body.spoolman_spool_id,
+                mapped=mapped,
+                current_user=current_user,
+                state=state,
+                slot_nozzle=slot_nozzle,
+                k_profiles=kp_rows,
+                printer_model=printer_manager.get_model(body.printer_id),
+                log_prefix="Spoolman assign",
+                connector="for",
+                # Historic assign behaviour: a slot with no matching stored
+                # K-profile always goes back to Default K.
+                missing_cali_mode="reset",
+                stale_cali_warning=True,
             )
     except Exception:
         logger.exception(
