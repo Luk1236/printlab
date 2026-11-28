@@ -141,7 +141,7 @@ class TestSyncSpoolmanAmsWeights:
         ):
             pm_mock.get_status = MagicMock(return_value=printer_state)
 
-            response = await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
+            await async_client.post("/api/v1/spoolman/inventory/sync-ams-weights", params={"apply": "true"})
 
         spoolman_client.update_spool_full.assert_called_once_with(42, remaining_weight=750.0)
 
