@@ -17,3 +17,15 @@ later version. It is distributed WITHOUT ANY WARRANTY. Original copyright and
 license notices in the source files are kept unchanged.
 
 PrintLab is not affiliated with Bambu Lab.
+
+Additional vendored/derived components
+=====================================
+
+- `frontend/src/lib/vendor/toolpathRenderer.js` — verbatim from
+  `three-slicer-viewer` / `three-slicer` (kimgh06/Web_Three_Slicer),
+  `three-slicer@0.1.1` viewer toolpath; AGPL-3.0-or-later (see file header).
+- `three-slicer` 0.4.4 (npm dependency, in-browser slicing kernel) —
+  OrcaSlicer-derived WASM kernel, AGPL-3.0-or-later
+  (https://github.com/kimgh06/Three_Slicer). The accompanying
+  `three-slicer-viewer` 0.4.4 (MIT) is pulled in as a dependency and provides
+  loaders/G-code parsing; PrintLab uses its three-free subpaths.

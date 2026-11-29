@@ -3,6 +3,32 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.60 (29.11.2026) — In-Browser-Slicer (Orca-Kern im Browser), Waagen-Persistenz, schlankere Einstellungen
+
+- **Im Browser slicen („Slice-Engine: Im Browser")**: der OrcaSlicer-abgeleitete WASM-Kern
+  (`three-slicer` 0.4.4, AGPL) läuft im Browser-Worker — ohne Server-Sidecar. Der Dialog holt die
+  Modellbytes, normalisiert das Modell (Zentrum, Platte), übernimmt die Drucker-/Prozess-/Material-Presets
+  und slicet mit Fortschritt im Knopf; der Server nimmt das fertige G-Code-Ergebnis an, baut den
+  `.gcode.3mf`-Container (`utils/gcode_container.py`, inklusive der `.gcode.md5`-Seitenrate, die die
+  Firmware validiert) und filed die Datei in die Bibliothek — Druck, Warteschlange und Archiv-Karte
+  laufen unverändert. Der Kern-Frame spiegelt die zweite Achse entgegen der Loader-Konvention — das wird
+  in der Eingabe-Konversion behoben (nachgemessen am asymmetrischen L-Probe: unten-schwer rein,
+  unten-schwer raus). Erste-Runde-Grenzen, mit Meldung verweigert statt still falsch: Archive-Wiederslicen
+  und das Alles-Platten-Sentinel (Multi-Platten-3MF) — beides läuft über den Sidecar-Weg, der unverändert
+  existiert. Kernel-WASM (2 × 6 MB) bleibt Lazy-Chunk und lädt erst beim ersten Slice. Lizenz: AGPL,
+  dokumentiert in `NOTICE` (Herkunft: kimgh06/Three_Slicer).
+- **Waagen-Kalibrierung überlebt Neustarts** (T10-04): Kalibrierfaktor, Tara und die Pins-Paare
+  persistieren atomar in `data/hx711_scale.json`; ohne Datei gelten die Defaults, eine kaputte Datei
+  wird ignoriert. Servo-Bereichsprüfung (T10-03) und Wechsel-Sperre (T10-08) waren am Code bereits
+  abgedeckt — verifiziert und dokumentiert, kein neuer Code.
+- **Einstellungen laden schneller**: die acht schwergewichtigsten Karten (GitHub-Backup, Smart-Plug-Dialog,
+  Material-Verschnitte, Slicer-Pipelines, OIDC, API-Browser) sind nur in ihrem Reiter sichtbar und laden
+  per React.lazy nach. Einstiegs-Chunk 811,8 → 621,8 kB (gzip 144,0 → 113,0 kB, −23 %).
+- **Tests/Infra**: die T8g-Suite ist plattform- und Reihenfolge-fest (Mesh-Modulzustand isoliert,
+  Plattformverhalten gestubbt); die Performance-Budgets nutzen den Faktor 3,0 standardmäßig (lokal wie CI,
+  strenge Grenze via `PRINTLAB_PERF_FACTOR=1`); 16 neue Browser-Slice-Tests (Container-Rücklesen mit den
+  eigenen 3MF-Lesern, Intake-Integrationstests, STL-Wandler/Normalisierung/Param-Ableitung).
+
 ## v2.0.59 (28.11.2026) — Meldungen, Betrieb und Integrationen: Zustell-Budget, Update-Sperre, kein Geheimnis in Antworten
 
 Umsetzung der Code-Analyse T8 „Integrationen und Betrieb" (`docs/analyse/T8-integrationen-betrieb.md`,
