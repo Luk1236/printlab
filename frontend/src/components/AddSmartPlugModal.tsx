@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import type { SmartPlug, SmartPlugCreate, SmartPlugUpdate, DiscoveredTasmotaDevice } from '../api/client';
 import { Button } from './Button';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface AddSmartPlugModalProps {
   plug?: SmartPlug | null;
@@ -177,19 +178,20 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
     staleTime: 0,
   });
 
-  // Close on Escape key and cleanup scan polling
+  // Escape + Tab-Schleife über den gemeinsamen Fokus-Hook (T9-06); die
+  // Scan-Poll-Aufräumung bleibt hier.
+  const { containerRef } = useFocusTrap<HTMLDivElement>({
+    isOpen: true,
+    autoFocus: false,
+    onClose,
+  });
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       if (scanPollRef.current) {
         clearInterval(scanPollRef.current);
       }
     };
-  }, [onClose]);
+  }, []);
 
   // Start scanning for Tasmota devices (auto-detects network)
   const startScan = async () => {
@@ -420,6 +422,8 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
       onClick={onClose}
     >
       <div
+        ref={containerRef}
+        tabIndex={-1}
         className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary w-full max-w-md max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >

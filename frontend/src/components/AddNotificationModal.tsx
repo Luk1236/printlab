@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { X, Save, Loader2, Send, CheckCircle, XCircle } from 'lucide-react';
 import { api } from '../api/client';
 import type { NotificationProvider, NotificationProviderCreate, NotificationProviderUpdate, ProviderType, TelegramVerdictMode } from '../api/client';
 import { Button } from './Button';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Toggle } from './Toggle';
 
 interface AddNotificationModalProps {
@@ -96,14 +97,15 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
     queryFn: api.getPrinters,
   });
 
-  // Close on Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  // Close on Escape key + Tab-Schleife (T9-06): der gemeinsame Fokus-Hook
+  // ersetzt den rohen window-Listener. Kein Auto-Fokus — der Dialog öffnet
+  // mit dem Fokus auf dem vorher gerichteten Element, das Tab-Schleifen-
+  // und Escape-Verhalten bleibt (die Save-Tests klicken ohne Fokusverlust).
+  const { containerRef } = useFocusTrap<HTMLDivElement>({
+    isOpen: true,
+    autoFocus: false,
+    onClose,
+  });
 
   // Test configuration mutation
   const testMutation = useMutation({
@@ -371,6 +373,8 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       onClick={onClose}
     >
       <div
+        ref={containerRef}
+        tabIndex={-1}
         className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary w-full max-w-lg my-8 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >

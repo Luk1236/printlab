@@ -66,9 +66,15 @@ und Grenzen: `lib/browserSlice.ts` (Kopfkommentar), `docs/analyse/T11-gesamtberi
 - [x] **VAPID-Hauptschlüssel verschlüsselt** — `secret_codec`-Layout (Klartext-Bestand migriert beim Lesen,
       Migrationstest in der Web-Push-Suite).
 - [x] i18n-Parität läuft bereits in der CI (`test:run` → `check:i18n`) — nichts zu tun.
-- [ ] Multi-Platten-3MF im Browser (plate-aware loader; die Platte steht im Intake bereit)
+- [x] **Multi-Platten-3MF im Browser: sicher verweigert** (29.11.2026, nachgemessen am Loader: die
+      Plate-Zuordnung fehlt im Triangle-Soup — der plate-aware Loader ist der eigentliche Restbaustein).
+      Der Browser-Fluss verweigert Multi-Platten-Quellen mit Meldung (kein stiller Misch-Slice), das
+      Alles-Platten-Regelwerk blendet sich bei „Im Browser" aus.
+- [x] **Fokus-Management** — der bestehende `useFocusTrap`-Hook (Tab-Schleife, Escape, Scroll-Lock) sitzt
+      jetzt auch in den großen custom-Modals (AddNotification, AddSmartPlug); die Standard-Modals
+      (Confirm/Alert/Preview) hatten ihn längst.
 - [ ] Vorschau im SliceModal aus `result.layers` (rollen-erhaltend, statt G-Code-Rücklesen mit Wand-Kollaps)
-- [ ] Fokus-Management in Modals (Esc + Tab-Schleife als Hook, je Modal festnageln)
+      — Design offen: Container-Member `Metadata/plate_1.toolpaths` + Viewer-Lese-Weg.
 
 ## Sonstige offene Punkte
 

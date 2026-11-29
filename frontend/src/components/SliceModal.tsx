@@ -691,6 +691,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       if (plate == null || plate === 0) {
         throw new Error(t('slice.browserSingleLayoutOnly'));
       }
+      // Multi-Platten-3MF: der Browser-/Loader-Weg kennt die Platten-Zuordnung
+      // der 3MF nicht — still alle Objekte gemischt zu slicen wäre ein falscher
+      // Druck. Bis zum plate-aware Loader läuft das über den Sidecar.
+      if (totalPlateCount > 1) {
+        throw new Error(t('slice.browserSingleLayoutOnly'));
+      }
       if (!printerPreset || !processPreset || !filamentPresets[0]) {
         throw new Error(t('slice.allPresetsRequired'));
       }
@@ -1321,7 +1327,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
           >
             {t('common.cancel')}
           </button>
-          {canSliceAll && (
+          {canSliceAll && !isBrowserEngine && (
             <label
               className="flex items-center gap-2 mr-auto text-sm text-bambu-gray cursor-pointer select-none"
               title={t('slice.actionAllTitle', { count: totalPlateCount })}
