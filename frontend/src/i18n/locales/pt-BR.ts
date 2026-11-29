@@ -980,6 +980,15 @@ export default {
       inUse: 'Placa em uso',
     },
     // Queue info
+    queueTimeline: {
+      title: 'Cronograma',
+      done: 'Concluído',
+      running: 'Imprimindo',
+      planned: 'Planejado',
+      now: 'Agora',
+      depth: '{{count}} na fila',
+      estMissing: 'duração desconhecida',
+    },
     queue: {
       inQueue: '{{count}} impressão na fila',
       inQueue_plural: '{{count}} impressões na fila',

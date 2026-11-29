@@ -983,6 +983,15 @@ export default {
       inUse: 'Platta i användning',
     },
     // Queue info
+    queueTimeline: {
+      title: 'Tidslinje',
+      done: 'Klar',
+      running: 'Pågår',
+      planned: 'Planerad',
+      now: 'Nu',
+      depth: '{{count}} i kö',
+      estMissing: 'tid okänd',
+    },
     queue: {
       inQueue: '{{count}} utskrift i kö',
       inQueue_plural: '{{count}} utskrifter i kö',

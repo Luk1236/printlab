@@ -980,6 +980,15 @@ export default {
       inUse: 'Piatto in uso',
     },
     // Queue info
+    queueTimeline: {
+      title: 'Cronologia',
+      done: 'Completato',
+      running: 'In corso',
+      planned: 'Pianificato',
+      now: 'Adesso',
+      depth: '{{count}} in coda',
+      estMissing: 'durata sconosciuta',
+    },
     queue: {
       inQueue: '{{count}} stampa in coda',
       inQueue_plural: '{{count}} stampe in coda',

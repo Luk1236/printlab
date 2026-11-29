@@ -983,6 +983,15 @@ export default {
       inUse: 'Plate in Use',
     },
     // Queue info
+    queueTimeline: {
+      title: 'Timeline',
+      done: 'Done',
+      running: 'Running',
+      planned: 'Planned',
+      now: 'Now',
+      depth: '{{count}} queued',
+      estMissing: 'duration unknown',
+    },
     queue: {
       inQueue: '{{count}} print in queue',
       inQueue_plural: '{{count}} prints in queue',

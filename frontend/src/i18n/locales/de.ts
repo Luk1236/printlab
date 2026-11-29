@@ -980,6 +980,15 @@ export default {
       inUse: 'Platte in Benutzung',
     },
     // Queue info
+    queueTimeline: {
+      title: 'Zeitplan',
+      done: 'Beendet',
+      running: 'Läuft',
+      planned: 'Geplant',
+      now: 'Jetzt',
+      depth: '{{count}} in Warteschlange',
+      estMissing: 'Dauer unbekannt',
+    },
     queue: {
       inQueue: '{{count}} Druck in Warteschlange',
       inQueue_plural: '{{count}} Drucke in Warteschlange',

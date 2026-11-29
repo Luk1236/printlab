@@ -957,6 +957,15 @@ export default {
       notCleared: "Пластина не очищена",
       inUse: "Пластина используется",
     },
+    queueTimeline: {
+      title: 'График',
+      done: 'Готово',
+      running: 'Печатается',
+      planned: 'Запланировано',
+      now: 'Сейчас',
+      depth: '{{count}} в очереди',
+      estMissing: 'длительность неизвестна',
+    },
     queue: {
       inQueue: "В очереди: {{count}} задание",
       inQueue_plural: "В очереди: {{count}} заданий",

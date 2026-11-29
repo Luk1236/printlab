@@ -980,6 +980,15 @@ export default {
       inUse: 'Plateau en cours d\'utilisation',
     },
     // Queue info
+    queueTimeline: {
+      title: 'Chronologie',
+      done: 'Terminé',
+      running: 'En cours',
+      planned: 'Planifié',
+      now: 'Maintenant',
+      depth: '{{count}} en file',
+      estMissing: 'durée inconnue',
+    },
     queue: {
       inQueue: '{{count}} impression en file',
       inQueue_plural: '{{count}} impressions en file',

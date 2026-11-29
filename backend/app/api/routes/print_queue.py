@@ -39,6 +39,9 @@ from backend.app.schemas.print_queue import (
     PrintQueueItemResponse,
     PrintQueueItemUpdate,
     PrintQueueReorder,
+    QueueTimelineEntry,
+    QueueTimelinePrinterRow,
+    QueueTimelineResponse,
     QueueVariantCreate,
     QueueVariantSummary,
 )
@@ -592,6 +595,149 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
     if item.printer:
         response.printer_name = item.printer.name
     return response
+
+
+@router.get("/timeline", response_model=QueueTimelineResponse)
+async def queue_timeline(
+    window_hours: int = Query(default=24, ge=1, le=168),
+    db: AsyncSession = Depends(get_db),
+    auth_result: tuple[User | None, bool] = Depends(
+        require_ownership_permission(
+            Permission.QUEUE_READ_ALL,
+            Permission.QUEUE_READ_OWN,
+        )
+    ),
+):
+    """The whole farm as a time bar (Gantt): actual spans from the print log,
+    the running job with its estimated end, and the pending queue stacked
+    after it — one lane per printer. ``window_hours`` caps how far back the
+    log bars reach; the queue side always extends beyond the right edge."""
+    from datetime import timedelta
+
+    from backend.app.models.print_log import PrintLogEntry
+    from backend.app.models.printer import Printer
+
+    now = datetime.now(timezone.utc)
+    window_start = now - timedelta(hours=window_hours)
+
+    def _iso(moment: datetime | None) -> str | None:
+        if moment is None:
+            return None
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return moment.astimezone().isoformat(timespec="minutes")
+
+    # --- history: every log entry inside the window, grouped per printer ----
+    result = await db.execute(
+        select(PrintLogEntry)
+        .where((PrintLogEntry.started_at >= window_start) | (PrintLogEntry.created_at >= window_start))
+        .order_by(PrintLogEntry.started_at.is_(None), PrintLogEntry.started_at)
+    )
+    done_by_printer: dict[int | None, list[QueueTimelineEntry]] = {}
+    for log_entry in result.scalars():
+        start = log_entry.started_at or log_entry.created_at or log_entry.completed_at
+        end = log_entry.completed_at
+        minutes = log_entry.duration_seconds
+        duration = None if minutes is None else max(0, int(minutes // 60))
+        if start is None:
+            continue
+        done_by_printer.setdefault(log_entry.printer_id, []).append(
+            QueueTimelineEntry(
+                label=log_entry.print_name or "Druck",
+                start=_iso(start),
+                end=_iso(end),
+                duration_minutes=duration,
+                kind="done" if log_entry.status == "completed" else "failed",
+                stopped_reason=log_entry.failure_reason,
+            )
+        )
+
+    # --- printers: one lane per active printer, plus the unassigned pool ---
+    result = await db.execute(select(Printer).order_by(Printer.name))
+    printers = result.scalars().all()
+    unassigned: QueueTimelinePrinterRow | None = None
+
+    def _row(printer: Printer | None) -> QueueTimelinePrinterRow:
+        if printer is not None:
+            row = QueueTimelinePrinterRow(printer_id=printer.id, name=printer.name, location=printer.location)
+        else:
+            row = QueueTimelinePrinterRow(printer_id=0, name="Zuweisen offen")
+        return row
+
+    printer_map: dict[int, Printer] = {p.id: p for p in printers}
+
+    # --- pending + printing: the queue, stacked per lane --------------------
+    result = await db.execute(
+        select(PrintQueueItem).options(selectinload(PrintQueueItem.archive)).order_by(PrintQueueItem.position)
+    )
+    active_by_printer: dict[int | None, QueueTimelineEntry] = {}
+    queues: dict[int | None, list[QueueTimelineEntry]] = {}
+    blockers: dict[int | None, list[str]] = {}
+    for item in result.scalars():
+        label = (
+            (item.archive.print_name or item.archive.filename)
+            if item.archive is not None
+            else (item.library_file.filename if item.library_file is not None else f"Auftrag #{item.id}")
+        )
+        if item.status == "printing":
+            lane = item.printer_id
+            est = item.print_time_seconds
+            if est is None and item.archive_id is not None:
+                archive = item.archive
+                est = archive.print_time_seconds if archive is not None else None
+            active_by_printer[lane] = QueueTimelineEntry(
+                label=label,
+                start=_iso(item.started_at),
+                duration_minutes=None if est is None else max(0, int(est // 60)),
+                kind="active",
+                item_id=item.id,
+            )
+        elif item.status == "pending":
+            if item.waiting_reason and item.printer_id is not None:
+                blockers.setdefault(item.printer_id, []).append(item.waiting_reason)
+                continue
+            lane = item.printer_id if item.printer_id is not None else None
+            est = item.print_time_seconds
+            if est is None and item.archive_id is not None:
+                archive = item.archive
+                est = archive.print_time_seconds if archive is not None else None
+            queues.setdefault(lane, []).append(
+                QueueTimelineEntry(
+                    label=label,
+                    duration_minutes=None if est is None else max(0, int(est // 60)),
+                    start=_iso(item.scheduled_time or item.created_at),
+                    kind="queued",
+                    item_id=item.id,
+                )
+            )
+
+    rows_out: list[QueueTimelinePrinterRow] = []
+    seen_ids: set[int] = set()
+    for lane_id in [p.id for p in printers] + [None]:
+        row = _row(printer_map.get(lane_id) if lane_id in printer_map else None)
+        row.bars.extend(done_by_printer.get(lane_id, []))
+        active = active_by_printer.get(lane_id)
+        if active is not None:
+            row.bars.append(active)
+        row.bars.extend(queues.get(lane_id, []))
+        row.queue_depth = len(queues.get(lane_id, []))
+        row.blockers = blockers.get(lane_id, [])
+        if lane_id is None:
+            if not row.bars:
+                continue
+            unassigned = row
+            continue
+        seen_ids.add(lane_id)
+        rows_out.append(row)
+    if unassigned is not None:
+        rows_out.append(unassigned)
+
+    return QueueTimelineResponse(
+        now=_iso(now) or now.isoformat(),
+        window_start=_iso(window_start) or window_start.isoformat(),
+        window_end=(now + timedelta(hours=12)).astimezone().isoformat(timespec="minutes"),
+        printers=rows_out,
+    )
 
 
 @router.get("/", response_model=list[PrintQueueItemResponse])

@@ -983,6 +983,15 @@ export default {
       inUse: 'Plaat in gebruik',
     },
     // Queue info
+    queueTimeline: {
+      title: 'Tijdlijn',
+      done: 'Klaar',
+      running: 'Bezig',
+      planned: 'Gepland',
+      now: 'Nu',
+      depth: '{{count}} in wachtrij',
+      estMissing: 'duur onbekend',
+    },
     queue: {
       inQueue: '{{count}} afdruk in wachtrij',
       inQueue_plural: '{{count}} afdrukken in wachtrij',

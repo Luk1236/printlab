@@ -538,3 +538,39 @@ class PrintBatchResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class QueueTimelineEntry(BaseModel):
+    """One span in the timeline: a finished/failed print (actual) or a queued
+    estimate (planned). Times are ISO 8601 minute resolution; ``start``/``end``
+    may be None for unscheduled queued items (rendered from the stack)."""
+
+    label: str
+    start: str | None = None
+    end: str | None = None
+    duration_minutes: int | None = None
+    kind: Literal["done", "failed", "active", "queued"]
+    stopped_reason: str | None = None
+    item_id: int | None = None
+
+
+class QueueTimelinePrinterRow(BaseModel):
+    """One printer lane: what ran (log), what runs (est. end), what's next."""
+
+    printer_id: int
+    name: str
+    location: str | None = None
+    bars: list[QueueTimelineEntry] = []
+    queue_depth: int = 0
+    blockers: list[str] = []
+
+
+class QueueTimelineResponse(BaseModel):
+    """GET /queue/timeline — the whole farm as a time bar (SimplyPrint-style
+    queue timeline): actual spans from the print log, the active job plus its
+    estimated end, and the pending queue stacked after it per printer."""
+
+    now: str
+    window_start: str
+    window_end: str
+    printers: list[QueueTimelinePrinterRow] = []

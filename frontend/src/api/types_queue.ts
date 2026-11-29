@@ -2,6 +2,29 @@
 
 import type { CalibrationMode } from './types_slicer';
 
+export interface QueueTimelineBar {
+  label: string;
+  start: string | null;
+  end: string | null;
+  duration_minutes: number | null;
+  kind: 'done' | 'failed' | 'active' | 'queued';
+  stopped_reason: string | null;
+  item_id: number | null;
+}
+export interface QueueTimelinePrinterRow {
+  printer_id: number;
+  name: string;
+  location: string | null;
+  bars: QueueTimelineBar[];
+  queue_depth: number;
+  blockers: string[];
+}
+export interface QueueTimelineResponse {
+  now: string;
+  window_start: string;
+  window_end: string;
+  printers: QueueTimelinePrinterRow[];
+}
 export interface PrintQueueItem {
   id: number;
   printer_id: number | null;  // null = unassigned

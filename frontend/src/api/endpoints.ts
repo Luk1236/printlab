@@ -198,6 +198,7 @@ import type {
   PrintQueueBulkUpdate,
   PrintQueueBulkUpdateResponse,
   PrintQueueItem,
+  QueueTimelineResponse,
   PrintQueueItemCreate,
   PrintQueueItemUpdate,
   PrintSpoolLabelsRequest,
@@ -3863,6 +3864,8 @@ export const api = {
 
   // Slicer API — slice in the background. Both endpoints return 202 + a
   // job_id; poll /slice-jobs/{id} until status is `completed` or `failed`.
+  getQueueTimeline: (windowHours: number) =>
+    request<QueueTimelineResponse>(`/queue/timeline?window_hours=${windowHours}`),
   sliceLibraryFile: (fileId: number, body: SliceRequest) =>
     request<SliceJobEnqueueResponse>(`/library/files/${fileId}/slice`, {
       method: 'POST',

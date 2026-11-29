@@ -983,6 +983,15 @@ export default {
       inUse: "Друкарська пластина використовується",
     },
     // Queue info
+    queueTimeline: {
+      title: 'Графік',
+      done: 'Готово',
+      running: 'Друкується',
+      planned: 'Заплановано',
+      now: 'Зараз',
+      depth: '{{count}} у черзі',
+      estMissing: 'тривалість невідома',
+    },
     queue: {
       inQueue: "У черзі: {{count}}",
       inQueue_plural: "У черзі: {{count}}",

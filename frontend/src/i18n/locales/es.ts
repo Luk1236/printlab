@@ -980,6 +980,15 @@ export default {
       inUse: 'Cama en uso',
     },
     // Queue info
+    queueTimeline: {
+      title: 'Cronograma',
+      done: 'Terminado',
+      running: 'Imprimiendo',
+      planned: 'Planificado',
+      now: 'Ahora',
+      depth: '{{count}} en cola',
+      estMissing: 'duración desconocida',
+    },
     queue: {
       inQueue: '{{count}} impresión en cola',
       inQueue_plural: '{{count}} impresiones en cola',

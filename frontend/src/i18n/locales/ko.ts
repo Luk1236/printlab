@@ -952,6 +952,15 @@ export default {
       notCleared: '플레이트 미비움',
       inUse: '플레이트 사용 중'
     },
+    queueTimeline: {
+      title: '타임라인',
+      done: '완료',
+      running: '인쇄 중',
+      planned: '예약됨',
+      now: '현재',
+      depth: '{{count}}개 대기 중',
+      estMissing: '시간 미상',
+    },
     queue: {
       inQueue: '대기열에 {{count}}개',
       inQueue_plural: '대기열에 {{count}}개'

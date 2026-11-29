@@ -85,6 +85,7 @@ import { QueueTimelineView } from '../components/QueueTimelineView';
 import { compareQueueOrder } from '../utils/queueOrder';
 import { QueueItemFlags, QueuePriorityFilter } from '../components/QueuePriority';
 import { QueueForecastPanel } from '../components/QueueForecastPanel';
+import QueueTimelineGantt from '../components/QueueTimelineGantt';
 import { BulkEditModal } from '../components/QueueBulkEditModal';
 import { BatchOrdersView } from '../components/BatchOrdersView';
 import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentMapping';
@@ -2343,6 +2344,7 @@ export function QueuePage() {
       )}
 
       {activeTab === 'queue' && <QueueForecastPanel items={queue ?? []} printers={printers ?? []} statuses={printerStatusMap} sjfEnabled={settings?.queue_shortest_first ?? false} />}
+      {activeTab === 'queue' && <QueueTimelineGantt />}
       {/* Pipelines tab short-circuits before the queue-empty branch so the
           dashboard renders even when the regular queue is empty. */}
       {activeTab === 'pipelines' ? (

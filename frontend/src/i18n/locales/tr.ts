@@ -980,6 +980,15 @@ export default {
       inUse: 'Plaka Kullanımda',
     },
     // Kuyruk bilgisi
+    queueTimeline: {
+      title: 'Zaman çizelgesi',
+      done: 'Bitti',
+      running: 'Yazdırılıyor',
+      planned: 'Planlandı',
+      now: 'Şimdi',
+      depth: '{{count}} kuyrukta',
+      estMissing: 'süre bilinmiyor',
+    },
     queue: {
       inQueue: 'Kuyrukta {{count}} baskı',
       inQueue_plural: 'Kuyrukta {{count}} baskı',

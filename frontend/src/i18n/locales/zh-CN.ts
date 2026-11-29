@@ -980,6 +980,15 @@ export default {
       inUse: '打印板使用中',
     },
     // Queue info
+    queueTimeline: {
+      title: '时间线',
+      done: '已完成',
+      running: '打印中',
+      planned: '已排程',
+      now: '现在',
+      depth: '{{count}} 个排队中',
+      estMissing: '时长未知',
+    },
     queue: {
       inQueue: '队列中有 {{count}} 个打印任务',
       inQueue_plural: '队列中有 {{count}} 个打印任务',

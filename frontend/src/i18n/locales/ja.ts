@@ -979,6 +979,15 @@ export default {
       inUse: 'プレート使用中',
     },
     // Queue info
+    queueTimeline: {
+      title: 'タイムライン',
+      done: '完了',
+      running: '印刷中',
+      planned: '予定',
+      now: '現在',
+      depth: '{{count}} 件キューにあります',
+      estMissing: '時間は不明',
+    },
     queue: {
       inQueue: 'キュー内 {{count}} 件',
       inQueue_plural: '{{count}}件がキュー内',
