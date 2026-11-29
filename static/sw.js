@@ -1,5 +1,5 @@
 // PrintLab Service Worker
-const CACHE_NAME = 'printlab-v31';
+const CACHE_NAME = 'printlab-v32';
 const STATIC_CACHE = 'printlab-static-v30';
 
 // Static assets to cache on install
@@ -61,7 +61,7 @@ self.addEventListener('activate', (event) => {
 });
 
 // Browser-Meldungen (Web Push). Der Server schickt eine verschlüsselte JSON-Nachricht
-// {title, body, url}; ohne Nutzlast bleibt es bei einem allgemeinen Hinweis.
+// {title, body, url, actions?, action_urls?}; ohne Nutzlast bleibt es bei einem allgemeinen Hinweis.
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -69,20 +69,29 @@ self.addEventListener('push', (event) => {
   } catch {
     data = {};
   }
+  const actions = Array.isArray(data.actions) ? data.actions.slice(0, 2) : [];
   event.waitUntil(
     self.registration.showNotification(data.title || 'PrintLab', {
       body: data.body || '',
       icon: '/img/android-chrome-192x192.png',
       badge: '/img/favicon-32x32.png',
-      data: { url: data.url || '/' },
+      actions,
+      data: {
+        url: data.url || '/',
+        action_urls: data.action_urls && typeof data.action_urls === 'object' ? data.action_urls : {},
+      },
     }),
   );
 });
 
-// Klick auf die Meldung: vorhandenen Tab fokussieren und dorthin navigieren, sonst neu öffnen.
+// Klick auf die Meldung oder einen Action-Button: Aktion 'dismiss' schließt nur, sonst Ziel-URL fokussieren.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || '/';
+  if (event.action === 'dismiss') {
+    return;
+  }
+  const actionUrls = event.notification.data?.action_urls || {};
+  const url = (event.action && actionUrls[event.action]) || event.notification.data?.url || '/';
   event.waitUntil(
     (async () => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
