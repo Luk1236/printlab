@@ -144,8 +144,15 @@ export function centeredOnOrigin(objects: LoadedObjectLike[]): Float32Array {
  * Triangle-Suppe → binär STL (uint32 Dreiecke, uint16 Attribut 0, 80-Byte-Header).
  * Der Kern nimmt an der SDK-Grenze nur Binär-STL — das ist der Weg, wie die
  * fünf vom Loader unterstützten Formate dorthin kommen.
+ *
+ * `mirrorY` bringt die Suppe in den Kern-Frame: der Orca-Kern behandelt die
+ * zweite Achse in seiner Drucker-Ebene entgegengesetzt zur Loader-Konvention
+ * (nachgemessen am asymmetrischen L-Probe: die Masse verlagert sich auf dem
+ * Output auf die andere Bettseite). Gespiegelt wird mit umgekehrter
+ * Dreiecks-Winding, damit die aus den Punkten abgeleiteten STL-Normalen nach
+ * außen zeigen bleiben.
  */
-export function positionsToBinaryStl(positions: Float32Array): ArrayBuffer {
+export function positionsToBinaryStl(positions: Float32Array, mirrorY = true): ArrayBuffer {
   if (positions.length === 0 || positions.length % 9 !== 0) {
     throw new Error('triangle soup must be a multiple of 9 floats');
   }
@@ -154,11 +161,25 @@ export function positionsToBinaryStl(positions: Float32Array): ArrayBuffer {
   const view = new DataView(buffer);
   view.setUint32(80, triangles, true);
   let offset = 84;
+  // (a,b,c) -> im Mirror (a,c,b): die Vertexpunkte pro Dreieck liegen an
+  // base+0..8; die Indexreihenfolge folgt der Spiegelung.
+  const order = mirrorY ? [0, 2, 1] : [0, 1, 2];
   for (let t = 0; t < triangles; t++) {
     const base = t * 9;
-    const aX = positions[base], aY = positions[base + 1], aZ = positions[base + 2];
-    const bX = positions[base + 3], bY = positions[base + 4], bZ = positions[base + 5];
-    const cX = positions[base + 6], cY = positions[base + 7], cZ = positions[base + 8];
+    const pts = [
+      positions[base + order[0] * 3],
+      positions[base + order[0] * 3 + 1],
+      positions[base + order[0] * 3 + 2],
+      positions[base + order[1] * 3],
+      positions[base + order[1] * 3 + 1],
+      positions[base + order[1] * 3 + 2],
+      positions[base + order[2] * 3],
+      positions[base + order[2] * 3 + 1],
+      positions[base + order[2] * 3 + 2],
+    ];
+    const aX = pts[0], aY = mirrorY ? -pts[1] : pts[1], aZ = pts[2];
+    const bX = pts[3], bY = mirrorY ? -pts[4] : pts[4], bZ = pts[5];
+    const cX = pts[6], cY = mirrorY ? -pts[7] : pts[7], cZ = pts[8];
     // Normale aus dem Kreuzprodukt (STL-Konvention: rechtshändig, mm).
     const uX = bX - aX, uY = bY - aY, uZ = bZ - aZ;
     const vX = cX - aX, vY = cY - aY, vZ = cZ - aZ;
