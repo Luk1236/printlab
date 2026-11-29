@@ -7,16 +7,14 @@
  * combinations that don't exist — there is no browser build of BambuStudio, so
  * a single dropdown mixing the two would offer choices that cannot work.
  *
- * Today exactly one engine is registered. The registry exists so that adding a
- * browser/WASM engine is a matter of pushing a second entry: the settings card
- * and the slice modal both derive their UI from `availableEngines()`, so a
- * second engine makes the pickers appear without either of them changing.
- *
- * Deliberately *not* shipping a disabled "In browser" option in the meantime.
- * An option a user can see but never pick reads as a broken feature, and there
- * is nothing behind it yet: the WASM engine returns raw G-code, while dispatch
- * needs a `.gcode.3mf` container, so browser slicing cannot reach a printer
- * until that packaging exists.
+ * The browser engine runs the OrcaSlicer-derived WASM kernel from
+ * `three-slicer` (lib/browserSlice.ts): the browser slices, the server takes
+ * the finished G-code and files it like any sidecar result
+ * (POST /librarary/files/{id}/slice-browser-result → .gcode.3mf container).
+ * Constraints of the first wheel: one plate per run (a multi-plate 3MF needs
+ * the sidecar), and roles collapse to "wall" in previews because the kernel's
+ * G-code carries no ;TYPE: comments — the file in the library views fine,
+ * it is only the in-modal path preview that would lie about roles.
  */
 
 export type SliceEngineId = 'sidecar' | 'browser';
@@ -46,7 +44,7 @@ const ENGINES: SliceEngine[] = [
     id: 'browser',
     labelKey: 'settings.sliceEngineBrowser',
     descriptionKey: 'settings.sliceEngineBrowserHint',
-    available: false,
+    available: true,
   },
 ];
 

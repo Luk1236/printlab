@@ -30,6 +30,12 @@
 
 import type { SlicerClient } from 'three-slicer/client';
 
+// Die Node-Guards des Emscripten-Glues (node:module / node:worker_threads)
+// laufen nur in Node-Pfaden an; im Browser fährt der Kern über fetch/WASM.
+// rolldown externalisiert beide Module mit Warnung — die Warnungen für genau
+// diese Bausteine dreht die Vite-Konfiguration ab (Muster wie
+// occt-import-js, #2976). Der Import-Typ ist reine Typenangabe.
+
 export interface BrowserSliceParams {
   /** Orca-Schema-Maps: Preset-JSONs (Drucker/Prozess/Filament), dieselbe Form,
    * die der Sidecar-Pfad seinem CLI liefert. `deriveKernelParams` füllt die

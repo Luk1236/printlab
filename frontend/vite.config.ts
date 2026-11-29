@@ -87,10 +87,13 @@ export default defineConfig({
       // branches; in the browser it takes the fetch/getRandomValues paths.
       // Vite externalizes both and warns on every build. Drop just those two
       // warnings for that one package so a new externalization still shows.
+      // The three-slicer Emscripten glue behaves the same: its guards import
+      // node:module / node:worker_threads, which the browser worker never
+      // touches (upstream "Bundler Notes" knows the same for webpack).
       onLog(level, log, defaultHandler) {
         if (
           level === 'warn' &&
-          /Module "(path|crypto)" has been externalized for browser compatibility, imported by "[^"]*\/node_modules\/occt-import-js\//.test(
+          /Module "(path|crypto|node:module|node:worker_threads)" has been externalized for browser compatibility, imported by "[^"]*\/node_modules\/(occt-import-js|three-slicer)\//.test(
             log.message,
           )
         ) {

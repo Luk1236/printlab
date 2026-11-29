@@ -17,6 +17,7 @@ import {
 import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useIsWideLayout } from '../hooks/useIsWideLayout';
+import { resolveEngine } from '../lib/sliceEngines';
 import { PlatePickerModal } from './PlatePickerModal';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
 import type { DesignOverride, PlateFilament } from '../types/plates';
@@ -495,6 +496,18 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   const slicerStatus = slicerStatusQuery.data;
   const sidecarDown = slicerStatus != null && (!slicerStatus.configured || !slicerStatus.reachable);
 
+  // T9/T10: die Engine-Achse ('sidecar' | 'browser') hängt an der Einstellung
+  // 'slice_engine'. Bei 'browser' läuft der Kern (three-slicer WASM) auf diesem
+  // Gerät; der Server nimmt nur das fertige G-Code-Ergebnis entgegen
+  // (slice-browser-result). Unavailable-Ids fallen auf 'sidecar' zurück, so
+  // ein älterer Browser-Tab die Registrierung noch für unbelegt hält.
+  const engineSettingQuery = useQuery({
+    queryKey: ['settings'],
+    queryFn: api.getSettings,
+    staleTime: 60_000,
+  });
+  const isBrowserEngine = resolveEngine(engineSettingQuery.data?.slice_engine) === 'browser';
+
   // Slot list for the settings panel's filament pickers (support base and
   // interface, and the Multimaterial page's per-region options). Those store a
   // plain integer, so without this the user has to map slot numbers onto their
@@ -665,6 +678,64 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     },
   });
 
+  // In-Browser-Kern: der Worker rechnet, der Server verpackt. Der Fluss
+  // (lib/browserSlice.ts) lädt die drei Preset-Maps, konvertiert das Modell
+  // (Zentrum auf den Ursprung, auf das Bett) und slicet mit Fortschritt.
+  // Erste Runde: Bibliotheks-Quellen, eine Platte pro Lauf — Multi-Platten-3MF
+  // und Archiv-Wiederslicen gehören zur Sidecar-Engine.
+  const [browserProgress, setBrowserProgress] = useState<number | null>(null);
+  const browserSliceMutation = useMutation({
+    mutationFn: async (plate: number | null) => {
+      if (source.kind !== 'libraryFile') {
+        throw new Error(t('slice.browserLibraryOnly'));
+      }
+      if (!printerPreset || !processPreset || !filamentPresets[0]) {
+        throw new Error(t('slice.allPresetsRequired'));
+      }
+      if (plate == null || plate === 0) {
+        throw new Error(t('slice.browserSingleLayoutOnly'));
+      }
+      const { prepareInput, buildKernelParams, sliceInBrowser } = await import('../lib/browserSlice');
+      const values = await Promise.all(
+        [printerPreset, processPreset, filamentPresets[0] as PresetRef].map(async (ref) => {
+          const res = await api.getSlicerPresetValues(ref);
+          return (res.values ?? {}) as Record<string, unknown>;
+        }),
+      );
+      const bytes = await api.getLibraryFileBytes(source.id);
+      const stl = await prepareInput(source.filename, bytes);
+      const params = await buildKernelParams({
+        orcaSettingsMaps: values,
+        overrides: bedType != null ? { curr_bed_type: bedType } : undefined,
+      });
+      const outcome = await sliceInBrowser(stl, params, (p) =>
+        setBrowserProgress(p.total > 0 ? Math.min(100, Math.round((p.done / p.total) * 100)) : null),
+      );
+      if (outcome.warnings.length > 0) {
+        showToast(t('slice.browserWarning', { warnings: outcome.warnings.join('; ') }), 'warning');
+      }
+      return api.sliceLibraryFileBrowserResult(source.id, {
+        gcode: outcome.gcode,
+        plate,
+        print_time_seconds: outcome.printTimeSeconds,
+        filament_used_mm: outcome.filamentUsedMm,
+        filament_used_g: outcome.filamentUsedG,
+        filament_breakdown: outcome.breakdown,
+        bed_type: bedType ?? undefined,
+      });
+    },
+    onSuccess: (row) => {
+      queryClient.invalidateQueries({ queryKey: ['library-files'] });
+      showToast(t('slice.browserFinished', { name: row.name }), 'success');
+      onClose();
+    },
+    onError: (err: unknown) => {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setBrowserProgress(null);
+    },
+    onSettled: () => setBrowserProgress(null),
+  });
+
   // Body builder shared by the single-plate and slice-all paths. ``plate``
   // is the 1-indexed plate number to slice, or ``null`` for STL / single-
   // plate 3MF sources where the field is omitted entirely.
@@ -730,7 +801,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     filamentReqsQuery.isSuccess &&
     filamentPresets.length > 0 &&
     filamentPresets.every((r) => r != null);
-  const isEnqueuing = enqueueMutation.isPending;
+  const isEnqueuing = enqueueMutation.isPending || browserSliceMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
 
@@ -1269,7 +1340,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
               // ``--slice 0`` to the BS CLI which produces a single 3MF
               // with one ``Metadata/plate_N.gcode`` entry per plate.
               const platePayload = sliceAllPlates ? 0 : selectedPlate;
-              enqueueMutation.mutate(platePayload);
+              // In-Browser-Kern: eine Platte pro Lauf; der Fluss verweigert
+              // das Alles-Platten-Sentinel mit einer Meldung (Mutation).
+              // Sidecar-Engine: Job-Versand wie bisher.
+              if (isBrowserEngine) {
+                browserSliceMutation.mutate(platePayload);
+              } else {
+                enqueueMutation.mutate(platePayload);
+              }
             }}
             disabled={!isReady || isEnqueuing}
             className="px-3 py-1.5 text-sm rounded-md bg-bambu-green hover:bg-bambu-green/90 text-bambu-dark font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
@@ -1277,7 +1355,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
             {isEnqueuing ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                {t('slice.enqueuing')}
+                {browserSliceMutation.isPending
+                  ? t('slice.browserSlicing', { progress: browserProgress != null ? browserProgress : '…' })
+                  : t('slice.enqueuing')}
               </>
             ) : sliceAllPlates ? (
               t('slice.actionAll', { count: totalPlateCount })
