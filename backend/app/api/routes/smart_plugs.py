@@ -1,7 +1,10 @@
 """API routes for smart plug management."""
 
 import logging
+import time
+from collections import deque
 from datetime import timedelta
+from ipaddress import IPv4Address, ip_address
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
@@ -32,6 +35,7 @@ from backend.app.schemas.smart_plug import (
     SmartPlugUpdate,
 )
 from backend.app.services.discovery import tasmota_scanner
+from backend.app.services.energy_plug import is_script_plug
 from backend.app.services.homeassistant import homeassistant_service
 from backend.app.services.mqtt_relay import mqtt_relay
 from backend.app.services.mqtt_smart_plug import subscribe_plug_to_mqtt
@@ -39,12 +43,32 @@ from backend.app.services.notification_service import notification_service
 from backend.app.services.plug_energy_history import fill_derived_energy
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.rest_smart_plug import rest_smart_plug_service
+from backend.app.services.smart_plug_manager import smart_plug_manager
 from backend.app.services.tasmota import tasmota_service
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/smart-plugs", tags=["smart-plugs"])
+
+# T8h-08: manual control has a physical effect on a device; a double-click, a
+# retry loop or a UI reconnect used to fire every request straight at the plug.
+# A small in-memory bucket (per plug, shared by all callers) throttles the
+# switch route. Deliberately not persisted: a restart clearing the throttle is
+# the safe direction.
+CONTROL_RATE_LIMIT_PER_MINUTE = 10
+_control_rate_window: dict[int, deque[float]] = {}
+
+
+def _enforce_control_rate_limit(plug_id: int) -> None:
+    """Reject when this plug was already switched CONTROL_RATE_LIMIT_PER_MINUTE times in the last 60 s."""
+    now = time.monotonic()
+    times = _control_rate_window.setdefault(plug_id, deque())
+    while times and now - times[0] > 60.0:
+        times.popleft()
+    if len(times) >= CONTROL_RATE_LIMIT_PER_MINUTE:
+        raise HTTPException(429, "Too many switch commands for this plug. Wait a moment and try again.")
+    times.append(now)
 
 
 @router.get("/", response_model=list[SmartPlugResponse])
@@ -55,6 +79,23 @@ async def list_smart_plugs(
     """List all smart plugs."""
     result = await db.execute(select(SmartPlug).order_by(SmartPlug.name))
     return list(result.scalars().all())
+
+
+def _reject_wildcard_mqtt_topics(topics: dict[str, str | None]) -> None:
+    """T8h-09: refuse MQTT topics that contain wildcard characters.
+
+    A plug configured with ``topic="#"`` would subscribe the entire broker into
+    PrintLab (every message, every tenant of a shared broker), and a stray `+`
+    silently widens the filter beyond what the user typed. Both are rejected
+    with a clear 400 instead of being honoured at subscribe time.
+    """
+    for field, topic in topics.items():
+        if topic and ("+" in topic or "#" in topic):
+            raise HTTPException(
+                400,
+                f"MQTT topic '{field}' must not contain MQTT wildcard characters (+, #). "
+                "Subscribe to a concrete topic instead.",
+            )
 
 
 @router.post("/", response_model=SmartPlugResponse)
@@ -85,6 +126,15 @@ async def create_smart_plug(
 
     # For MQTT plugs, ensure MQTT broker is configured and service is connected
     if data.plug_type == "mqtt":
+        # T8h-09: wildcard topics are rejected before anything is configured.
+        _reject_wildcard_mqtt_topics(
+            {
+                "mqtt_topic": data.mqtt_topic,
+                "mqtt_power_topic": data.mqtt_power_topic,
+                "mqtt_energy_topic": data.mqtt_energy_topic,
+                "mqtt_state_topic": data.mqtt_state_topic,
+            }
+        )
         # Try to configure the smart plug service if not already configured
         if not mqtt_relay.smart_plug_service.is_configured():
             # Get MQTT broker settings from database
@@ -103,10 +153,19 @@ async def create_smart_plug(
                 "mqtt_username": await get_setting(db, "mqtt_username") or "",
                 "mqtt_password": await get_setting(db, "mqtt_password") or "",
                 "mqtt_use_tls": (await get_setting(db, "mqtt_use_tls") or "false") == "true",
+                # T8h-03: opt-in downgrade, deliberately not read by default —
+                # without the setting this is False and TLS verifies certificates
+                # (CERT_REQUIRED). Needs a Settings entry + UI to be reachable at
+                # runtime (see T8 report).
+                "mqtt_tls_insecure": (await get_setting(db, "mqtt_tls_insecure") or "false") == "true",
+                "mqtt_tls_ca_file": await get_setting(db, "mqtt_tls_ca_file") or "",
             }
             await mqtt_relay.smart_plug_service.configure(mqtt_settings)
 
-            # Check if connection succeeded
+            # Check if connection succeeded.
+            # T8h-10: the service now waits up to 5 s for the broker's connect
+            # acknowledgement before returning, so a 2-s handshake no longer
+            # reads as "failed to connect" and drops the plug.
             if not mqtt_relay.smart_plug_service.is_configured():
                 raise HTTPException(
                     400,
@@ -139,8 +198,10 @@ async def create_smart_plug(
 
 
 def _is_script_plug(plug: SmartPlug) -> bool:
-    """Whether the plug is a Home Assistant script rather than a switchable device."""
-    return bool(plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script."))
+    """T8h-16: the script predicate is shared with ``smart_plug_manager`` and
+    ``energy_plug`` (``services.energy_plug.is_script_plug``) — this name stays
+    because the rank tests and the by-printer helpers import it from here."""
+    return is_script_plug(plug)
 
 
 def _can_be_switched(plug: SmartPlug) -> bool:
@@ -283,6 +344,39 @@ class TasmotaScanRequest(BaseModel):
     timeout: float = 1.0  # Connection timeout per host
 
 
+def _resolve_scan_range(request: TasmotaScanRequest | None) -> tuple[str, str]:
+    """Resolve the scan range for ``POST /discover/scan``.
+
+    T8h-11: the request used to declare ``from_ip``/``to_ip`` and then ignore
+    them (both silently overwritten by the auto-detect). Now they are honoured
+    when supplied, with two restrictions that keep this an opt-in over the
+    user's own LAN: addresses must be dotted-quad IP literals in the same /24
+    (the scanner is a subnet sweep, and a route-crossing range was never what
+    "discover Tasmota devices" meant), and the span is capped at one subnet.
+    Any invalid/unbalanced range is a 400, not a silent fallback — a body that
+    lies used to be the worst part of this endpoint.
+    """
+    if request and request.from_ip and request.to_ip:
+        try:
+            start = ip_address(request.from_ip)
+            end = ip_address(request.to_ip)
+        except ValueError:
+            raise HTTPException(400, "from_ip/to_ip must be dotted-quad IPv4 addresses")
+        if not isinstance(start, IPv4Address) or not isinstance(end, IPv4Address):
+            raise HTTPException(400, "from_ip/to_ip must be IPv4 addresses")
+        if start > end:
+            raise HTTPException(400, "from_ip must not be greater than to_ip")
+        if int(end) - int(start) > 253:
+            raise HTTPException(400, "IP range too large (max 254 hosts, one /24)")
+        # Same /24 = same first three octets; keeps the sweep inside one subnet.
+        if start.packed[:3] != end.packed[:3]:
+            raise HTTPException(400, "from_ip and to_ip must be in the same /24 subnet")
+        return request.from_ip, request.to_ip
+
+    # Auto-detect network
+    return get_local_network_range()
+
+
 def get_local_network_range() -> tuple[str, str]:
     """Auto-detect local network and return IP range to scan."""
     import socket
@@ -330,15 +424,17 @@ class DiscoveredTasmotaDevice(BaseModel):
 @router.post("/discover/scan", response_model=TasmotaScanStatus)
 async def start_tasmota_scan(
     request: TasmotaScanRequest | None = Body(default=None),
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.SMART_PLUGS_READ),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SMART_PLUGS_CONTROL),
 ):
     """Start an IP range scan for Tasmota devices.
 
-    Auto-detects local network if no IP range provided.
+    T8h-11: this is an active network sweep (up to 254 HTTP probes) — it now
+    requires SMART_PLUGS_CONTROL, the same permission the plug test-connection
+    endpoints need, rather than the read-only list permission. Auto-detects the
+    local /24 when no range is provided; a supplied range is validated by
+    :func:`_resolve_scan_range`.
     """
-
-    # Auto-detect network
-    from_ip, to_ip = get_local_network_range()
+    from_ip, to_ip = _resolve_scan_range(request)
     timeout = request.timeout if request else 1.0
 
     # Start scan in background
@@ -371,9 +467,9 @@ async def get_tasmota_scan_status(
 
 @router.post("/discover/stop", response_model=TasmotaScanStatus)
 async def stop_tasmota_scan(
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.SMART_PLUGS_READ),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SMART_PLUGS_CONTROL),
 ):
-    """Stop the current Tasmota scan."""
+    """Stop the current Tasmota scan (CONTROL: the sweep itself is gated the same way)."""
     tasmota_scanner.stop()
     scanned, total = tasmota_scanner.progress
     return TasmotaScanStatus(
@@ -505,6 +601,24 @@ async def update_smart_plug(
 
     update_data = data.model_dump(exclude_unset=True)
 
+    # T8h-02: empty string on a secret field means "unchanged", not "clear".
+    # The response no longer echoes these values, so a form that round-trips a
+    # blank password would otherwise wipe the stored credential on every edit.
+    # (Intentional consequence: clearing a Tasmota password is no longer
+    # possible via an empty PATCH value — send a replacement instead.)
+    for secret_field in ("username", "password", "rest_headers"):
+        if update_data.get(secret_field) == "":
+            del update_data[secret_field]
+
+    # T8h-09: reject wildcard MQTT topics on updates the same way create does.
+    mqtt_topic_updates = {
+        field: value
+        for field, value in update_data.items()
+        if field == "mqtt_topic" or (field.startswith("mqtt_") and field.endswith("_topic"))
+    }
+    if mqtt_topic_updates:
+        _reject_wildcard_mqtt_topics(mqtt_topic_updates)
+
     # Validate new printer_id if being changed
     if "printer_id" in update_data and update_data["printer_id"]:
         new_printer_id = update_data["printer_id"]
@@ -611,18 +725,13 @@ async def delete_smart_plug(
 async def _get_service_for_plug(plug: SmartPlug, db: AsyncSession):
     """Get the appropriate service for the plug type.
 
-    For HA plugs, configures the service with current settings from DB.
+    T8h-16: this used to be a second copy of ``smart_plug_manager``'s resolver
+    that differed in error handling (the manager catches HA-config failures and
+    keeps the previous service; this copy let them raise). Both now funnel
+    through the manager's resolver — same happy path, and config errors are
+    logged + degraded instead of turning a control request into a 500.
     """
-    if plug.plug_type == "homeassistant":
-        # Configure HA service with current settings
-        from backend.app.api.routes.settings import get_homeassistant_settings
-
-        ha_settings = await get_homeassistant_settings(db)
-        homeassistant_service.configure(ha_settings["ha_url"], ha_settings["ha_token"])
-        return homeassistant_service
-    if plug.plug_type == "rest":
-        return rest_smart_plug_service
-    return tasmota_service
+    return await smart_plug_manager.get_service_for_plug(plug, db)
 
 
 @router.post("/{plug_id}/control")
@@ -633,6 +742,9 @@ async def control_smart_plug(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SMART_PLUGS_CONTROL),
 ):
     """Manual control: on/off/toggle."""
+    # T8h-08: physical-effect throttle — see CONTROL_RATE_LIMIT_PER_MINUTE.
+    _enforce_control_rate_limit(plug_id)
+
     result = await db.execute(select(SmartPlug).where(SmartPlug.id == plug_id))
     plug = result.scalar_one_or_none()
     if not plug:
@@ -675,9 +787,7 @@ async def control_smart_plug(
     await db.commit()
 
     # Trigger associated scripts if this is a main (non-script) plug
-    is_main_plug = not (
-        plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script.")
-    )
+    is_main_plug = not is_script_plug(plug)
     if is_main_plug and plug.printer_id and expected_state:
         await trigger_associated_scripts(plug.printer_id, expected_state, db)
 
@@ -717,8 +827,7 @@ async def trigger_associated_scripts(printer_id: int, plug_state: str, db: Async
 
     # Find scripts that should be triggered
     for plug in plugs:
-        is_script = plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script.")
-        if not is_script:
+        if not is_script_plug(plug):
             continue
 
         should_trigger = False

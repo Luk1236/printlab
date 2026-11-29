@@ -1,5 +1,6 @@
 """API routes for scheduled local backups."""
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Path
@@ -13,6 +14,34 @@ from backend.app.services.local_backup import local_backup_service
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/local-backup", tags=["local-backup"])
+
+
+class _DiskBackedBackupUpload:
+    """Sicherungs-ZIP stückweise **von der Platte** lesen (T8f-01).
+
+    Bislang las die Route das ganze ZIP mit ``read_bytes()`` in den RAM — Event-Loop-Block plus
+    Speicherspitze um die Größe der Sicherung auf einem Pi. Der Wrapper hält ein offenes Datei-
+    handle und liest erst bei ``read()``; ``read_upload_limited`` im eigentlichen Restore ruft genau
+    diese Schnittstelle auf. ``filename`` braucht der Restore nur zur Endungs-Prüfung.
+    """
+
+    def __init__(self, file_path, filename: str):
+        self._path = file_path
+        self._handle = None
+        self.filename = filename
+
+    async def read(self, size: int = -1) -> bytes:
+        return await asyncio.to_thread(self._read_sync, size)
+
+    def _read_sync(self, size: int) -> bytes:
+        if self._handle is None:
+            self._handle = self._path.open("rb")
+        return self._handle.read(size)
+
+    def close(self) -> None:
+        if self._handle is not None:
+            self._handle.close()
+            self._handle = None
 
 
 @router.get("/status")
@@ -94,24 +123,21 @@ async def restore_backup(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_RESTORE),
 ):
     """Restore from a scheduled backup file on the server."""
-    import io
-
-    from fastapi import UploadFile
-    from fastapi.responses import JSONResponse
+    from backend.app.api.routes.settings import restore_backup as settings_restore_backup
+    from backend.app.core.database import async_session
 
     settings = await local_backup_service._load_settings()
     file_path = local_backup_service.resolve_backup_file(settings["path"], filename)
     if file_path is None:
         return JSONResponse(status_code=404, content={"success": False, "message": "Backup not found"})
 
-    from backend.app.api.routes.settings import restore_backup as settings_restore_backup
-    from backend.app.core.database import async_session
-
-    content = file_path.read_bytes()
-    upload = UploadFile(filename=filename, file=io.BytesIO(content))
-
-    async with async_session() as db:
-        return await settings_restore_backup(file=upload, db=db)
+    # T8f-01: das ZIP bleibt auf der Platte und wird in Stücken gelesen (kein read_bytes() in den RAM).
+    upload = _DiskBackedBackupUpload(file_path, filename)
+    try:
+        async with async_session() as db:
+            return await settings_restore_backup(file=upload, db=db)
+    finally:
+        upload.close()
 
 
 @router.delete("/backups/{filename}")

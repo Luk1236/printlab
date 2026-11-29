@@ -8,8 +8,10 @@ der veröffentlichte VAPID-Schlüssel selbst ist kein Geheimnis.
 from __future__ import annotations
 
 import base64
+import time
+from collections import defaultdict, deque
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +23,31 @@ from backend.app.models.settings import Settings
 from backend.app.services import web_push
 
 router = APIRouter(prefix="/push", tags=["push"])
+
+# Ratenlimite nach dem Vorbild der Kontaktstellen-Routen
+# (notification_templates-/quote-Testversand): je Anrufer, in-memory, kleine
+# Fenster — der Testversand wartet sonst inline auf jeden Abo-Endpunkt
+# (10-s-Timeout / Abo) und ist ohne Limite ein Kanalflut-Vektor (T8e-06).
+TEST_LIMIT = 3
+TEST_WINDOW_SECONDS = 60
+_test_times: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _caller_key(request: Request, current_user) -> str:
+    if current_user is not None:
+        return f"user:{current_user.id}"
+    client = request.client
+    return f"ip:{client.host if client else 'unknown'}"
+
+
+def _check_rate_limit(key: str) -> None:
+    times = _test_times[key]
+    cutoff = time.monotonic() - TEST_WINDOW_SECONDS
+    while times and times[0] < cutoff:
+        times.popleft()
+    if len(times) >= TEST_LIMIT:
+        raise HTTPException(status_code=429, detail="Zu viele Testversendungen; versuche es gleich nochmal.")
+    times.append(time.monotonic())
 
 
 class SubscriptionKeys(BaseModel):
@@ -64,6 +91,13 @@ async def subscribe(
     current_user=Depends(require_auth_if_enabled),
 ):
     """Abo anlegen oder auffrischen (der Browser liefert beim erneuten Abonnieren denselben Endpunkt)."""
+    # T8e-06: der Endpunkt ist POST-Ziel für verschlüsselte Pushes — er
+    # passiert denselben URL-Guard wie jedes andere benutzerkonfigurierte
+    # Meldungsziel (Schemata, numerische IP-Kodierungen, Metadaten-Endpunkte).
+    try:
+        web_push.assert_safe_push_endpoint(payload.endpoint)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     _decode_key(payload.keys.p256dh, 65)
     _decode_key(payload.keys.auth, 16)
 
@@ -100,8 +134,12 @@ async def unsubscribe(
 
 
 @router.post("/test")
-async def test_push(current_user=Depends(require_auth_if_enabled)):
+async def test_push(
+    request: Request,
+    current_user=Depends(require_auth_if_enabled),
+):
     """Testmeldung an die eigenen Abos; ohne Anmeldung an alle."""
+    _check_rate_limit(_caller_key(request, current_user))
     sent, failed = await web_push.test_delivery(current_user.id if current_user is not None else None)
     return {"sent": sent, "failed": failed}
 

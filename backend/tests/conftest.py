@@ -404,10 +404,12 @@ async def async_client(test_engine, db_session) -> AsyncGenerator[AsyncClient, N
 @pytest.fixture
 def mock_tasmota_service():
     """Mock the Tasmota service for smart plug tests."""
-    # Patch both the module where it's defined and where it's imported
+    # Patch the module where it's defined and everywhere it's imported — the
+    # routes funnel plug-type resolution through smart_plug_manager (T8h-16),
+    # so the manager's module attribute must be patched too.
     with (
         patch("backend.app.services.tasmota.tasmota_service") as mock,
-        patch("backend.app.api.routes.smart_plugs.tasmota_service") as mock2,
+        patch("backend.app.services.smart_plug_manager.tasmota_service") as mock2,
     ):
         mock.turn_on = AsyncMock(return_value=True)
         mock.turn_off = AsyncMock(return_value=True)
@@ -437,10 +439,13 @@ def mock_tasmota_service():
 @pytest.fixture
 def mock_homeassistant_service():
     """Mock the Home Assistant service for smart plug tests."""
-    # Patch both the module where it's defined and where it's imported
+    # Patch the module where it's defined and everywhere it's imported — the
+    # routes funnel plug-type resolution through smart_plug_manager (T8h-16),
+    # so the manager's module attribute must be patched too.
     with (
         patch("backend.app.services.homeassistant.homeassistant_service") as mock,
         patch("backend.app.api.routes.smart_plugs.homeassistant_service") as mock2,
+        patch("backend.app.services.smart_plug_manager.homeassistant_service") as mock3,
     ):
         mock.turn_on = AsyncMock(return_value=True)
         mock.turn_off = AsyncMock(return_value=True)
@@ -460,7 +465,7 @@ def mock_homeassistant_service():
             ]
         )
         mock.configure = MagicMock()
-        # Copy mocks to second patch target
+        # Copy mocks to the other patch targets
         mock2.turn_on = mock.turn_on
         mock2.turn_off = mock.turn_off
         mock2.toggle = mock.toggle
@@ -469,6 +474,12 @@ def mock_homeassistant_service():
         mock2.test_connection = mock.test_connection
         mock2.list_entities = mock.list_entities
         mock2.configure = mock.configure
+        mock3.turn_on = mock.turn_on
+        mock3.turn_off = mock.turn_off
+        mock3.toggle = mock.toggle
+        mock3.get_status = mock.get_status
+        mock3.get_energy = mock.get_energy
+        mock3.configure = mock.configure
         yield mock
 
 

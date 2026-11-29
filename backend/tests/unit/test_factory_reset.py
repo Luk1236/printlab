@@ -6,6 +6,7 @@ Die Tests arbeiten nur mit temporären Ordnern — angestoßen wird nie ein echt
 from __future__ import annotations
 
 import json
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -17,7 +18,14 @@ from backend.app.services import factory_reset
 def _data_dir(tmp_path: Path) -> Path:
     data = tmp_path / "data"
     data.mkdir()
-    (data / "printlab.db").write_bytes(b"SQLite format 3\x00")
+    # Eine echte SQLite-Datenbank: die Sicherung geht über die SQLite-Backup-API (T8f-07),
+    # die eine solche Datei verlangt.
+    import sqlite3
+
+    connection = sqlite3.connect(data / "printlab.db")
+    connection.execute("create table demo (v)")
+    connection.commit()
+    connection.close()
     (data / "printlab.db-wal").write_bytes(b"wal")
     (data / "company.json").write_text('{"name": "Test"}', encoding="utf-8")
     (data / "archive").mkdir()
@@ -55,6 +63,8 @@ def test_preview_refuses_external_database(tmp_path: Path):
 
 
 def test_backup_holds_database_and_config_but_not_media(tmp_path: Path):
+    import sqlite3
+
     data = _data_dir(tmp_path)
 
     backup = factory_reset.create_backup(data, data / "printlab.db")
@@ -62,13 +72,27 @@ def test_backup_holds_database_and_config_but_not_media(tmp_path: Path):
     assert backup.parent == data / "backups"
     with zipfile.ZipFile(backup) as archive:
         names = set(archive.namelist())
+    # T8f-07: die Datenbank im ZIP ist ein in sich stimmiger Schnappschuss — wal/shm werden nie
+    # mitkopiert, und das gesicherte SQLite-File ist lesbar (Tabelle aus der Ausgangs-DB drin).
     assert "db/printlab.db" in names
-    assert "db/printlab.db-wal" in names
+    assert "db/printlab.db-wal" not in names
+    assert "db/printlab.db-shm" not in names
+    extracted = tmp_path / "gesichert.db"
+    with zipfile.ZipFile(backup) as archive:
+        archive.extract("db/printlab.db", tmp_path)
+    shutil.move(tmp_path / "db" / "printlab.db", extracted)
+    connection = sqlite3.connect(extracted)
+    assert connection.execute("select count(*) from demo").fetchone()[0] == 0
+    connection.close()
+
     assert "config/company.json" in names
     assert "certs/tailscale.crt" in names
     # Große Medien bleiben im Reset-Ordner, nicht in der ZIP-Datei.
     assert "archive/print.3mf" not in names
     assert "library/model.stl" not in names
+
+    # Kein Krüppel-ZIP (T8f-06-Muster): die Temp-Stammdatei ist weg, nur das fertige Backup bleibt.
+    assert list((data / "backups").glob("*.tmp")) == []
 
 
 def test_apply_pending_moves_everything_and_keeps_backups(tmp_path: Path):
@@ -193,11 +217,104 @@ def test_sqlite_path_parsing():
 
 
 @pytest.mark.asyncio
-async def test_perform_reset_refuses_external_database(tmp_path: Path):
+async def test_resume_core_services_starts_scheduler_and_reconnects(monkeypatch):
+    """T8f-08: nach Werkseinstellungen/Restore laufen Planer und Drucker-Verbindungen wieder.
+
+    Mock-Verify: der Planer-Loop wird als Hintergrund-Task angestellt (wie beim App-Start) und
+    ``init_printer_connections`` läuft gegen eine Session.
+    """
+    import asyncio
+
+    from backend.app.core import database as database_module
+    from backend.app.services import (
+        print_scheduler as print_scheduler_module,
+        printer_manager as printer_manager_module,
+    )
+
+    scheduler_runs: list[bool] = []
+    connections: list[str] = []
+
+    class FakeScheduler:
+        _running = False
+
+        async def run(self):
+            scheduler_runs.append(True)
+
+    async def fake_init_connections(_db):
+        connections.append("reconnected")
+
+    class _SessionCtx:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *_):
+            return None
+
+    def fake_async_session():
+        return _SessionCtx()
+
+    monkeypatch.setattr(print_scheduler_module, "scheduler", FakeScheduler())
+    monkeypatch.setattr(printer_manager_module, "init_printer_connections", fake_init_connections)
+    monkeypatch.setattr(database_module, "async_session", fake_async_session)
+
+    restarted = await factory_reset.resume_core_services()
+
+    assert restarted is True
+    # Der Planer-Loop wurde als Task angestellt und kommt am nächsten Loop-Takt an.
+    await asyncio.sleep(0)
+    assert scheduler_runs == [True]
+    assert connections == ["reconnected"]
+
+
+@pytest.mark.asyncio
+async def test_resume_core_services_does_not_double_start_a_running_scheduler(monkeypatch):
+    """Ein bereits laufender Planer bekommt keinen zweiten Loop; Drucker werden trotzdem verbunden."""
+    from backend.app.core import database as database_module
+    from backend.app.services import (
+        print_scheduler as print_scheduler_module,
+        printer_manager as printer_manager_module,
+    )
+
+    scheduler_runs: list[bool] = []
+    connections: list[str] = []
+
+    class FakeScheduler:
+        _running = True
+
+        async def run(self):
+            scheduler_runs.append(True)
+
+    async def fake_init_connections(_db):
+        connections.append("reconnected")
+
+    class _SessionCtx:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *_):
+            return None
+
+    def fake_async_session():
+        return _SessionCtx()
+
+    monkeypatch.setattr(print_scheduler_module, "scheduler", FakeScheduler())
+    monkeypatch.setattr(printer_manager_module, "init_printer_connections", fake_init_connections)
+    monkeypatch.setattr(database_module, "async_session", fake_async_session)
+
+    restarted = await factory_reset.resume_core_services()
+
+    assert restarted is False
+    assert scheduler_runs == []
+    assert connections == ["reconnected"]
+
+
+def test_perform_reset_refuses_external_database(tmp_path: Path):
+    import asyncio
+
     data = _data_dir(tmp_path)
 
     with pytest.raises(factory_reset.FactoryResetError):
-        await factory_reset.perform_reset(data, "postgresql+asyncpg://db/printlab")
+        asyncio.run(factory_reset.perform_reset(data, "postgresql+asyncpg://db/printlab"))
 
     # Nichts angefasst, keine Sicherung, keine Auftragsdatei.
     assert (data / "printlab.db").is_file()

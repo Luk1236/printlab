@@ -352,6 +352,13 @@ class TestStopLogging:
 class TestSubmitBugReportRoute:
     """Tests for the submit_bug_report route handler."""
 
+    @staticmethod
+    def _request() -> MagicMock:
+        """Ein Stand-in-Request mit Client-Adressen (je-IP-Limiter, T8e-12)."""
+        request = MagicMock()
+        request.client.host = "203.0.113.7"
+        return request
+
     @pytest.mark.asyncio
     @pytest.mark.unit
     async def test_uses_provided_debug_logs(self):
@@ -374,7 +381,7 @@ class TestSubmitBugReportRoute:
                 "issue_number": 1,
             }
 
-            result = await submit_bug_report(report)
+            result = await submit_bug_report(report, request=self._request())
 
         assert result.success is True
         call_kwargs = mock_submit.call_args[1]
@@ -399,7 +406,7 @@ class TestSubmitBugReportRoute:
                 "issue_number": None,
             }
 
-            await submit_bug_report(report)
+            await submit_bug_report(report, request=self._request())
 
         call_kwargs = mock_submit.call_args[1]
         assert "recent_logs" not in call_kwargs["support_info"]

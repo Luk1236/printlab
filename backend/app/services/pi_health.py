@@ -145,19 +145,53 @@ def disk(path: Path | str) -> dict[str, int] | None:
 
 
 def latest_backup(data_dir: Path | str, extra_dirs: list[Path] | None = None) -> dict[str, Any] | None:
-    """Neueste Sicherung aus dem Datenordner (``update-backups``) und weiteren Ordnern; Alter in Tagen."""
+    """Neueste Sicherung aus dem Datenordner (``update-backups``), den regulären Sicherungs-ZIPs unter
+    ``backups`` (T8f-09) und weiteren Ordnern; Alter in Tagen.
+
+    Die geplanten lokalen Sicherungen liegen als ZIP-Dateien unter ``backups`` — bislang sah diese
+    Prüfung sie nicht und meldete auf Installationspfaden mit stündlicher Sicherung „Es gibt noch
+    keine Sicherung“ (Fehlalarm). ZIPs gelten nur als Sicherung, wenn sie die Integritätsprobe
+    bestehen (``testzip`` plus Mindestgröße, T8f-06-Muster): ein halb geschriebenes oder abgebrochenes
+    Krüppel-ZIP zählt nicht als „letzte Sicherung“.
+    """
     roots = [Path(data_dir).joinpath(name) for name in BACKUP_FOLDERS]  # SEC-PATH-OK: feste Namenskonstanten
+    roots.append(Path(data_dir).joinpath("backups"))  # SEC-PATH-OK: feste Namenskonstante (lokale Sicherungen)
     roots += [Path(p) for p in (extra_dirs or [])]
     found: list[tuple[float, Path]] = []
     for root in roots:
         try:
-            found += [(p.stat().st_mtime, p) for p in root.iterdir() if p.is_dir()]
+            entries = list(root.iterdir())
         except OSError:
             continue
+        found += [(p.stat().st_mtime, p) for p in entries if p.is_dir()]
+        found += [
+            (p.stat().st_mtime, p)
+            for p in entries
+            if p.is_file() and p.suffix.lower() == ".zip" and backup_zip_is_valid(p)
+        ]
     if not found:
         return None
     mtime, path = max(found)
     return {"path": str(path), "age_days": round((time.time() - mtime) / 86400, 1)}
+
+
+BACKUP_ZIP_MIN_BYTES = 256  # ein echtes Sicherungs-ZIP trägt stets Manifest und Datenbankdatei
+
+
+def backup_zip_is_valid(path: Path | str) -> bool:
+    """True, wenn das Sicherungs-ZIP sich öffnen lässt, die CRC-Prüfung besteht und die Pflicht-Einträge tragen."""
+    import zipfile
+
+    try:
+        if Path(path).stat().st_size < BACKUP_ZIP_MIN_BYTES:
+            return False
+        with zipfile.ZipFile(path, "r") as archive:
+            if archive.testzip() is not None:
+                return False
+            entries = archive.namelist()
+            return "manifest.json" in entries and "bambuddy.db" in entries
+    except (OSError, zipfile.BadZipFile):
+        return False
 
 
 def warnings_for(info: dict[str, Any]) -> list[dict[str, Any]]:

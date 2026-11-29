@@ -5,7 +5,11 @@ Handles scheduled and on-demand backups of K-profiles and cloud profiles to GitH
 
 import asyncio
 import logging
+import re
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 from sqlalchemy import desc, or_, select
@@ -32,6 +36,69 @@ _BAMBU_PRESET_TYPES = {
     "printer": "printer",
     "print": "process",
 }
+
+# T8f-14 (minimal): Git-Remotes aus händischer Konfiguration tragen mitunter Zugangsmittel als
+# URL-Abzug (https://<PAT>@github.com/…). Nach einer Credential-Rotation bleibt das alte Mittel dort
+# liegen, bis es weggeräumt wird — dieser Cleanup greift genau das aus dem lokalen Git-Satz heraus.
+# Was er NICHT tun kann: alte Zugänge aus der Historie des Backup-Repos entfernen. Dazu gehört bei
+# einer Rotation der Hinweis „Repo neu anfangen oder Historie umschreiben (git filter-repo)“, weil
+# Git selbst nichts rotiert.
+_CRED_URL_RX = re.compile(r"^(?P<scheme>https?://)(?P<userinfo>[^/@\s]+:[^/@\s]+@)(?P<rest>\S+)$")
+
+
+def scrub_credential_remotes(app_dir: Path | None = None) -> list[str]:
+    """Eingebettete Zugangsdaten aus lokalen Git-Remote-URLs entfernen (T8f-14, minimal).
+
+    Liest ``git remote -v`` und schreibt für jede URL mit ``scheme:user:password@``-Abzug die
+    bereinigte URL zurück; zurück kommen die bereinigten Remote-Namen. Fehler (kein git, kein
+    Checkout) sind kein Abbruch — der Aufruf ist Best-Effort und hängt an den Rotationspfaden
+    (Konfig speichern/ändern/löschen).
+    """
+    if app_dir is None:
+        from backend.app.core.config import settings
+
+        app_dir = settings.app_dir
+    app_dir = Path(app_dir)
+    git = shutil.which("git")
+    if not git or not app_dir.is_dir():
+        return []
+
+    def _run(*args: str) -> str:
+        result = subprocess.run(  # noqa: S603 - feste Argumentliste, keine Shell
+            [git, "-C", str(app_dir), *args],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        return result.stdout or ""
+
+    try:
+        listing = _run("remote", "-v")
+    except (OSError, subprocess.SubprocessError):
+        logger.debug("Credential-Remote-Cleanup: git remote -v konnte nicht gelesen werden")
+        return []
+
+    cleaned: list[str] = []
+    for line in listing.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or "(push)" in parts[-1]:
+            continue  # push-Zeile ist dasselbe Remote; nur die fetch-Zeile wird geprüft/geschrieben
+        name, url = parts[0], parts[1]
+        match = _CRED_URL_RX.match(url)
+        if not match:
+            continue
+        plain = f"{match.group('scheme')}{match.group('rest')}"
+        try:
+            _run("remote", "set-url", name, plain)
+        except (OSError, subprocess.SubprocessError):
+            logger.warning("Credential-Remote-Cleanup: remote %s konnte nicht bereinigt werden", name)
+            continue
+        logger.warning(
+            "Credential-Remote-Cleanup: Zugangsdaten-Abzug aus remote %s entfernt (Rotation aufgeräumt)", name
+        )
+        cleaned.append(name)
+    return cleaned
 
 
 def _bambu_preset_record(setting_id, our_type: str, entry: dict, detail: dict) -> dict:

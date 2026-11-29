@@ -1,4 +1,9 @@
-"""API-Router für Multi-Location Farm Mesh & Standort-Clustering (Phase 25)."""
+"""API-Router für Multi-Location Farm Mesh & Standort-Clustering (Phase 25).
+
+Hinweis (T8g-16): Das Mesh ist eine Anzeige-Simulation (keine echte
+Netzkommunikation, hart kodierte Standardwerte). Jede Antwort trägt deshalb das
+Feld ``simulated: true``, bis eine echte Mesh-Pflege angeschlossen ist.
+"""
 
 from __future__ import annotations
 
@@ -62,8 +67,9 @@ class RouteJobRequest(BaseModel):
 async def get_nodes(
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
-    """Liefert alle bekannten Standortknoten des Meshs."""
+    """Liefert alle bekannten Standortknoten des Meshs (Simulation, T8g-16)."""
     return {
+        "simulated": True,
         "local_node": get_local_node_info(),
         "peer_nodes": list_peer_nodes(),
     }
@@ -74,7 +80,7 @@ async def register_node(
     req: RegisterNodeRequest,
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ) -> dict[str, Any]:
-    """Registriert einen neuen Druckfarm-Standort im dezentralen Mesh."""
+    """Registriert einen neuen Druckfarm-Standort im dezentralen Mesh (Simulation, T8g-16)."""
     return register_peer_node(
         node_id=req.node_id,
         name=req.name,
@@ -94,7 +100,7 @@ async def unregister_node(
     deleted = remove_peer_node(node_id)
     if not deleted:
         raise HTTPException(404, f"Standortknoten '{node_id}' nicht gefunden.")
-    return {"success": True, "message": f"Knoten '{node_id}' erfolgreich aus dem Mesh entfernt."}
+    return {"simulated": True, "success": True, "message": f"Knoten '{node_id}' erfolgreich aus dem Mesh entfernt."}
 
 
 @router.post("/heartbeat", response_model=dict[str, Any])
@@ -126,7 +132,12 @@ async def handle_heartbeat(
 async def get_cluster_overview(
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
-    """Aggregierte Flotten- und Kapazitätsübersicht aller Standorte."""
+    """Aggregierte Flotten- und Kapazitätsübersicht aller Standorte.
+
+    Die Antwort enthält die öffentlichen Knotenansichten ohne Token-Werte
+    (T8g-01) — die Route /mesh/overview selbst bleibt unverändert hängen —
+    und ist als Simulation markiert (T8g-16).
+    """
     return get_mesh_aggregated_overview()
 
 
@@ -135,7 +146,7 @@ async def route_job(
     req: RouteJobRequest,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> dict[str, Any]:
-    """Entscheidet, an welchem Standort der Auftrag gefertigt werden soll."""
+    """Entscheidet, an welchem Standort der Auftrag gefertigt werden soll (Simulation, T8g-16)."""
     return route_job_across_mesh(
         job_name=req.job_name,
         material=req.material,

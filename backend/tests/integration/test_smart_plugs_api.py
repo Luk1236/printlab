@@ -916,7 +916,9 @@ class TestSmartPlugsAPI:
 
         assert response.status_code == 200
         result = response.json()
-        assert result["rest_headers"] == '{"Authorization": "Bearer test-token"}'
+        # T8h-02: rest_headers is a write-only field now — the response no
+        # longer echoes it (it carries a Bearer token).
+        assert "rest_headers" not in result
         assert result["rest_status_url"] == "http://ha:8080/api/plug/status"
         assert result["rest_status_path"] == "state"
         assert result["rest_status_on_value"] == "ON"

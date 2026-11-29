@@ -15,6 +15,7 @@ API behaviour, nothing to work around here.
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -23,6 +24,7 @@ from datetime import timedelta
 import httpx
 from sqlalchemy import delete, select
 
+from backend.app.core.config import settings
 from backend.app.models.archive import PrintArchive
 from backend.app.models.notification import NotificationProvider, TelegramPendingVerdict
 from backend.app.services.notification_service import _USER_AGENT, telegram_markdown_escape
@@ -45,6 +47,40 @@ PRUNE_INTERVAL = 3600
 
 REACTION_VERDICTS = {"\U0001f44d": "good", "\U0001f44e": "reject"}
 VERDICT_SUFFIX = {"good": "✅ marked as good", "reject": "❌ marked as reject"}
+
+
+# T8e-08: die getUpdates-Offsets leben nicht nur im RAM. Telegram hält
+# unbestätigte Updates bis 24 h — nach einem Neustart ohne Offset werden
+# alte Befehle (inklusive ausstehender /stop-Bestätigungsklicks) erneut
+# ausgeführt. Persistiert wird atomar (tmp + replace) und nur als SHA-256-
+# Schlüssel, damit die Datei nie den Bot-Token enthält.
+OFFSETS_FILE = settings.plate_calibration_dir.parent / "telegram_update_offsets.json"
+
+
+def _offset_key(bot_token: str) -> str:
+    return hashlib.sha256(bot_token.encode("utf-8")).hexdigest()[:16]
+
+
+def load_offsets() -> dict[str, int]:
+    """Persistierte Offsets lesen (fehlt/lesbar-falsch = leer, kein Crash)."""
+    try:
+        data = json.loads(OFFSETS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {key: int(value) for key, value in data.items() if isinstance(value, int)}
+
+
+def save_offsets(offsets: dict[str, int]) -> None:
+    """Offsets atomar schreiben (tmp + replace, wie die übrigen Datendateien)."""
+    try:
+        OFFSETS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = OFFSETS_FILE.with_name(OFFSETS_FILE.name + ".tmp")
+        tmp.write_text(json.dumps(offsets), encoding="utf-8")
+        tmp.replace(OFFSETS_FILE)
+    except OSError as exc:
+        logger.warning("Telegram-Offsets konnten nicht persistiert werden: %s", exc)
 
 
 def verdict_from_reaction(new_reaction: list) -> str | None:
@@ -101,9 +137,10 @@ class TelegramReactionPoller:
         self._tasks: dict[str, asyncio.Task] = {}
         # bot token -> ids of the providers whose prompts this poll answers.
         self._providers: dict[str, set[int]] = {}
-        # bot token -> last update_id confirmed. Kept across task restarts
-        # within the process so a resync does not re-fetch handled updates.
-        self._offsets: dict[str, int] = {}
+        # bot token -> last update_id confirmed. Geladen aus der Datendatei
+        # (T8e-08) und über Task-Restarts hinweg gehalten, damit eine Resync
+        # die schon abgearbeiteten Updates nicht erneut holt.
+        self._offsets: dict[str, int] = load_offsets()
         self._allowed_chats: dict[str, set[str]] = {}
         self._http_client: httpx.AsyncClient | None = None
         self._session_factory = None
@@ -282,7 +319,12 @@ class TelegramReactionPoller:
         for update in payload.get("result") or []:
             update_id = update.get("update_id")
             if isinstance(update_id, int):
-                self._offsets[bot_token] = max(self._offsets.get(bot_token, update_id), update_id)
+                current = self._offsets.get(bot_token)
+                if current is None or update_id > current:
+                    self._offsets[bot_token] = update_id
+                    # Sofort persistieren (T8e-08): ein bestätigtes Update
+                    # läuft nach einem Neustart nicht wieder.
+                    await asyncio.to_thread(save_offsets, self._offsets)
 
             reaction = update.get("message_reaction")
             if isinstance(reaction, dict):
@@ -339,6 +381,14 @@ class TelegramReactionPoller:
         verdict = verdict_from_reaction(reaction.get("new_reaction") or [])
         provider_ids = self._providers.get(bot_token)
         if not chat_id or not isinstance(message_id, int) or verdict is None or not provider_ids:
+            return
+
+        # Verwandt mit T8e-07: die Authentizität einer Reaktion liegt ohnehin
+        # am pending-Verdict (prompt_is_live) — die Allowlist prüfen wir nur
+        # dort, wo eine konfiguriert ist, und ignorieren fremde Chats.
+        allowed = self._allowed_chats.get(bot_token)
+        if allowed and chat_id not in allowed:
+            logger.info("Telegram reaction from chat %s ignored: chat is not whitelisted", chat_id)
             return
 
         async with self._sessions()() as db:

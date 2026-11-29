@@ -131,6 +131,26 @@ def _str_or_none(value: object) -> str | None:
 # pattern (``bambu_cloud_token`` etc.) so administrators inspecting the
 # settings table see a consistent prefix. The ``pending_*`` keys hold the
 # transient device-code state (device_code / interval / started_at).
+#
+# Verschlüsselung (T8g-04): ``token``, ``refresh_token`` und den
+# ``device_code`` der Pending-Phase legen beide Speicherorte verschlüsselt ab
+# (``secret_codec``, ``enc:``-Präfix) — der 90-Tage-Refresh-Kredit soll aus
+# DB-Lesezugriff (Backup-/Log-Exfiltration) nicht nutzbar sein. Klartext-
+# Bestand aus früheren Versionen wird beim Lesen transparent aufgelöst und
+# beim Lesen verschlüsselt migriert (Upgrade-on-read).
+try:
+    from backend.app.services.secret_codec import decrypt_secret, encrypt_secret, is_encrypted
+except ImportError:  # secret_codec nicht verfügbar — Klartext-Fallback mit Protokoll, kein Block
+    encrypt_secret = None  # type: ignore[assignment]
+    is_encrypted = None  # type: ignore[assignment]
+
+    def decrypt_secret(stored: str) -> str:  # type: ignore[misc]
+        import logging as _logging
+
+        _logging.getLogger(__name__).warning("secret_codec nicht verfügbar — Orca-Cloud-Tokens verbleiben im Klartext")
+        return stored
+
+
 _SETTINGS_KEYS = {
     "token": "orca_cloud_token",
     "refresh_token": "orca_cloud_refresh_token",
@@ -141,6 +161,41 @@ _SETTINGS_KEYS = {
     "pending_interval": "orca_cloud_pending_state",  # reused column
     "pending_at": "orca_cloud_pending_at",  # ISO 8601 UTC string
 }
+
+# Settings-row / User-column name je Geheimnisfeld.
+_SECRET_SETTINGS_KEYS = {
+    "token": "orca_cloud_token",
+    "refresh_token": "orca_cloud_refresh_token",
+    "pending_device_code": "orca_cloud_pending_verifier",
+}
+
+
+def _stored_secret(raw: str | None, *, what: str) -> str | None:
+    """Liest ein gespeichertes Geheimnis: ``enc:``-Wert aufklären, Klartext durchreichen.
+
+    Ein mit ``enc:`` markierter Wert, dessen Schlüsseldatei fehlt, ist
+    unbenutzbar — er kommt als ``None`` zurück statt die Route zu sprengen;
+    die Oberfläche zeigt darauffolgend „nicht verbunden".
+    """
+    if not raw:
+        return None
+    if is_encrypted is not None and is_encrypted(raw):
+        try:
+            return decrypt_secret(raw)
+        except ValueError as exc:
+            logger.error("Orca Cloud: %s ist verschlüsselt, aber nicht lesbar (%s) — Feld ignoriert.", what, exc)
+            return None
+    return raw
+
+
+def _encrypt_secret(value: str | None) -> str | None:
+    """Verschlüsselt ein Geheimnis für die Persistenz; None/leer bleibt es."""
+    if not value:
+        return value
+    if encrypt_secret is None:
+        logger.warning("Orca Cloud: secret_codec fehlt — Zugangsdaten werden im Klartext gespeichert.")
+        return value
+    return encrypt_secret(value)
 
 
 # ---------------------------------------------------------------------------
@@ -225,27 +280,58 @@ async def _load_credentials(db: AsyncSession, user: User | None) -> _OrcaCredent
     a UTC+2 host turns a 1-minute-old pending state into a 2h1m one and
     fires the 10-minute TTL guard immediately."""
     creds = _OrcaCredentials()
+    secret_writeback: dict[str, str | None] = {}
+
+    def _read_secret(field: str, raw: str | None) -> str | None:
+        """Liest ein Geheimnisfeld und merkt Klartext-Bestand für die Migration (T8g-04)."""
+        plain = _stored_secret(
+            raw,
+            what={
+                "token": "Access-Token",
+                "refresh_token": "Refresh-Token",
+                "pending_device_code": "Device-Code",
+            }[field],
+        )
+        if plain and raw and encrypt_secret is not None and not (is_encrypted and is_encrypted(raw)):
+            secret_writeback[_SECRET_SETTINGS_KEYS[field]] = encrypt_secret(plain)
+        return plain
+
     if user is not None:
-        creds.token = user.orca_cloud_token
-        creds.refresh_token = user.orca_cloud_refresh_token
+        creds.token = _read_secret("token", user.orca_cloud_token)
+        creds.refresh_token = _read_secret("refresh_token", user.orca_cloud_refresh_token)
         creds.expires_at = _as_utc(user.orca_cloud_expires_at)
         creds.email = user.orca_cloud_email
         creds.user_id = user.orca_cloud_user_id
-        creds.pending_device_code = user.orca_cloud_pending_verifier
+        creds.pending_device_code = _read_secret("pending_device_code", user.orca_cloud_pending_verifier)
         creds.pending_interval = user.orca_cloud_pending_state
         creds.pending_at = _as_utc(user.orca_cloud_pending_at)
-        return creds
+    else:
+        result = await db.execute(select(Settings).where(Settings.key.in_(list(_SETTINGS_KEYS.values()))))
+        raw = {s.key: s.value for s in result.scalars().all()}
+        creds.token = _read_secret("token", raw.get(_SETTINGS_KEYS["token"]))
+        creds.refresh_token = _read_secret("refresh_token", raw.get(_SETTINGS_KEYS["refresh_token"]))
+        creds.expires_at = _parse_iso(raw.get(_SETTINGS_KEYS["expires_at"]))
+        creds.email = raw.get(_SETTINGS_KEYS["email"])
+        creds.user_id = raw.get(_SETTINGS_KEYS["user_id"])
+        creds.pending_device_code = _read_secret("pending_device_code", raw.get(_SETTINGS_KEYS["pending_device_code"]))
+        creds.pending_interval = raw.get(_SETTINGS_KEYS["pending_interval"])
+        creds.pending_at = _parse_iso(raw.get(_SETTINGS_KEYS["pending_at"]))
 
-    result = await db.execute(select(Settings).where(Settings.key.in_(list(_SETTINGS_KEYS.values()))))
-    raw = {s.key: s.value for s in result.scalars().all()}
-    creds.token = raw.get(_SETTINGS_KEYS["token"])
-    creds.refresh_token = raw.get(_SETTINGS_KEYS["refresh_token"])
-    creds.expires_at = _parse_iso(raw.get(_SETTINGS_KEYS["expires_at"]))
-    creds.email = raw.get(_SETTINGS_KEYS["email"])
-    creds.user_id = raw.get(_SETTINGS_KEYS["user_id"])
-    creds.pending_device_code = raw.get(_SETTINGS_KEYS["pending_device_code"])
-    creds.pending_interval = raw.get(_SETTINGS_KEYS["pending_interval"])
-    creds.pending_at = _parse_iso(raw.get(_SETTINGS_KEYS["pending_at"]))
+    if not secret_writeback:
+        return creds
+    try:
+        # Upgrade-on-read (T8g-04): Klartext-Bestand beim Lesen verschlüsseln.
+        if user is not None:
+            await db.execute(update(User).where(User.id == user.id).values(**secret_writeback))
+            await db.commit()
+        else:
+            await _upsert_settings(db, secret_writeback)
+        logger.info(
+            "Orca Cloud: %d Zugangsdatensätze aus Klartext-Bestand verschlüsselt migriert.",
+            len(secret_writeback),
+        )
+    except Exception as exc:  # noqa: BLE001 — die Migration darf das Lesen nie brechen
+        logger.warning("Orca Cloud: Verschlüsselungs-Migration nicht möglich (%s); Bestand bleibt lesbar.", exc)
     return creds
 
 
@@ -257,7 +343,9 @@ async def _persist_pending_device(
     when: datetime,
 ) -> None:
     """Store the transient device-code state used by ``/device/start`` ->
-    ``/device/poll``. The device_code is a secret kept server-side."""
+    ``/device/poll``. The device_code is a secret kept server-side (T8g-04:
+    verschlüsselt abgelegt)."""
+    device_code = _encrypt_secret(device_code)
     if user is not None:
         await db.execute(
             update(User)
@@ -316,7 +404,12 @@ async def _persist_tokens(
 ) -> None:
     """Atomically write the new access/refresh pair to whichever backing store
     the deployment uses. Also clears the pending device-code state on the same
-    write, since by this point the pairing is complete."""
+    write, since by this point the pairing is complete.
+
+    Access/Refresh werden verschlüsselt abgelegt (T8g-04): der Refresh-Token
+    ist ein 90-Tage-Kredit und gehört nicht im Klartext in die DB."""
+    access_token = _encrypt_secret(access_token)
+    refresh_token = _encrypt_secret(refresh_token)
     if user is not None:
         await db.execute(
             update(User)
@@ -357,7 +450,10 @@ async def _persist_rotated_tokens(
     expires_at: datetime | None,
 ) -> None:
     """Persist tokens after a refresh — does NOT touch email/user_id and does
-    NOT touch the pending state (refresh happens long after pairing)."""
+    NOT touch the pending state (refresh happens long after pairing). Tokens
+    are stored encrypted (T8g-04)."""
+    access_token = _encrypt_secret(access_token)
+    refresh_token = _encrypt_secret(refresh_token)
     if user is not None:
         await db.execute(
             update(User)

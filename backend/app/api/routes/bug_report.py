@@ -1,9 +1,10 @@
 """Bug report endpoint for submitting user bug reports to GitHub."""
 
 import logging
+import re
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from backend.app.api.routes.support import (
     _apply_log_level,
@@ -22,13 +23,41 @@ from backend.app.services.printer_manager import printer_manager
 router = APIRouter(prefix="/bug-report", tags=["bug-report"])
 logger = logging.getLogger(__name__)
 
+# T8e-12: Nutzlastgrenzen. Der Report geht unkomprimiert als JSON ans Relay
+# (60-s-Timeout) — ohne Grenzen war das ein Beliebig-groß-POST auf ein
+# fremdes System. Grenzen sind grob gewählt: Beschreibung fließt als
+# GitHub-Issue-Körper, Logs als Support-Paket, Screenshot ≤ MAX_BUG_SCREENSHOT_BYTES.
+MAX_DESCRIPTION_CHARS = 10_000
+MAX_DEBUG_LOG_CHARS = 200_000
+MAX_BUG_SCREENSHOT_BYTES = 20 * 1024 * 1024
+
+# Je Anrufer (IP) statt prozessglobal (T8e-12): der Service-Limiter bleibt
+# als installweite Rückfallebene bestehen; hier begrenzt die Routengruppe
+# zusätzlich je Quell-IP, auch wenn Auth aus ist.
+_SUBMIT_LIMIT = 5
+_SUBMIT_WINDOW_SECONDS = 3600
+_submit_times: dict[str, float] = {}
+_SUBMIT_KEYS: list[tuple[str, float]] = []
+
+
+def _check_ip_rate_limit(key: str) -> None:
+    import time
+
+    now = time.monotonic()
+    keys = [(k, t) for k, t in _SUBMIT_KEYS if now - t < _SUBMIT_WINDOW_SECONDS]
+    _SUBMIT_KEYS[:] = keys
+    recent = sum(1 for k, _ in keys if k == key)
+    if recent >= _SUBMIT_LIMIT:
+        raise HTTPException(status_code=429, detail="Zu viele Fehlerberichte; bitte später erneut versuchen.")
+    _SUBMIT_KEYS.append((key, now))
+
 
 class BugReportRequest(BaseModel):
-    description: str
-    email: str | None = None
-    screenshot_base64: str | None = None
+    description: str = Field(max_length=MAX_DESCRIPTION_CHARS)
+    email: str | None = Field(default=None, max_length=320)
+    screenshot_base64: str | None = Field(default=None, max_length=40_000_000)
     include_support_info: bool = True
-    debug_logs: str | None = None
+    debug_logs: str | None = Field(default=None, max_length=MAX_DEBUG_LOG_CHARS)
 
 
 class BugReportResponse(BaseModel):
@@ -100,9 +129,23 @@ async def bug_report_status(
 @router.post("/submit", response_model=BugReportResponse)
 async def submit_bug_report(
     report: BugReportRequest,
+    request: Request,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_READ),
 ):
     """Submit a bug report. Requires auth when authentication is enabled."""
+    client = request.client
+    _check_ip_rate_limit(f"ip:{client.host if client else 'unknown'}")
+
+    # Screenshot-Größe prüfen: max. 20 MB dekodiert (T8e-12).
+    if report.screenshot_base64:
+        try:
+            decoded = re.sub(r"^data:image/[a-zA-Z+]+;base64,", "", report.screenshot_base64)
+            screenshot_bytes = len(decoded) * 3 // 4 - decoded.count("=", -2)
+        except Exception:
+            screenshot_bytes = None
+        if screenshot_bytes is None or screenshot_bytes > MAX_BUG_SCREENSHOT_BYTES:
+            raise HTTPException(status_code=413, detail="Screenshot ist zu groß (max. 20 MB).")
+
     support_info = None
     if report.include_support_info:
         try:

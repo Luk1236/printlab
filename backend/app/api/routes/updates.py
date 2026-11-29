@@ -12,7 +12,8 @@ import time
 from functools import cmp_to_key
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +23,7 @@ from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
-from backend.app.services import update_guard, update_signature
+from backend.app.services import update_guard, update_runner, update_signature
 
 logger = logging.getLogger(__name__)
 
@@ -30,11 +31,16 @@ router = APIRouter(prefix="/updates", tags=["updates"])
 
 # Global state for update progress
 _update_status = {
-    "status": "idle",  # idle, checking, downloading, installing, complete, error
+    "status": "idle",  # idle, checking, downloading, installing, interrupted, complete, error
     "progress": 0,
     "message": "",
     "error": None,
 }
+
+# Doppelstart-Sperre für /updates/apply (T8f-02): die Prüfung des Status und das Zurückschreiben
+# von „läuft“ liegen unter derselben Sperre, damit zwei gleichzeitige POSTs nicht beide durch die
+# Release-Discovery-Awaits gleiten und zwei _perform_update-Tasks starten.
+_apply_update_lock = asyncio.Lock()
 
 # GitHub rate-limit backoff (#1420): when api.github.com returns 403 with
 # X-RateLimit-Remaining=0, refuse to retry until X-RateLimit-Reset (epoch
@@ -140,89 +146,31 @@ def _is_github_rate_limit_response(response: httpx.Response) -> bool:
     return "rate limit" in body.lower() or "API rate limit exceeded" in body
 
 
+# Deployment-Formen und Compose-Verzeichnis leben in update_runner (Dateigrößen-Budget); die Aliase
+# halten Modul-Patch- und Antwortnamen stabil.
 def _is_docker_environment() -> bool:
     """Detect if running inside a Docker container."""
-    if os.path.exists("/.dockerenv"):
-        return True
-    try:
-        with open("/proc/1/cgroup") as f:
-            if "docker" in f.read():
-                return True
-    except (FileNotFoundError, PermissionError):
-        pass  # cgroup file unavailable; continue with other detection methods
-    # Check container runtime hint (systemd sets this for Docker/podman,
-    # but NOT for LXC/LXD — avoids false positives on Proxmox containers)
-    try:
-        with open("/run/systemd/container") as f:
-            runtime = f.read().strip()
-            if runtime in ("docker", "podman", "oci"):
-                return True
-    except (FileNotFoundError, PermissionError):
-        pass
-    return False
+    return update_runner.is_docker_environment()
 
 
-# Mount points the shipped compose file gives PrintLab. Only these are
-# consulted when guessing the compose directory — an arbitrary bind mount
-# (a NAS share, an external library root) says nothing about where the
-# compose file lives.
-_COMPOSE_BIND_MOUNTPOINTS = ("/app/data", "/app/logs")
+def _is_ha_addon() -> bool:
+    """Detect if running as a Home Assistant Supervisor addon."""
+    return update_runner.is_ha_addon()
 
-# A named volume resolves to ``.../docker/volumes/<project>_printlab_data/_data``
-# in mountinfo. That names the compose *project* but reveals nothing about
-# the directory holding the compose file, so these entries are skipped.
-_DOCKER_NAMED_VOLUME_ROOT = re.compile(r"/docker/volumes/[^/]+/_data/?$")
+
+def _is_windows_installer_install() -> bool:
+    """Detect a Windows install that came from the Inno Setup installer."""
+    return update_runner.is_windows_installer_install()
+
+
+def _find_windows_installer_asset(release_data: dict) -> str | None:
+    """Pick the Windows installer .exe out of a GitHub release's assets list."""
+    return update_runner.find_windows_installer_asset(release_data)
 
 
 def _compose_dir_from_mountinfo() -> str | None:
-    """Guess the host directory holding the compose file, or None (#2664).
-
-    ``docker compose pull`` only works from the directory containing the
-    compose file, so the command the update box prints is unusable until the
-    user remembers where that is. Compose knows the answer — it stamps
-    ``com.docker.compose.project.working_dir`` onto every container it
-    creates — but reading your own labels requires the Docker socket, and
-    mounting that into PrintLab would hand the container root-equivalent
-    access to the host in exchange for a convenience string. So we infer.
-
-    ``/proc/self/mountinfo`` exposes the *host* side of a bind mount in its
-    root field: a ``./data:/app/data`` line in the compose file surfaces as
-    ``/opt/printlab/data``, whose parent is the compose directory. The leaf
-    must match the mount point's own name before we take the parent —
-    ``/mnt/nas/prints:/app/data`` is a bind mount whose parent is emphatically
-    not a compose directory.
-
-    This is a guess and is treated as one — it only ever prefills the setting
-    the user can overwrite. The root field is relative to the *mounted device*
-    rather than to the host's ``/``, so a compose directory that sits under a
-    separate mount loses that mount's own prefix. Measured against real
-    containers: a compose file on the root filesystem (here a ZFS dataset
-    mounted at ``/``) came back exactly right, while one under ``/tmp`` — its
-    own tmpfs — inferred ``/claude-1001/...`` for ``/tmp/claude-1001/...``.
-    Nothing inside the container can tell the two apart, which is precisely
-    why the field is editable. The shipped compose file uses named volumes,
-    for which nothing is inferable at all.
-    """
-    try:
-        with open("/proc/self/mountinfo") as f:
-            lines = f.readlines()
-    except OSError:
-        return None
-
-    for line in lines:
-        parts = line.split()
-        # mountID parentID major:minor root mountPoint ...
-        if len(parts) < 5:
-            continue
-        root, mount_point = parts[3], parts[4]
-        if mount_point not in _COMPOSE_BIND_MOUNTPOINTS:
-            continue
-        if _DOCKER_NAMED_VOLUME_ROOT.search(root):
-            continue
-        parent, _, leaf = root.rstrip("/").rpartition("/")
-        if parent and leaf == mount_point.rsplit("/", 1)[-1]:
-            return parent
-    return None
+    """Guess the host directory holding the compose file, or None (#2664)."""
+    return update_runner.compose_dir_from_mountinfo()
 
 
 def _detect_compose_dir() -> str | None:
@@ -238,60 +186,6 @@ def _detect_compose_dir() -> str | None:
     if not _is_docker_environment():
         return None
     return _compose_dir_from_mountinfo()
-
-
-def _is_ha_addon() -> bool:
-    """Detect if running as a Home Assistant Supervisor addon.
-
-    HA Supervisor injects ``SUPERVISOR_TOKEN`` into every addon container;
-    the variable is not set in any other environment, so a single env-var
-    check is sufficient with no false-positive surface.
-    """
-    return bool(os.environ.get("SUPERVISOR_TOKEN"))
-
-
-def _is_windows_installer_install() -> bool:
-    """Detect a Windows install that came from the Inno Setup installer.
-
-    The installer stages backend source via ``shutil.copytree`` (no ``.git``
-    directory) and does not bundle ``git.exe`` — so the git-fetch-and-reset
-    update path used everywhere else is structurally inoperable here. We
-    surface this as a distinct ``update_method`` and direct the user at the
-    release asset instead.
-
-    A Windows developer running from a real ``git clone`` keeps the git
-    path (``.git`` present), so this only catches installer users.
-    """
-    if sys.platform != "win32":
-        return False
-    return not (settings.app_dir / ".git").exists()
-
-
-def _find_windows_installer_asset(release_data: dict) -> str | None:
-    """Pick the Windows installer .exe out of a GitHub release's assets list.
-
-    Both filenames the workflow uploads end in ``windows-x64-setup.exe``
-    (versioned ``printlab-<version>-windows-x64-setup.exe`` and the
-    unversioned alias ``printlab-windows-x64-setup.exe`` on non-daily tags
-    only). Either works as a download URL; we prefer the versioned form
-    because it's the one guaranteed to exist on every release including
-    dailies.
-    """
-    assets = release_data.get("assets") or []
-    versioned: str | None = None
-    unversioned: str | None = None
-    for asset in assets:
-        name = asset.get("name") or ""
-        url = asset.get("browser_download_url")
-        if not isinstance(name, str) or not isinstance(url, str):
-            continue
-        if not name.endswith("windows-x64-setup.exe"):
-            continue
-        if name == "printlab-windows-x64-setup.exe":
-            unversioned = url
-        else:
-            versioned = url
-    return versioned or unversioned
 
 
 def _find_executable(name: str) -> str | None:
@@ -376,8 +270,8 @@ async def _origin_points_at_repo(git_path: str, git_config: list[str], app_dir, 
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, _ = await process.communicate()
-    except (OSError, asyncio.CancelledError):
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=60)
+    except (OSError, asyncio.TimeoutError, asyncio.CancelledError):
         # Fail closed: let the caller go through the rewrite branch if we
         # can't even invoke git. The unconditional set-url is the safer
         # fallback, only mildly destructive.
@@ -882,18 +776,22 @@ async def _perform_update(target_ref: str):
         # origins get reset to HTTPS.
         https_url = f"https://github.com/{GITHUB_REPO}.git"
         if not await _origin_points_at_repo(git_path, git_config, app_dir, GITHUB_REPO):
-            process = await asyncio.create_subprocess_exec(
-                git_path,
-                *git_config,
-                "remote",
-                "set-url",
-                "origin",
-                https_url,
-                cwd=str(app_dir),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await process.communicate()
+            try:
+                await update_runner.run_step(
+                    (git_path, *git_config, "remote", "set-url", "origin", https_url),
+                    cwd=str(app_dir),
+                    label="git remote set-url",
+                    timeout=60,
+                )
+            except update_runner.UpdateStepError as exc:
+                update_runner.log_step_failure("git remote set-url", exc)
+                _update_status = {
+                    "status": "error",
+                    "progress": 0,
+                    "message": "Failed to configure the update source",
+                    "error": exc.message,
+                }
+                return
 
         _update_status = {
             "status": "downloading",
@@ -915,29 +813,27 @@ async def _perform_update(target_ref: str):
         # which we'd then surface as "Failed to fetch updates" to the user.
         # The in-app updater's contract is "sync me to the remote"; force-
         # overwriting a stale local tag matches that intent.
-        process = await asyncio.create_subprocess_exec(
-            git_path,
-            *git_config,
-            "fetch",
-            "--prune",
-            "--tags",
-            "--force",
-            "origin",
-            cwd=str(app_dir),
-            env=_git_auth_env(),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, stderr = await process.communicate()
-
-        if process.returncode != 0:
-            error_msg = stderr.decode() if stderr else "Git fetch failed"
-            logger.error("Git fetch failed: %s", error_msg)
+        #
+        # Mit Zeitbudget und klarem Abbruch (T8f-04): ein Hänger (WLAN beim
+        # Fetch) darf den Status nicht für immer auf „downloading“ lassen.
+        try:
+            await update_runner.run_step(
+                (git_path, *git_config, "fetch", "--prune", "--tags", "--force", "origin"),
+                cwd=str(app_dir),
+                env=_git_auth_env(),
+                label="git fetch",
+            )
+        except update_runner.UpdateStepError as exc:
+            update_runner.log_step_failure("git fetch", exc)
             _update_status = {
                 "status": "error",
                 "progress": 0,
                 "message": "Failed to fetch updates",
-                "error": error_msg,
+                "error": update_runner.user_error_detail(
+                    exc,
+                    "Der Abruf des Update-Stands aus dem Repository ist fehlgeschlagen. "
+                    "Netzverbindung und GitHub-Erreichbarkeit prüfen und erneut versuchen.",
+                ),
             }
             return
 
@@ -1002,29 +898,28 @@ async def _perform_update(target_ref: str):
         # Operation explizit abbrechen. Best effort: ohne laufende Operation
         # scheitert der Abbruch harmlos und wird ignoriert.
         for abort_cmd in (("rebase", "--abort"), ("merge", "--abort"), ("cherry-pick", "--abort"), ("am", "--abort")):
-            op = await asyncio.create_subprocess_exec(
-                git_path,
-                *git_config,
-                *abort_cmd,
-                cwd=str(app_dir),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, abort_stderr = await op.communicate()
-            text = (abort_stderr or b"").decode(errors="replace")
-            if op.returncode == 0:
-                logger.warning("Laufende Git-Operation abgebrochen vor dem Update: %s", abort_cmd[0])
-            elif (
-                "no rebase in progress" in text
-                or "No merge" in text
-                or "no cherry-pick" in text.lower()
-                or "not in the middle" in text.lower()
-            ):
-                logger.debug("Kein laufender %s-Zustand: nichts abzubrechen.", abort_cmd[0])
-            else:
-                logger.info(
-                    "Abort-Versuch %s nicht erfolgreich (ignoriert): %s", " ".join(abort_cmd), text.strip()[:200]
+            try:
+                await update_runner.run_step(
+                    (git_path, *git_config, *abort_cmd),
+                    cwd=str(app_dir),
+                    label=f"git {abort_cmd[0]}",
+                    timeout=60,
                 )
+            except update_runner.UpdateStepError as exc:
+                text = exc.detail or ""
+                if (
+                    "no rebase in progress" in text
+                    or "No merge" in text
+                    or "no cherry-pick" in text.lower()
+                    or "not in the middle" in text.lower()
+                ):
+                    logger.debug("Kein laufender %s-Zustand: nichts abzubrechen.", abort_cmd[0])
+                else:
+                    logger.info(
+                        "Abort-Versuch %s nicht erfolgreich (ignoriert): %s", " ".join(abort_cmd), text.strip()[:200]
+                    )
+            else:
+                logger.warning("Laufende Git-Operation abgebrochen vor dem Update: %s", abort_cmd[0])
 
         # Hard reset to the target ref (clean update, no merge conflicts).
         # `target_ref` is typically a release tag like `v0.2.4b1` resolved
@@ -1032,26 +927,26 @@ async def _perform_update(target_ref: str):
         # local branch name doesn't change — only HEAD moves. Falling back
         # to `origin/main` here was the source of the "in-app updater can't
         # reach beta releases" bug.
-        process = await asyncio.create_subprocess_exec(
-            git_path,
-            *git_config,
-            "reset",
-            "--hard",
-            target_ref,
-            cwd=str(app_dir),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, stderr = await process.communicate()
-
-        if process.returncode != 0:
-            error_msg = stderr.decode() if stderr else "Git reset failed"
-            logger.error("Git reset failed: %s", error_msg)
+        #
+        # Mit Zeitbudget (T8f-04): ein hängender Reset lässt den Status nicht
+        # für immer auf „applying“ stehen.
+        try:
+            await update_runner.run_step(
+                (git_path, *git_config, "reset", "--hard", target_ref),
+                cwd=str(app_dir),
+                label="git reset --hard",
+            )
+        except update_runner.UpdateStepError as exc:
+            update_runner.log_step_failure("git reset --hard", exc)
             _update_status = {
                 "status": "error",
                 "progress": 0,
                 "message": "Failed to apply updates",
-                "error": error_msg,
+                "error": update_runner.user_error_detail(
+                    exc,
+                    "Das Übernehmen des Update-Stands ist fehlgeschlagen. Der bisherige Stand bleibt "
+                    "erhalten; die Einzelheiten stehen im Protokoll.",
+                ),
             }
             return
 
@@ -1066,22 +961,17 @@ async def _perform_update(target_ref: str):
         # (where requirements.txt lives). app_dir is already resolved at the top
         # of this function; see the comment there for why every step uses it
         # instead of base_dir.
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-r",
-            "requirements.txt",
-            "-q",
-            cwd=str(app_dir),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, stderr = await process.communicate()
-
-        if process.returncode != 0:
-            logger.warning("pip install warning: %s", stderr.decode() if stderr else "unknown")
+        #
+        # Auch hier mit Zeitbudget (T8f-04); pip bleibt wie bisher Best-Effort —
+        # ein Fehler bricht das Update nicht ab, geht aber mit Grund ins Protokoll.
+        try:
+            await update_runner.run_step(
+                (sys.executable, "-m", "pip", "install", "-r", "requirements.txt", "-q"),
+                cwd=str(app_dir),
+                label="pip install",
+            )
+        except update_runner.UpdateStepError as exc:
+            logger.warning("pip install warning: %s", exc.detail or exc.message)
 
         # Only rebuild frontend on the device if pre-built static/index.html is missing
         # or PRINTLAB_FORCE_FRONTEND_BUILD=1 is explicitly set. Running `npm install` +
@@ -1104,29 +994,14 @@ async def _perform_update(target_ref: str):
                 "error": None,
             }
 
-            # npm install
-            process = await asyncio.create_subprocess_exec(
-                npm_path,
-                "install",
-                cwd=str(frontend_dir),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await process.communicate()
-
-            # npm run build
-            process = await asyncio.create_subprocess_exec(
-                npm_path,
-                "run",
-                "build",
-                cwd=str(frontend_dir),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            stdout, stderr = await process.communicate()
-
-            if process.returncode != 0:
-                logger.warning("Frontend build warning: %s", stderr.decode() if stderr else "unknown")
+            # npm install + npm run build, beide mit Zeitbudget (T8f-04); wie
+            # bisher Best-Effort — ein Freeze geht als Warnung ins Protokoll,
+            # statt den Status für immer auf „installing“ zu lassen.
+            try:
+                await update_runner.run_step((npm_path, "install"), cwd=str(frontend_dir), label="npm install")
+                await update_runner.run_step((npm_path, "run", "build"), cwd=str(frontend_dir), label="npm run build")
+            except update_runner.UpdateStepError as exc:
+                logger.warning("Frontend build warning: %s", exc.detail or exc.message)
         else:
             logger.info("Using pre-built static files from repository (skipping on-device npm build)")
 
@@ -1143,6 +1018,16 @@ async def _perform_update(target_ref: str):
 
         logger.info("Update completed successfully")
 
+    except update_runner.UpdateStepError as exc:
+        # Kategorisch, ohne Git-Interna (T8f-11); der volle Grund steht im Protokoll.
+        update_runner.log_step_failure("Update", exc)
+        _update_status = {
+            "status": "error",
+            "progress": 0,
+            "message": "Update aborted",
+            "error": exc.message,
+        }
+
     except Exception as e:
         logger.error("Update failed: %s", e)
         _update_status = {
@@ -1158,96 +1043,170 @@ async def apply_update(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+    allow_downgrade: bool = Query(
+        default=False,
+        description="Bewusstes Downgrade bestätigen: Zielversion ist älter als die installierte Version.",
+    ),
 ):
-    """Apply available update (git pull + rebuild)."""
+    """Apply available update (git pull + rebuild).
+
+    Downgrades sind bewusst ausgeschlossen (T8f-03): ``_discover_target_release`` kann ein älteres
+    Release wählen (Beta abgewählt nach einem Beta-Install, umgezogene Tags), ein „erfolgreiches“
+    Update würde still den neueren Stand wegwerfen. Ohne ``allow_downgrade=true`` kommt 409 mit
+    Meldung; mit dem Parameter gilt das Downgrade als bestätigt.
+    """
     global _update_status
 
-    if _update_status["status"] in ["downloading", "installing"]:
+    async with _apply_update_lock:
+        # Doppelstart-Race (T8f-02): Check und Status-Setzen ohne Awaits dazwischen. Vor der ersten
+        # Await (Release-Discovery) steht der Status fest auf „läuft“, damit der zweite POST nicht
+        # mehr durch dieselbe Schleife geht.
+        if _update_status["status"] in ["downloading", "installing"]:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "success": False,
+                    "message": "Update already in progress",
+                    "status": _update_status,
+                },
+            )
+        _update_status = {
+            "status": "downloading",
+            "progress": 0,
+            "message": "Starting update...",
+            "error": None,
+        }
+
+        # Check for managed deployment shapes that own the update lifecycle.
+        # HA addons are also Docker, so check HA first to surface the more
+        # specific message.
+        if _is_ha_addon():
+            _update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+            return {
+                "success": False,
+                "is_ha_addon": True,
+                "is_docker": True,
+                "message": (
+                    "PrintLab is running as a Home Assistant addon. "
+                    "Updates are managed by the Home Assistant Supervisor "
+                    "(Settings → Add-ons → PrintLab → Update)."
+                ),
+            }
+        if _is_docker_environment():
+            _update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+            return {
+                "success": False,
+                "is_docker": True,
+                "message": (
+                    "Docker installations cannot be updated in-app. "
+                    "Please update via Docker Compose: "
+                    "git pull && docker compose build --pull && docker compose up -d"
+                ),
+            }
+        if _is_windows_installer_install():
+            _update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+            # The installer layout has no ``.git`` and no bundled ``git.exe`` —
+            # the git-fetch path would fail. Frontend swaps the "Update now"
+            # button for a Download Installer link via update_method, so this
+            # branch is only reached if /apply is hit directly.
+            return {
+                "success": False,
+                "is_windows_installer": True,
+                "message": (
+                    "Windows installations are updated by re-running the installer. "
+                    "Download the latest installer from the PrintLab releases page."
+                ),
+            }
+
+        # Discover which release tag to install. Resolved here (where we have
+        # a DB session) and passed into the background task; the BG task can't
+        # reuse this request's session since FastAPI closes it on response.
+        target_ref = await _discover_target_release(db)
+        if target_ref is None:
+            _update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+            return {
+                "success": False,
+                "message": (
+                    "Could not determine a release to install. Either GitHub is "
+                    "unreachable or no release matches your update channel "
+                    "(check the include_beta_updates setting)."
+                ),
+            }
+
+        # Downgrade-Schutz (T8f-03): das Ziel gegen die laufende Version vergleichen. Ohne
+        # Bestätigung kein Wechsel auf einen älteren (oder denselben) Stand.
+        target_version = target_ref.lstrip("v")
+        if not is_newer_version(target_version, PRINTLAB_VERSION):
+            same_version = parse_version(target_version)[:4] == parse_version(PRINTLAB_VERSION)[:4]
+            _update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+            if same_version:
+                detail = (
+                    f"Release {target_ref} entspricht der installierten Version {PRINTLAB_VERSION}. "
+                    "Es gibt nichts zu installieren."
+                )
+            else:
+                detail = (
+                    f"Release {target_ref} ist älter als die installierte Version {PRINTLAB_VERSION} "
+                    "(Downgrade). Ein Update würde hier ohne Warnung den neueren Stand entfernen."
+                )
+            if not allow_downgrade:
+                logger.warning("Update abgewiesen (Downgrade-Guard): %s", detail)
+                raise HTTPException(
+                    409,
+                    detail=f"{detail} Wer es trotzdem will, bestätigt das Downgrade mit allow_downgrade=true.",
+                )
+            logger.warning("Bestätigtes Downgrade: %s", detail)
+
+        # Start update in background
+        background_tasks.add_task(_perform_update, target_ref)
+
+        _update_status = {
+            "status": "downloading",
+            "progress": 10,
+            "message": "Starting update...",
+            "error": None,
+        }
+
         return {
-            "success": False,
-            "message": "Update already in progress",
+            "success": True,
+            "message": "Update started",
             "status": _update_status,
         }
-
-    # Check for managed deployment shapes that own the update lifecycle.
-    # HA addons are also Docker, so check HA first to surface the more
-    # specific message.
-    if _is_ha_addon():
-        return {
-            "success": False,
-            "is_ha_addon": True,
-            "is_docker": True,
-            "message": (
-                "PrintLab is running as a Home Assistant addon. "
-                "Updates are managed by the Home Assistant Supervisor "
-                "(Settings → Add-ons → PrintLab → Update)."
-            ),
-        }
-    if _is_docker_environment():
-        return {
-            "success": False,
-            "is_docker": True,
-            "message": (
-                "Docker installations cannot be updated in-app. "
-                "Please update via Docker Compose: "
-                "git pull && docker compose build --pull && docker compose up -d"
-            ),
-        }
-    if _is_windows_installer_install():
-        # The installer layout has no ``.git`` and no bundled ``git.exe`` —
-        # the git-fetch path would fail. Frontend swaps the "Update now"
-        # button for a Download Installer link via update_method, so this
-        # branch is only reached if /apply is hit directly.
-        return {
-            "success": False,
-            "is_windows_installer": True,
-            "message": (
-                "Windows installations are updated by re-running the installer. "
-                "Download the latest installer from the PrintLab releases page."
-            ),
-        }
-
-    # Discover which release tag to install. Resolved here (where we have
-    # a DB session) and passed into the background task; the BG task can't
-    # reuse this request's session since FastAPI closes it on response.
-    target_ref = await _discover_target_release(db)
-    if target_ref is None:
-        return {
-            "success": False,
-            "message": (
-                "Could not determine a release to install. Either GitHub is "
-                "unreachable or no release matches your update channel "
-                "(check the include_beta_updates setting)."
-            ),
-        }
-
-    # Start update in background
-    background_tasks.add_task(_perform_update, target_ref)
-
-    _update_status = {
-        "status": "downloading",
-        "progress": 10,
-        "message": "Starting update...",
-        "error": None,
-    }
-
-    return {
-        "success": True,
-        "message": "Update started",
-        "status": _update_status,
-    }
 
 
 @router.get("/status")
 async def get_update_status(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SYSTEM_READ),
 ):
-    """Get current update status (plus a notice if the last update was rolled back automatically)."""
-    return {
+    """Get current update status (plus a notice if the last update was rolled back automatically).
+
+    Der Update-Zustand ist prozesslokal (T8f-18); nach einem Neustart mitten im Update liest diese
+    Abfrage die Marke ``update_pending.json`` des Update-Schutzes und meldet die Operation als
+    „unterbrochen“, statt „idle“ zu verlauten. Wiederholen heißt: erneut ``POST /updates/apply`` —
+    der Guard prüft beim Start, ob der neue Stand stabil läuft, und rollt sonst zurück.
+    """
+    marker = update_guard.read_marker(settings.base_dir)
+    interrupted = marker is not None and _update_status["status"] not in ("downloading", "installing")
+    response = {
         **_update_status,
+        "status": "interrupted" if interrupted and _update_status["status"] == "idle" else _update_status["status"],
+        "message": (
+            "Es ist eine unterbrochene Update-Operation offen (Vermerk nach dem letzten Neustart); "
+            "erneut „Update anwenden“ drücken, um fortzusetzen oder den Guard zurückbauen zu lassen."
+            if interrupted
+            else _update_status["message"]
+        ),
         "rolled_back": update_guard.read_rollback_notice(settings.base_dir),
         "signature_enforced": update_signature.policy(settings.base_dir)["enforced"],
     }
+    if interrupted and isinstance(marker, dict):
+        response["interrupted_marker"] = {
+            "target_ref": marker.get("target_ref"),
+            "previous_version": marker.get("previous_version"),
+            "started_at": marker.get("started_at"),
+            "starts": marker.get("starts"),
+        }
+    return response
 
 
 @router.get("/backups")

@@ -45,6 +45,20 @@ RECORD_SIZE = 4096
 _running: set[asyncio.Task] = set()
 
 
+def assert_safe_push_endpoint(endpoint: str) -> None:
+    """Abo-Endpunkt gegen den URL-Guard prüfen (T8e-06).
+
+    Der Endpunkt ist benutzerkonfiguriert (das Profil des Browsers liefert
+    ihn, mit Auth aus aber jede Netzwerkseite): ein POST dorthin ist ein
+    Relay-Kanal. Gleiche LAN-Service-Politik wie die übrigen Meldungsziele
+    (self-hosted Push-Gateways sind normal); abgewiesen werden Nicht-HTTP-
+    Schemata, numerisch kodierte IP-Literale und Cloud-Metadaten-Endpunkte.
+    """
+    from backend.app.api.routes._url_safety import assert_safe_lan_service_url
+
+    assert_safe_lan_service_url(endpoint, label="Push endpoint")
+
+
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
@@ -134,6 +148,16 @@ async def send(subscription: PushSubscription, title: str, body: str, url: str =
     message = json.dumps({"title": title, "body": body, "url": url}, ensure_ascii=False).encode()
     async with database.async_session() as db:
         private, public = await ensure_keys(db)
+    try:
+        # T8e-06: kein POST an einen Endpunkt, den der URL-Guard abweist.
+        # Legacy-Zeilen aus der Vor-Guard-Zeit werden hier abgefangen statt
+        # auf ein beliebiges Ziel weitergepostet.
+        assert_safe_push_endpoint(subscription.endpoint)
+    except ValueError as exc:
+        subscription.failure_count += 1
+        subscription.last_error = f"unsafe endpoint: {exc}"
+        logger.warning("Web-Push-Abo verworfen, unsicherer Endpunkt: %s", exc)
+        return False
     try:
         encrypted = encrypt_payload(message, subscription.p256dh, subscription.auth)
         async with httpx.AsyncClient(timeout=10) as client:

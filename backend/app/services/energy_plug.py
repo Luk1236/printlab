@@ -49,11 +49,13 @@ from backend.app.models.smart_plug import SmartPlug
 EnergyReader = Callable[[SmartPlug, AsyncSession], Awaitable[dict | None]]
 
 
-def _is_script_entity(plug: SmartPlug) -> bool:
+def is_script_plug(plug: SmartPlug) -> bool:
     """A Home Assistant ``script.*`` entity linked to a printer for automation.
 
     Stored as plugs so they can follow the print cycle (see
     ``trigger_associated_scripts``), but a script has nothing to meter.
+    T8h-16: single copy — the manager (three inline ``startswith("script.")``
+    guards) and the routes import this instead of keeping their own.
     """
     return bool(plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script."))
 
@@ -68,7 +70,7 @@ def _rank(plug: SmartPlug) -> tuple:
     test that cannot be wrong: does it actually report a counter.
     """
     return (
-        _is_script_entity(plug),
+        is_script_plug(plug),
         not plug.enabled,
         not plug.controls_printer_power,
         plug.id,

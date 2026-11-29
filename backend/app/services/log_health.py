@@ -138,11 +138,17 @@ SIGNATURES: tuple[LogSignature, ...] = (
         # SQLite write contention. Surfaces inside exception tracebacks; folded
         # continuation lines are part of the entry message, so this still
         # matches. The fix is switching to PostgreSQL under multi-printer load.
+        #
+        # T8f-19: SQLite-Kontention landet vielfach als logger.warning statt als ERROR-Zeile —
+        # die Signatur zählt deshalb auch WARNING-Einträge, gatet auf min_count=5 (wie
+        # mqtt-connection-flapping), damit ein einzelner, harmloser Treffer kein Finding erzeugt.
         id="database-locked",
         patterns=_compile(r"database is locked"),
         severity="error",
         category="environment",
         wiki_anchor="database-is-locked",
+        min_level="WARNING",
+        min_count=5,
     ),
 )
 

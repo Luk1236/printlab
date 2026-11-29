@@ -1,3 +1,4 @@
+import asyncio
 import io
 import logging
 import os
@@ -751,12 +752,145 @@ async def get_homeassistant_settings(db: AsyncSession) -> dict:
     }
 
 
+def _assemble_backup_zip(
+    temp_path: Path,
+    dirs_to_backup: list[tuple[str, Path]],
+    output_path: Path | None,
+    filename: str,
+) -> Path:
+    """Reine Datei-Arbeit der Sicherung (T8f-01): Ordner kopieren, Manifest legen, ZIP bauen.
+
+    Läuft in einem Worker-Thread (``asyncio.to_thread``), damit Archive-Bibliotheken mit Tausenden
+    Dateien den Event-Loop nicht blocken — dieselbe Loop, in der MQTT, WebSockets und der Planer
+    laufen. Wirft, wenn der MFA-Schlüssel nicht eingesammelt werden kann (wie bisher Abbruch).
+
+    Das ZIP wird bei einem Zielpfad erst als ``staged/<filename>`` geschrieben (T8f-06), per
+    Integritätsprobe geprüft und dann atomar unter den Endnamen gezogen — ein Abbruch mitten im
+    Schreiben hinterlässt kein „gültiges“ Krüppel-ZIP in der Retention.
+    """
+    import json as _json
+    import shutil
+    import tempfile
+
+    # Say which version made this, so a restore that cannot import it can
+    # name the versions rather than a list of columns. Backups from before
+    # this existed simply have no manifest, and restore treats the version
+    # as unknown.
+    manifest = {
+        "format": 1,
+        "app_version": APP_VERSION,
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "database": "sqlite" if _backup_dialect_is_sqlite() else "postgresql",
+    }
+    (temp_path / "manifest.json").write_text(_json.dumps(manifest, indent=2) + "\n")
+
+    # Include the MFA encryption key as a ZIP top-level entry alongside
+    # bambuddy.db. Without it, encrypted client_secret / TOTP secret rows
+    # would be unrecoverable after restore on a host without MFA_ENCRYPTION_KEY set.
+    from backend.app.core.paths import resolve_data_dir
+
+    mfa_key_src = resolve_data_dir() / ".mfa_encryption_key"
+    if mfa_key_src.exists() and mfa_key_src.is_file():
+        try:
+            shutil.copy2(mfa_key_src, temp_path / ".mfa_encryption_key")
+        except OSError as exc:
+            logger.error(
+                "Could not include MFA encryption key in backup (%s). "
+                "The backup ZIP will not contain the key — restore on a "
+                "keyless host will fail for encrypted secrets.",
+                exc,
+            )
+            raise
+
+    for name, src_dir in dirs_to_backup:
+        if src_dir.exists() and any(src_dir.iterdir()):
+            try:
+                shutil.copytree(
+                    src_dir, temp_path / name
+                )  # SEC-PATH-OK: name iterates the dirs_to_backup tuple of constant strings ("archive", "virtual_printer", ...)
+            except shutil.Error as e:
+                logger.warning("Some files in %s could not be copied: %s", name, e)
+            except PermissionError as e:
+                logger.warning("Permission denied copying %s: %s", name, e)
+
+    if output_path is not None:
+        staged_dir = (
+            output_path / BACKUP_STAGE_DIR_NAME
+        )  # SEC-PATH-OK: BACKUP_STAGE_DIR_NAME ist eine Modulkonstante dieses Moduls
+        staged_dir.mkdir(parents=True, exist_ok=True)
+        zip_file = (
+            staged_dir / filename
+        )  # SEC-PATH-OK: filename = f"printlab-backup-{datetime.now()...}.zip" wird in create_backup_zip selbst erzeugt, nie von außen
+        final_file = output_path / filename  # SEC-PATH-OK: derselbe generierte Name wie direkt darüber
+    else:
+        fd, tmp = tempfile.mkstemp(suffix=".zip")
+        os.close(fd)
+        zip_file = final_file = Path(tmp)
+
+    with zipfile.ZipFile(zip_file, "w", zipfile.ZIP_DEFLATED) as zf:
+        for file_path in sorted(temp_path.rglob("*")):
+            if file_path.is_file():
+                arcname = file_path.relative_to(temp_path)
+                zf.write(file_path, arcname)
+
+    _verify_backup_zip(zip_file)
+
+    if output_path is not None:
+        final_file.parent.mkdir(parents=True, exist_ok=True)
+        zip_file.replace(final_file)  # atomar: das Krüppel-ZIP-Fenster entfällt (T8f-06)
+    return final_file
+
+
+# Ordner, in dem ein im Schreiben befindliches Sicherungs-ZIP liegt (T8f-06). Auflistung und
+# Retention sehen nur Top-Level-Datensätze (Glob-Muster sind flach); der Staging-Ordner wird ignoriert.
+BACKUP_STAGE_DIR_NAME = "staged"
+
+
+def _backup_dialect_is_sqlite() -> bool:
+    """Dialekt für das Manifest; ein Fehler zählt als nicht-SQLite weiter."""
+    try:
+        from backend.app.core.db_dialect import is_sqlite as _dialect_sqlite
+
+        return bool(_dialect_sqlite())
+    except Exception:  # noqa: BLE001 - Manifest-Info, kein Abbruchpfad
+        return False
+
+
+def _verify_backup_zip(zip_file: Path) -> None:
+    """Integritätsprobe (T8f-06): CRC-Prüfung über das fertige ZIP plus Pflicht-Einträge und Mindestgröße.
+
+    Ein halbgeschriebenes ZIP (ENOSPC, Stromausfall, Abbruch) soll nicht als gültiges Backup in die
+    Retention geraten — dasselbe Raster, mit dem der Update-Guard Datenbank-Sicherungen verifiziert.
+    Jedes echte Backup dieser Funktion trägt ``manifest.json`` und die Datenbank-Datei; ein Abbruch
+    mitten im Schreiben fehlt die zentrale Verzeichnisliste („not a zipfile“) oder der Einträge.
+    """
+    backup_min_bytes = 256  # ein echtes Backup trägt manifest.json + Datenbankdatei
+    try:
+        size = zip_file.stat().st_size
+        if size < backup_min_bytes:
+            raise zipfile.BadZipFile(f"backup zip is too small ({size} bytes)")
+        with zipfile.ZipFile(zip_file, "r") as probe:
+            bad = probe.testzip()
+            if bad is not None:
+                raise zipfile.BadZipFile(f"CRC-Prüfung schlug fehl bei {bad}")
+            entries = probe.namelist()
+            if "manifest.json" not in entries or "bambuddy.db" not in entries:
+                raise zipfile.BadZipFile("manifest.json oder Datenbank fehlen")
+    except (zipfile.BadZipFile, OSError) as exc:
+        # Krüppel-ZIP löschen statt liegen lassen; der Fehler steigt auf und der Aufrufer meldet ihn.
+        zip_file.unlink(missing_ok=True)
+        raise zipfile.BadZipFile(f"Die erzeugte Sicherung ist nicht in Ordnung: {exc}") from exc
+
+
 async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]:
     """Create a complete backup ZIP (database + all data directories).
 
-    If output_path is given, the ZIP is written there.
+    If output_path is given, the ZIP is written there (atomar über ``staged/``, T8f-06).
     Otherwise a temporary file is created (caller must clean up).
     Returns (zip_path, filename).
+
+    T8f-01: Nur der WAL-Checkpoint und die Postgres-Export-Abfragen brauchen die Engine und bleiben
+    im Event-Loop; die eigentliche Copy-/ZIP-Arbeit läuft über ``asyncio.to_thread``.
     """
     import shutil
     import tempfile
@@ -780,8 +914,8 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
             async with engine.begin() as conn:
                 await conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
 
-            # Copy database file
-            shutil.copy2(db_path, temp_path / "bambuddy.db")
+            # Copy database file (reine Datei-I/O → Worker-Thread, T8f-01)
+            await asyncio.to_thread(shutil.copy2, db_path, temp_path / "bambuddy.db")
         else:
             # PostgreSQL: export to a portable SQLite file via SQLAlchemy.
             # This makes backups restorable on both SQLite and Postgres installs.
@@ -808,7 +942,7 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
             # renders as BLOB, so OIDC icon bytes survive the round trip.
             schema_engine = create_sync_engine(f"sqlite:///{backup_db_path}")
             try:
-                metadata.create_all(schema_engine)
+                await asyncio.to_thread(metadata.create_all, schema_engine)
             finally:
                 schema_engine.dispose()
 
@@ -829,13 +963,15 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
                     def _serialize_row(row):
                         return tuple(json.dumps(v) if isinstance(v, (list, dict)) else v for v in row)
 
-                    dst.executemany(insert_sql, [_serialize_row(row) for row in rows])
+                    serialized = [_serialize_row(row) for row in rows]
+                    await asyncio.to_thread(dst.executemany, insert_sql, serialized)
 
             dst.commit()
             dst.close()
             logger.info("PostgreSQL backup exported to portable SQLite format")
 
-        # Copy data directories (if they exist)
+        # Datenordner + Manifest + MFA-Key + ZIP: komplette reine Datei-I/O im Worker-Thread (T8f-01),
+        # verifiziert und atomar unter den Endnamen (T8f-06).
         dirs_to_backup = [
             ("archive", base_dir / "archive"),
             ("virtual_printer", base_dir / "virtual_printer"),
@@ -843,65 +979,7 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
             ("icons", base_dir / "icons"),
             ("projects", base_dir / "projects"),
         ]
-
-        for name, src_dir in dirs_to_backup:
-            if src_dir.exists() and any(src_dir.iterdir()):
-                try:
-                    shutil.copytree(
-                        src_dir, temp_path / name
-                    )  # SEC-PATH-OK: name iterates the dirs_to_backup tuple of constant strings ("archive", "virtual_printer", ...)
-                except shutil.Error as e:
-                    logger.warning("Some files in %s could not be copied: %s", name, e)
-                except PermissionError as e:
-                    logger.warning("Permission denied copying %s: %s", name, e)
-
-        # Say which version made this, so a restore that cannot import it can
-        # name the versions rather than a list of columns. Backups from before
-        # this existed simply have no manifest, and restore treats the version
-        # as unknown.
-        import json as _json
-
-        manifest = {
-            "format": 1,
-            "app_version": APP_VERSION,
-            "created_at": datetime.now().isoformat(timespec="seconds"),
-            "database": "sqlite" if is_sqlite() else "postgresql",
-        }
-        (temp_path / "manifest.json").write_text(_json.dumps(manifest, indent=2) + "\n")
-
-        # Include the MFA encryption key as a ZIP top-level entry alongside
-        # bambuddy.db. Without it, encrypted client_secret / TOTP secret rows
-        # would be unrecoverable after restore on a host without MFA_ENCRYPTION_KEY set.
-        from backend.app.core.paths import resolve_data_dir
-
-        mfa_key_src = resolve_data_dir() / ".mfa_encryption_key"
-        if mfa_key_src.exists() and mfa_key_src.is_file():
-            try:
-                shutil.copy2(mfa_key_src, temp_path / ".mfa_encryption_key")
-            except OSError as exc:
-                logger.error(
-                    "Could not include MFA encryption key in backup (%s). "
-                    "The backup ZIP will not contain the key — restore on a "
-                    "keyless host will fail for encrypted secrets.",
-                    exc,
-                )
-                raise
-
-        # Create ZIP
-        if output_path is not None:
-            zip_file = (
-                output_path / filename
-            )  # SEC-PATH-OK: filename = f"printlab-backup-{datetime.now()...}.zip" generated in create_backup_zip itself
-        else:
-            fd, tmp = tempfile.mkstemp(suffix=".zip")
-            os.close(fd)
-            zip_file = Path(tmp)
-
-        with zipfile.ZipFile(zip_file, "w", zipfile.ZIP_DEFLATED) as zf:
-            for file_path in temp_path.rglob("*"):
-                if file_path.is_file():
-                    arcname = file_path.relative_to(temp_path)
-                    zf.write(file_path, arcname)
+        zip_file = await asyncio.to_thread(_assemble_backup_zip, temp_path, dirs_to_backup, output_path, filename)
 
     return zip_file, filename
 

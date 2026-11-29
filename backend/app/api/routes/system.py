@@ -485,9 +485,9 @@ async def get_system_info(
                 }
             )
 
-    # Storage info
+    # Storage info (rglob-Walk im Threadpool, T8f-10)
     archive_dir = settings.archive_dir
-    archive_size = get_directory_size(archive_dir) if archive_dir.exists() else 0
+    archive_size = await asyncio.to_thread(get_directory_size, archive_dir) if archive_dir.exists() else 0
 
     # Database info (engine type, version, size)
     from backend.app.core.db_dialect import is_postgres, is_sqlite
@@ -604,7 +604,7 @@ async def get_system_info(
         "cpu": {
             "count": psutil.cpu_count(),
             "count_logical": psutil.cpu_count(logical=True),
-            "percent": psutil.cpu_percent(interval=0.1),
+            "percent": await asyncio.to_thread(psutil.cpu_percent, 0.1),  # Messfenster im Threadpool (T8f-10)
         },
     }
 
@@ -722,9 +722,10 @@ async def run_factory_reset(
         return await factory_reset.perform_reset(settings.base_dir, settings.database_url)
     except factory_reset.FactoryResetError as exc:
         raise HTTPException(409, str(exc)) from exc
-    except OSError as exc:
+    except OSError:
+        # Pfad-Interna (T8f-11): die Ursache ins Protokoll, keine Systempfade an die Oberfläche.
         logger.exception("Werkseinstellungen fehlgeschlagen")
-        raise HTTPException(500, f"Zurücksetzen fehlgeschlagen: {exc}") from exc
+        raise HTTPException(500, "Zurücksetzen fehlgeschlagen. Einzelheiten stehen im Protokoll.")
 
 
 @router.get("/factory-reset/archives")
@@ -760,9 +761,10 @@ async def factory_reset_restore(
         return await factory_reset.restore(settings.base_dir, payload.name)
     except factory_reset.FactoryResetError as exc:
         raise HTTPException(409, str(exc)) from exc
-    except OSError as exc:
+    except OSError:
+        # Pfad-Interna (T8f-11): nur ins Protokoll.
         logger.exception("Wiederherstellen fehlgeschlagen")
-        raise HTTPException(500, f"Wiederherstellen fehlgeschlagen: {exc}") from exc
+        raise HTTPException(500, "Wiederherstellen fehlgeschlagen. Einzelheiten stehen im Protokoll.")
 
 
 @router.get("/database")

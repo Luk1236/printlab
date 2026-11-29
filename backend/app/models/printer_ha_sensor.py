@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -28,6 +28,19 @@ class PrinterHASensor(Base):
     """
 
     __tablename__ = "printer_ha_sensors"
+
+    # One HA entity may be bound once per printer (T8g-09): the composite
+    # unique fails fast with 400 instead of silently double-charging the
+    # same alert. Mirrors the location route's constraint; the migration
+    # path creates the matching index for upgraded databases.
+    __table_args__ = (
+        Index(
+            "uq_printer_ha_sensor_entity",
+            "printer_id",
+            "entity_id",
+            unique=True,
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     printer_id: Mapped[int] = mapped_column(ForeignKey("printers.id", ondelete="CASCADE"), index=True)

@@ -49,14 +49,77 @@ async def _resync_reaction_poller():
         logger.warning("Telegram reaction poller resync failed: %s", e)
 
 
+def _mask_provider_config(config: dict) -> dict:
+    """Geheimnisse der Anbieter-Konfiguration im API-Output maskieren (T8e-18).
+
+    ``list_notification_providers``/``GET /{id}`` geben die config an jeden
+    mit ``NOTIFICATIONS_READ`` zurück — Bot-Tokens, SMTP-Passwort, VAPID der
+    Push-Abos bleiben intern: Maskiert wird im Antwortwert mit ``***``, das
+    Schreiben (Create/Update) bleibt unverändert bei Klartext. Analog
+    ``alert_channels.status``, das die Geheimnisse nie zurückgibt.
+    """
+    if not isinstance(config, dict):
+        return config
+    masked = dict(config)
+    for key, value in list(masked.items()):
+        if key.lower() in _SECRET_CONFIG_KEYS and isinstance(value, str):
+            masked[key] = "***" if value.strip() else ""
+    return masked
+
+
+def _resolve_masked_secrets(provider: NotificationProvider, incoming: dict) -> dict:
+    """``***`` in einem Geheimnisfeld heißt "unverändert" (T9-04).
+
+    Das Frontend empfängt die Konfiguration maskiert (T8e-18); ein Provider-Formular,
+    das ohne Berührung des Token-Felds gespeichert wird, schickt genau dieses Maskieren
+    zurück. Ohne diesen Schritt würde die Route damit das echte Bot-Token/Passwort
+    überschreiben und der Kanal stünde still — sichtbar erst beim nächsten Senden.
+    Ein bestehender Klartext-Bestand wird wiederhergestellt; fehlt der Bestand
+    (z. B. Provider-Typ-Wechsel im selben Formular), bleibt das `***` nicht stehen:
+    es wird geleert, damit der Sendepfad eine klare "Fehlendes Token"-Meldung liefert.
+    """
+    try:
+        current = json.loads(provider.config) if isinstance(provider.config, str) else provider.config
+    except (TypeError, ValueError):
+        current = {}
+    if not isinstance(current, dict):
+        current = {}
+    resolved = dict(incoming)
+    for key, value in list(resolved.items()):
+        if isinstance(value, str) and key.lower() in _SECRET_CONFIG_KEYS and value.strip() == "***":
+            stored = current.get(key)
+            resolved[key] = stored if isinstance(stored, str) and stored.strip() else ""
+    return resolved
+
+
+# Die Feldnamen, unter denen Sendungs-Geheimnisse in der Provider-Config
+# liegen (CallMeBot apikey, ntfy auth_token, Telegram bot_token, Pushover
+# user_key/app_token, E-Mail password, Webhook auth_header, Bark device_key).
+_SECRET_CONFIG_KEYS = frozenset(
+    {
+        "bot_token",
+        "auth_token",
+        "app_token",
+        "user_key",
+        "api_key",
+        "apikey",
+        "password",
+        "auth_header",
+        "device_key",
+        "secret",
+    }
+)
+
+
 def _provider_to_dict(provider: NotificationProvider) -> dict:
     """Convert a NotificationProvider model to a response dictionary."""
+    config = json.loads(provider.config) if isinstance(provider.config, str) else provider.config
     return {
         "id": provider.id,
         "name": provider.name,
         "provider_type": provider.provider_type,
         "enabled": provider.enabled,
-        "config": json.loads(provider.config) if isinstance(provider.config, str) else provider.config,
+        "config": _mask_provider_config(config),
         "attach_photo": provider.attach_photo,
         # Print lifecycle events
         "on_print_start": provider.on_print_start,
@@ -547,7 +610,9 @@ async def update_notification_provider(
 
     for key, value in update_dict.items():
         if key == "config" and value is not None:
-            setattr(provider, key, json.dumps(value))
+            # T9-04: maskierte Geheimnisse ("***" aus dem gelesenen Formular) heißen
+            # "unverändert" — sie dürfen den gespeicherten Klartext nicht ersetzen.
+            setattr(provider, key, json.dumps(_resolve_masked_secrets(provider, value)))
         elif key == "provider_type" and value is not None:
             setattr(provider, key, value.value)
         else:

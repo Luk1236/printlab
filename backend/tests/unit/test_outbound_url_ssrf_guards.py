@@ -587,6 +587,9 @@ GUARDED_BODY_URLS = {
     # github_backup._enforce_private_repo, which both POST and PATCH funnel through.
     ("GitHubBackupConfigCreate", "repository_url"),
     ("GitHubBackupConfigUpdate", "repository_url"),
+    # T8f-05: the test-connection route takes the repo URL in the body and
+    # fetches it — guarded inline in the route via assert_safe_lan_service_url.
+    ("GitHubTestConnectionRequest", "repo_url"),
     # SmartPlug{Create,Update} persist these; every read goes back out through
     # RESTSmartPlugService._send_request, which applies the same guard.
     ("SmartPlugCreate", "rest_on_url"),

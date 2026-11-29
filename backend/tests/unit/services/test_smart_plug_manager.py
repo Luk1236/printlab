@@ -662,9 +662,11 @@ class TestScheduleLoop:
             patch("backend.app.core.database.async_session") as mock_session_ctx,
             patch("backend.app.services.smart_plug_manager.tasmota_service") as mock_tasmota,
         ):
-            # Set current time to 08:00
+            # Set current time to 08:00 (T8h-05: day-minute comparison)
             mock_now = MagicMock()
-            mock_now.strftime.return_value = "08:00"
+            mock_now.hour = 8
+            mock_now.minute = 0
+            mock_now.strftime.return_value = "2099-01-01"
             mock_datetime.now.return_value = mock_now
             mock_datetime.utcnow.return_value = datetime.now(timezone.utc)
 
@@ -703,9 +705,11 @@ class TestScheduleLoop:
             patch("backend.app.services.smart_plug_manager.tasmota_service") as mock_tasmota,
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
         ):
-            # Set current time to 22:00
+            # Set current time to 22:00 (T8h-05: day-minute comparison)
             mock_now = MagicMock()
-            mock_now.strftime.return_value = "22:00"
+            mock_now.hour = 22
+            mock_now.minute = 0
+            mock_now.strftime.return_value = "2099-01-01"
             mock_datetime.now.return_value = mock_now
             mock_datetime.utcnow.return_value = datetime.now(timezone.utc)
 
@@ -740,7 +744,9 @@ class TestScheduleLoop:
             patch("backend.app.services.smart_plug_manager.tasmota_service") as mock_tasmota,
         ):
             mock_now = MagicMock()
-            mock_now.strftime.return_value = "08:00"
+            mock_now.hour = 8
+            mock_now.minute = 0
+            mock_now.strftime.return_value = "2099-01-01"
             mock_datetime.now.return_value = mock_now
 
             # Set up async session mock - returns no plugs (filtered by schedule_enabled)
@@ -908,6 +914,7 @@ class TestActivePrintGuard:
         """Time-delay fires after N min; if a reprint is running, skip the off."""
         with (
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
+            patch.object(manager, "_load_plug", new_callable=AsyncMock) as mock_load,
             patch.object(manager, "get_service_for_plug", new_callable=AsyncMock) as mock_get_svc,
             patch.object(manager, "_mark_auto_off_pending", new_callable=AsyncMock) as mock_mark_pending,
             patch.object(manager, "_mark_auto_off_executed", new_callable=AsyncMock) as mock_mark_exec,
@@ -915,9 +922,10 @@ class TestActivePrintGuard:
             mock_pm.is_print_active.return_value = True
             mock_pm.get_status.return_value = MagicMock(state="RUNNING")
 
-            await manager._delayed_off(1, "tasmota", "1.2.3.4", None, None, None, printer_id=1, delay_seconds=0)
+            await manager._fire_off_after_delay(1, printer_id=1, delay_seconds=0)
 
             mock_get_svc.assert_not_called()  # never even resolved a service to turn off
+            mock_load.assert_not_called()  # the plug row is not even touched
             mock_mark_exec.assert_not_called()
             mock_mark_pending.assert_awaited_with(1, False)  # pending flag cleared
 
@@ -926,16 +934,19 @@ class TestActivePrintGuard:
         """When the printer is genuinely idle, the delayed off still fires."""
         mock_service = AsyncMock()
         mock_service.turn_off = AsyncMock(return_value=True)
+        fresh_plug = MagicMock(id=1, enabled=True, printer_id=1, controls_printer_power=True)
         with (
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
+            patch.object(manager, "_load_plug", new_callable=AsyncMock, return_value=fresh_plug),
             patch.object(manager, "get_service_for_plug", new_callable=AsyncMock, return_value=mock_service),
             patch.object(manager, "_mark_auto_off_executed", new_callable=AsyncMock),
         ):
             mock_pm.is_print_active.return_value = False
 
-            await manager._delayed_off(1, "tasmota", "1.2.3.4", None, None, None, printer_id=1, delay_seconds=0)
+            await manager._fire_off_after_delay(1, printer_id=1, delay_seconds=0)
 
-            mock_service.turn_off.assert_awaited_once()
+            mock_service.turn_off.assert_awaited_once()  # with the freshly loaded row
+            mock_service.turn_off.assert_awaited_with(fresh_plug)
             mock_pm.mark_printer_offline.assert_called_once_with(1)
 
     # ---- _temp_based_off (temperature mode) ------------------------------
@@ -947,6 +958,7 @@ class TestActivePrintGuard:
         with (
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
             patch("backend.app.services.smart_plug_manager.asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+            patch.object(manager, "_load_plug", new_callable=AsyncMock) as mock_load,
             patch.object(manager, "get_service_for_plug", new_callable=AsyncMock) as mock_get_svc,
         ):
             # Cool enough to trip the threshold, but a print is active.
@@ -955,25 +967,28 @@ class TestActivePrintGuard:
             # Break the poll loop after the first deferral so the test terminates.
             mock_sleep.side_effect = asyncio.CancelledError()
 
-            await manager._temp_based_off(1, "tasmota", "1.2.3.4", None, None, None, printer_id=1, temp_threshold=70)
+            await manager._temp_off_after_cooldown(1, printer_id=1, temp_threshold=70)
 
             mock_get_svc.assert_not_called()  # never turned off despite temp < threshold
+            mock_load.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_temp_based_off_powers_off_when_cool_and_idle(self, manager):
         """Cool nozzle + idle printer → turn off using the plug's threshold."""
         mock_service = AsyncMock()
         mock_service.turn_off = AsyncMock(return_value=True)
+        fresh_plug = MagicMock(id=1, enabled=True, printer_id=1, controls_printer_power=True)
         with (
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
             patch("backend.app.services.smart_plug_manager.asyncio.sleep", new_callable=AsyncMock),
+            patch.object(manager, "_load_plug", new_callable=AsyncMock, return_value=fresh_plug),
             patch.object(manager, "get_service_for_plug", new_callable=AsyncMock, return_value=mock_service),
             patch.object(manager, "_mark_auto_off_executed", new_callable=AsyncMock),
         ):
             mock_pm.get_status.return_value = MagicMock(state="FINISH", temperatures={"nozzle": 40})
             mock_pm.is_print_active.return_value = False
 
-            await manager._temp_based_off(1, "tasmota", "1.2.3.4", None, None, None, printer_id=1, temp_threshold=55)
+            await manager._temp_off_after_cooldown(1, printer_id=1, temp_threshold=55)
 
             mock_service.turn_off.assert_awaited_once()
 
@@ -1088,16 +1103,17 @@ class TestAccessoryPlugDoesNotMarkPrinterOffline:
     async def test_delayed_off_skips_offline_mark_for_accessory(self, manager):
         mock_service = AsyncMock()
         mock_service.turn_off = AsyncMock(return_value=True)
+        fresh_plug = MagicMock(id=1, enabled=True, printer_id=1, controls_printer_power=False, ha_entity_id=None)
+        fresh_plug.plug_type = "tasmota"
         with (
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
+            patch.object(manager, "_load_plug", new_callable=AsyncMock, return_value=fresh_plug),
             patch.object(manager, "get_service_for_plug", new_callable=AsyncMock, return_value=mock_service),
             patch.object(manager, "_mark_auto_off_executed", new_callable=AsyncMock),
         ):
             mock_pm.is_print_active.return_value = False
 
-            await manager._delayed_off(
-                1, "tasmota", "1.2.3.4", None, None, None, printer_id=1, delay_seconds=0, controls_printer_power=False
-            )
+            await manager._fire_off_after_delay(1, printer_id=1, delay_seconds=0)
 
             mock_service.turn_off.assert_awaited_once()  # the plug still switches off
             mock_pm.mark_printer_offline.assert_not_called()  # but the printer is untouched
@@ -1106,44 +1122,39 @@ class TestAccessoryPlugDoesNotMarkPrinterOffline:
     async def test_temp_based_off_skips_offline_mark_for_accessory(self, manager):
         mock_service = AsyncMock()
         mock_service.turn_off = AsyncMock(return_value=True)
+        fresh_plug = MagicMock(id=1, enabled=True, printer_id=1, controls_printer_power=False, ha_entity_id=None)
+        fresh_plug.plug_type = "tasmota"
         with (
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
             patch("backend.app.services.smart_plug_manager.asyncio.sleep", new_callable=AsyncMock),
+            patch.object(manager, "_load_plug", new_callable=AsyncMock, return_value=fresh_plug),
             patch.object(manager, "get_service_for_plug", new_callable=AsyncMock, return_value=mock_service),
             patch.object(manager, "_mark_auto_off_executed", new_callable=AsyncMock),
         ):
             mock_pm.get_status.return_value = MagicMock(state="FINISH", temperatures={"nozzle": 40})
             mock_pm.is_print_active.return_value = False
 
-            await manager._temp_based_off(
-                1,
-                "tasmota",
-                "1.2.3.4",
-                None,
-                None,
-                None,
-                printer_id=1,
-                temp_threshold=55,
-                controls_printer_power=False,
-            )
+            await manager._temp_off_after_cooldown(1, printer_id=1, temp_threshold=55)
 
             mock_service.turn_off.assert_awaited_once()
             mock_pm.mark_printer_offline.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_schedulers_forward_the_flag(self, manager, accessory_plug):
-        """The flag lives on the plug row; both schedulers must pass it into the
-        detached task, which only receives primitives."""
+    async def test_schedulers_pass_only_the_plug_id(self, manager, accessory_plug):
+        """T8h-15: the detached off-tasks receive only the plug *id* — the
+        executor loads the row fresh at fire time, so no credentials, URLs or
+        flags are frozen into the schedule anymore."""
         with (
             patch.object(manager, "_mark_auto_off_pending", new_callable=AsyncMock),
-            patch.object(manager, "_delayed_off", new_callable=AsyncMock) as mock_delayed,
-            patch.object(manager, "_temp_based_off", new_callable=AsyncMock) as mock_temp,
+            patch("backend.app.services.smart_plug_manager.asyncio.create_task"),
+            patch.object(manager, "_fire_off_after_delay") as mock_fire,
+            patch.object(manager, "_temp_off_after_cooldown") as mock_temp,
         ):
             manager._schedule_delayed_off(accessory_plug, 1, 60)
             manager._schedule_temp_based_off(accessory_plug, 1, 70)
 
-            assert mock_delayed.call_args.kwargs["controls_printer_power"] is False
-            assert mock_temp.call_args.kwargs["controls_printer_power"] is False
+            assert mock_fire.call_args.args == (accessory_plug.id, 1, 60)
+            assert mock_temp.call_args.args == (accessory_plug.id, 1, 70)
 
     @pytest.mark.asyncio
     async def test_scheduled_off_skips_offline_mark_for_accessory(self, manager, accessory_plug):
@@ -1158,7 +1169,11 @@ class TestAccessoryPlugDoesNotMarkPrinterOffline:
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
         ):
             mock_now = MagicMock()
-            mock_now.strftime.return_value = "22:00"
+            # T8h-05: the scheduler compares day-minutes (hour*60+minute), with
+            # the tick window built from the previous tick — this is a first tick.
+            mock_now.hour = 22
+            mock_now.minute = 0
+            mock_now.strftime.return_value = "2099-01-01"
             mock_datetime.now.return_value = mock_now
 
             mock_db = AsyncMock()
@@ -1190,7 +1205,9 @@ class TestAccessoryPlugDoesNotMarkPrinterOffline:
             patch("backend.app.services.smart_plug_manager.printer_manager") as mock_pm,
         ):
             mock_now = MagicMock()
-            mock_now.strftime.return_value = "22:00"
+            mock_now.hour = 22
+            mock_now.minute = 0
+            mock_now.strftime.return_value = "2099-01-01"
             mock_datetime.now.return_value = mock_now
 
             mock_db = AsyncMock()

@@ -59,6 +59,29 @@ CLOUD_METADATA_HOSTNAMES = frozenset(
 # not caught first. Used by both guards to reject up-front.
 NUMERIC_IP_RE = re.compile(r"^(0x[0-9a-f]+|[0-9]+)$", re.I)
 
+# Dotted legacy IPv4 parts: pure decimal numbers or a hex form with the "0x"
+# prefix. Hostnames made only of such parts are read as IPv4 by the C
+# resolvers behind httpx's getaddrinfo (inet_aton rules), even when Python's
+# ``ipaddress`` refuses them — exactly the class two sibling guards already
+# close: external_camera decodes these spellings explicitly (inet_aton first),
+# and the webhook guard rejects hosts made of digits/hex without letters.
+_INET_ATON_PART_RE = re.compile(r"^(?:0[xX][0-9a-fA-F]+|[0-9]+)$")
+
+
+def _is_legacy_ipv4_spelling(hostname: str) -> bool:
+    """True, wenn *hostname* ein dotted Host ist, dessen Parts alle numerisch sind.
+
+    Beispiele: ``10.1`` (Kurzform), ``0300.0.0.1`` (Oktal), ``0x7f.1`` (Hex-Mix),
+    ``1.2.3.04`` (führende Null). Solche Formen landen bei getaddrinfo in der
+    inet_aton-Deutung des C-Resolvers, während ``ipaddress.ip_address`` sie mit
+    ValueError verweigert — ohne die Erst-Prüfung akzeptiert der Guard sie als
+    „symbolische Hostnames" und sieht den echten Zielort nicht (T8g-03).
+    """
+    parts = hostname.split(".")
+    if len(parts) < 2:
+        return False  # Ganzzahl-/Hex-Wortformen deckt NUMERIC_IP_RE ab
+    return all(_INET_ATON_PART_RE.match(part) for part in parts)
+
 
 def unwrap_ipv4_mapped(
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
@@ -93,9 +116,11 @@ def assert_safe_lan_service_url(url: str, *, label: str) -> None:
       ``UnsupportedProtocol`` for ``file://``/``gopher://`` etc., so this is
       about returning a clear validation error at configuration time rather
       than an opaque failure at delivery time.
-    - Numeric-encoded IPv4 (decimal ``2130706433``, hex ``0x7f000001``) —
-      libc and browsers resolve these, but Python's ``ipaddress`` raises
-      ValueError on them, so they would slip past the checks below.
+    - Numeric-encoded IPv4 — decimal ``2130706433``, hex ``0x7f000001``, and
+      the legacy dotted spellings the C resolver reads (``10.1``, octal
+      ``0300.0.0.1``, mixed ``0x7f.1``). These must be *read as IPs first*
+      (they resolve to real addresses), which is why anything non-canonical
+      and numeric is refused instead of passing as a hostname.
     - Cloud-provider metadata endpoints — the high-value SSRF target, and
       never a legitimate destination for any of these services.
     - Multicast and unspecified addresses — pointless as a destination and
@@ -129,6 +154,16 @@ def assert_safe_lan_service_url(url: str, *, label: str) -> None:
     try:
         addr = ipaddress.ip_address(hostname)
     except ValueError:
+        # T8g-03: Bevor hier „symbolischer Hostname" angenommen wird, die
+        # IP-Deutung erzwingen: Ein Dotted-Host, dessen Parts rein numerisch
+        # sind (``10.1``, ``0300.0.0.1``, ``0x7f.1``, ``1.2.3.04``), liest der
+        # C-Resolver als IPv4 — ``ipaddress`` dagegen verweigert diese
+        # Schreibweisen. Ein Oktal-Code der Metadata-Adresse
+        # (``0251.0376.0251.0376``) würde sonst den Guard umgehen.
+        if _is_legacy_ipv4_spelling(hostname):
+            raise ValueError(
+                f"{label} must not use numeric-encoded IP addresses; use standard dotted-decimal notation"
+            ) from None
         return  # symbolic hostname — out of scope by design (no DNS check)
 
     effective = unwrap_ipv4_mapped(addr)

@@ -2,13 +2,14 @@
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.tasks import spawn_background_task
+from backend.app.services.energy_plug import is_script_plug
 from backend.app.services.homeassistant import homeassistant_service
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.rest_smart_plug import rest_smart_plug_service
@@ -20,6 +21,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# T8h-04: hourly lifetime-counter snapshots only back Today/Yesterday derivation
+# (a two-day window) and the archives' per-print deltas (bounded by print
+# length). Anything older than this is history nobody queries — on the Pi's SD
+# card the table would otherwise grow ~8.8k rows per plug per year, forever.
+SNAPSHOT_RETENTION_DAYS = 180
+
+# T8h-05: how far back from the current tick the scheduler still fires a
+# scheduled minute. A tick body that runs longer than the 60 s sleep (dead
+# network on a plug, 10 s HTTP timeouts) used to skip the exact "%H:%M"
+# equality and the switch never happened. The window is capped so a long stall
+# does not fire a hours-old switch out of nowhere.
+SCHEDULE_CATCHUP_MINUTES = 5
+
+_MINUTES_PER_DAY = 24 * 60
+
 
 class SmartPlugManager:
     """Manages smart plug automation and delayed turn-off."""
@@ -29,7 +45,13 @@ class SmartPlugManager:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._scheduler_task: asyncio.Task | None = None
         self._snapshot_task: asyncio.Task | None = None
-        self._last_schedule_check: dict[int, str] = {}  # plug_id -> "HH:MM" last executed
+        # plug_id -> executed key ("on:YYYY-MM-DD:<minute>"); the date scope
+        # makes the dedup expire at midnight, which the old plain "HH:MM" key
+        # never did (a schedule used to fire once ever, not once per day).
+        self._last_schedule_check: dict[int, str] = {}
+        # T8h-05: day-minute (0..1439) of the previous schedule tick. Missing
+        # minutes between the previous and the current tick are compensated.
+        self._last_schedule_tick_minute: int | None = None
 
     async def get_service_for_plug(self, plug: "SmartPlug", db: AsyncSession | None = None):
         """Get the appropriate service for the plug type.
@@ -175,12 +197,98 @@ class SmartPlugManager:
                 await db.commit()
                 logger.info("Captured %d energy snapshot(s)", captured)
 
+            # T8h-04: retention run in the same hourly rhythm as capture.
+            # Hourly snapshots older than SNAPSHOT_RETENTION_DAYS are deleted —
+            # the Today/Yesterday derivation only ever looks two local
+            # midnights back, and archives compute per-print deltas from
+            # bounded windows, so nobody queries further back than this.
+            await self._prune_old_snapshots(db)
+
+    async def _prune_old_snapshots(self, db: AsyncSession) -> int:
+        """Delete lifetime-counter snapshots older than SNAPSHOT_RETENTION_DAYS."""
+        from backend.app.models.smart_plug_energy_snapshot import SmartPlugEnergySnapshot
+
+        cutoff = utcnow_naive() - timedelta(days=SNAPSHOT_RETENTION_DAYS)
+        result = await db.execute(delete(SmartPlugEnergySnapshot).where(SmartPlugEnergySnapshot.recorded_at < cutoff))
+        pruned = result.rowcount or 0
+        if pruned:
+            await db.commit()
+            logger.info(
+                "Pruned %d energy snapshot(s) older than %d days (cutoff %s UTC)",
+                pruned,
+                SNAPSHOT_RETENTION_DAYS,
+                cutoff.isoformat(),
+            )
+        return pruned
+
+    @staticmethod
+    def _minutes_in_tick_window(prev_minute: int | None, current_minute: int) -> list[int]:
+        """T8h-05: schedule minutes that the current tick is responsible for.
+
+        Returns day-minutes (0..1439) strictly after ``prev_minute`` up to and
+        including ``current_minute`` (wrapping over midnight), capped at
+        SCHEDULE_CATCHUP_MINUTES — this is what makes a tick that ran long
+        (a dead plug's 10 s-timeout chain inside the previous check) still fire
+        the minute it skipped, instead of the exact string equality silently
+        dropping the switch.
+
+        With no previous tick (first run after start) only the current minute
+        is considered: compensating arbitrary pre-boot minutes would fire a
+        schedule left over from yesterday's wall clock.
+        """
+        if prev_minute is None:
+            return [current_minute]
+        span = (current_minute - prev_minute) % _MINUTES_PER_DAY
+        if span == 0:
+            # Same wall-clock minute as the last tick (DST edge, restart).
+            return [current_minute]
+        if span > SCHEDULE_CATCHUP_MINUTES:
+            # The loop stalled for a long time — deliberately fire nothing and
+            # let the next minute resume normally (no surprise hours-late off).
+            logger.warning(
+                "Schedule loop skipped %d minute(s); ignoring catch-up beyond %d minute(s)",
+                span,
+                SCHEDULE_CATCHUP_MINUTES,
+            )
+            return []
+        return [(prev_minute + offset) % _MINUTES_PER_DAY for offset in range(1, span + 1)]
+
+    @staticmethod
+    def _parse_schedule_minute(value: str | None) -> int | None:
+        """Convert an "HH:MM" schedule time to a day-minute (0..1439), or None."""
+        if not value:
+            return None
+        try:
+            hour, minute = value.split(":")
+            hour_i, minute_i = int(hour), int(minute)
+        except (ValueError, AttributeError):
+            return None
+        if 0 <= hour_i < 24 and 0 <= minute_i < 60:
+            return hour_i * 60 + minute_i
+        return None
+
     async def _check_schedules(self):
-        """Check all plugs for scheduled on/off times."""
+        """Check all plugs for scheduled on/off times.
+
+        T8h-05: compares day-minutes (0–1440) inside the tick window from the
+        previous check, so a switch minute is executed exactly once even when
+        the previous check ran long enough to skip over it. The dedup key is
+        scoped to the concrete date, so the same minute fires again every day
+        (the old "%H:%M" key blocked every later day after the first run).
+        """
         from backend.app.core.database import async_session
         from backend.app.models.smart_plug import SmartPlug
 
-        current_time = datetime.now().strftime("%H:%M")
+        now = datetime.now()
+        current_minute = now.hour * 60 + now.minute
+        day_tag = now.strftime("%Y-%m-%d")
+        minutes = self._minutes_in_tick_window(self._last_schedule_tick_minute, current_minute)
+        self._last_schedule_tick_minute = current_minute
+
+        if not minutes:
+            # The loop stalled for longer than the catch-up window (T8h-05) —
+            # deliberately fire nothing; the next minute resumes normally.
+            return
 
         async with async_session() as db:
             result = await db.execute(
@@ -192,32 +300,42 @@ class SmartPlugManager:
             plugs = result.scalars().all()
 
             for plug in plugs:
+                on_minute = self._parse_schedule_minute(plug.schedule_on_time)
+                off_minute = self._parse_schedule_minute(plug.schedule_off_time)
+                if on_minute is None and off_minute is None:
+                    continue
+
                 service = await self.get_service_for_plug(plug, db)
 
-                # Check if we should turn on
-                if plug.schedule_on_time == current_time:
-                    last_check = self._last_schedule_check.get(plug.id)
-                    if last_check != f"on:{current_time}":
-                        logger.info("Schedule: Turning on plug '%s' at %s", plug.name, current_time)
-                        success = await service.turn_on(plug)
-                        if success:
-                            plug.last_state = "ON"
-                            plug.last_checked = utcnow_naive()
-                            self._last_schedule_check[plug.id] = f"on:{current_time}"
+                for minute in minutes:
+                    # Check if we should turn on
+                    if minute == on_minute:
+                        executed_key = f"on:{day_tag}:{minute}"
+                        if self._last_schedule_check.get(plug.id) != executed_key:
+                            logger.info(
+                                "Schedule: Turning on plug '%s' at %02d:%02d", plug.name, minute // 60, minute % 60
+                            )
+                            success = await service.turn_on(plug)
+                            if success:
+                                plug.last_state = "ON"
+                                plug.last_checked = utcnow_naive()
+                                self._last_schedule_check[plug.id] = executed_key
 
-                # Check if we should turn off
-                if plug.schedule_off_time == current_time:
-                    last_check = self._last_schedule_check.get(plug.id)
-                    if last_check != f"off:{current_time}":
-                        logger.info("Schedule: Turning off plug '%s' at %s", plug.name, current_time)
-                        success = await service.turn_off(plug)
-                        if success:
-                            plug.last_state = "OFF"
-                            plug.last_checked = utcnow_naive()
-                            self._last_schedule_check[plug.id] = f"off:{current_time}"
-                            # Mark printer offline if this plug feeds it (#2629)
-                            if plug.printer_id and plug.controls_printer_power:
-                                printer_manager.mark_printer_offline(plug.printer_id)
+                    # Check if we should turn off
+                    if minute == off_minute:
+                        executed_key = f"off:{day_tag}:{minute}"
+                        if self._last_schedule_check.get(plug.id) != executed_key:
+                            logger.info(
+                                "Schedule: Turning off plug '%s' at %02d:%02d", plug.name, minute // 60, minute % 60
+                            )
+                            success = await service.turn_off(plug)
+                            if success:
+                                plug.last_state = "OFF"
+                                plug.last_checked = utcnow_naive()
+                                self._last_schedule_check[plug.id] = executed_key
+                                # Mark printer offline if this plug feeds it (#2629)
+                                if plug.printer_id and plug.controls_printer_power:
+                                    printer_manager.mark_printer_offline(plug.printer_id)
 
             await db.commit()
 
@@ -227,6 +345,11 @@ class SmartPlugManager:
 
         result = await db.execute(select(SmartPlug).where(SmartPlug.printer_id == printer_id))
         return list(result.scalars().all())
+
+    async def get_plugs_for_printer(self, printer_id: int, db: AsyncSession) -> list["SmartPlug"]:
+        """Öffentlicher Zugang zum Plug-Suchen-Helfer (T8g-15): fremde Dienste
+        (z. B. die Obico-Aktionen) nutzen dies statt des Unterstrich-Privaten."""
+        return await self._get_plugs_for_printer(printer_id, db)
 
     async def on_print_start(self, printer_id: int, db: AsyncSession):
         """Called when a print starts - turn on all plugs linked to this printer."""
@@ -295,7 +418,7 @@ class SmartPlugManager:
                 continue
 
             # Skip auto-off for HA script entities (scripts can only be triggered, not turned off)
-            if plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script."):
+            if is_script_plug(plug):
                 logger.debug("Smart plug '%s' is a HA script entity, skipping auto-off", plug.name)
                 continue
 
@@ -341,7 +464,7 @@ class SmartPlugManager:
             if not plug.enabled:
                 logger.debug("Smart plug '%s' is disabled, skipping queue auto-off", plug.name)
                 continue
-            if plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script."):
+            if is_script_plug(plug):
                 logger.debug("Smart plug '%s' is a HA script entity, skipping queue auto-off", plug.name)
                 continue
             logger.info(
@@ -378,7 +501,7 @@ class SmartPlugManager:
 
             # HA script entities can only be triggered, not turned off — same
             # guard the print-finish path uses.
-            if plug.plug_type == "homeassistant" and plug.ha_entity_id and plug.ha_entity_id.startswith("script."):
+            if is_script_plug(plug):
                 logger.debug("Smart plug '%s' is a HA script entity, skipping drying auto-off", plug.name)
                 continue
 
@@ -391,7 +514,15 @@ class SmartPlugManager:
             self._schedule_delayed_off(plug, printer_id, plug.off_delay_after_drying_minutes * 60)
 
     def _schedule_delayed_off(self, plug: "SmartPlug", printer_id: int, delay_seconds: int):
-        """Schedule turn-off after delay."""
+        """Schedule turn-off after delay.
+
+        T8h-15: the task deliberately receives only the plug's *id* (plus the
+        printer id and the delay). The plug's row used to be copied into the
+        task closure — ip, HA entity, username, password and every REST field
+        frozen at schedule time — so a user editing the plug during the delay
+        fired the old credentials, and a deleted plug fired a phantom. The
+        executor loads the plug fresh from the DB when the delay is up.
+        """
         # Cancel any existing task for this plug
         self._cancel_pending_off(plug.id)
 
@@ -400,43 +531,25 @@ class SmartPlugManager:
         # Mark as pending in database (survives restarts)
         spawn_background_task(self._mark_auto_off_pending(plug.id, True), name=f"plug-auto-off-pending-{plug.id}")
 
-        task = asyncio.create_task(
-            self._delayed_off(
-                plug.id,
-                plug.plug_type,
-                plug.ip_address,
-                plug.ha_entity_id,
-                plug.username,
-                plug.password,
-                printer_id,
-                delay_seconds,
-                controls_printer_power=plug.controls_printer_power,
-                rest_off_url=plug.rest_off_url if plug.plug_type == "rest" else None,
-                rest_off_body=plug.rest_off_body if plug.plug_type == "rest" else None,
-                rest_method=plug.rest_method if plug.plug_type == "rest" else None,
-                rest_headers=plug.rest_headers if plug.plug_type == "rest" else None,
-            )
-        )
+        task = asyncio.create_task(self._fire_off_after_delay(plug.id, printer_id, delay_seconds))
         self._pending_off[plug.id] = task
 
-    async def _delayed_off(
-        self,
-        plug_id: int,
-        plug_type: str,
-        ip_address: str | None,
-        ha_entity_id: str | None,
-        username: str | None,
-        password: str | None,
-        printer_id: int,
-        delay_seconds: int,
-        *,
-        controls_printer_power: bool = True,
-        rest_off_url: str | None = None,
-        rest_off_body: str | None = None,
-        rest_method: str | None = None,
-        rest_headers: str | None = None,
-    ):
-        """Wait and turn off."""
+    async def _load_plug(self, plug_id: int) -> "SmartPlug | None":
+        """Freshly load the plug row for an auto-off execution (T8h-15).
+
+        A detached but fully loaded instance: the executor only reads
+        attributes, never writes. A plug deleted while an off was pending
+        returns None, which cancels the off instead of firing stale fields.
+        """
+        from backend.app.core.database import async_session
+        from backend.app.models.smart_plug import SmartPlug
+
+        async with async_session() as db:
+            result = await db.execute(select(SmartPlug).where(SmartPlug.id == plug_id))
+            return result.scalar_one_or_none()
+
+    async def _fire_off_after_delay(self, plug_id: int, printer_id: int, delay_seconds: int):
+        """Wait and turn off (T8h-15 executor for the time-based auto-off)."""
         try:
             await asyncio.sleep(delay_seconds)
 
@@ -445,7 +558,7 @@ class SmartPlugManager:
             # re-started (or reprinted) in the meantime, the printer is active
             # again — skip the off and clear the pending flag rather than
             # killing the print mid-way.
-            if printer_manager.is_print_active(printer_id):
+            if printer_id and printer_manager.is_print_active(printer_id):
                 logger.info(
                     "Skipping auto-off for plug %s: printer %s is printing again (state=%s)",
                     plug_id,
@@ -455,33 +568,42 @@ class SmartPlugManager:
                 await self._mark_auto_off_pending(plug_id, False)
                 return
 
-            # Create a minimal plug-like object for the service
-            class PlugInfo:
-                def __init__(self):
-                    self.plug_type = plug_type
-                    self.ip_address = ip_address
-                    self.ha_entity_id = ha_entity_id
-                    self.username = username
-                    self.password = password
-                    self.name = f"plug_{plug_id}"
-                    # REST fields
-                    self.rest_off_url = rest_off_url
-                    self.rest_off_body = rest_off_body
-                    self.rest_method = rest_method
-                    self.rest_headers = rest_headers
+            plug = await self._load_plug(plug_id)
+            if plug is None:
+                logger.warning("Skipping auto-off for plug %s: plug was deleted while the off was pending", plug_id)
+                return
 
-            plug_info = PlugInfo()
-            service = await self.get_service_for_plug(plug_info)
-            success = await service.turn_off(plug_info)
-            logger.info("Turned off plug %s after time delay", plug_id)
+            # HA scripts can only be triggered, never "turned off" — same guard
+            # the scheduling paths apply before the delay started.
+            if is_script_plug(plug):
+                logger.debug("Skipping auto-off for plug %s: it is a HA script entity", plug_id)
+                return
+            if not plug.enabled:
+                logger.debug("Skipping auto-off for plug %s: plug is disabled", plug_id)
+                return
 
-            # Mark auto_off_executed in database and update printer status
+            # Fresh fields come straight from the loaded row (T8h-15).
+            service = await self.get_service_for_plug(plug)
+            success = await service.turn_off(plug)
             if success:
+                logger.info("Turned off plug %s after time delay", plug_id)
+                # Mark auto_off_executed in database and update printer status
                 await self._mark_auto_off_executed(plug_id)
                 # Mark the printer as offline immediately — but only when this
                 # plug actually feeds the printer (#2629).
-                if controls_printer_power:
-                    printer_manager.mark_printer_offline(printer_id)
+                if plug.printer_id and plug.controls_printer_power:
+                    printer_manager.mark_printer_offline(plug.printer_id)
+            else:
+                # T8h-07: a failed off used to leave auto_off_pending set
+                # forever, and the next restart then executed the hours-old
+                # intention as a surprise off. Record the failure and clear the
+                # pending state instead.
+                logger.warning(
+                    "Auto-off for plug %s failed (device unreachable); clearing pending state — "
+                    "no surprise off on the next restart",
+                    plug_id,
+                )
+                await self._mark_auto_off_pending(plug_id, False)
 
         except asyncio.CancelledError:
             logger.debug("Delayed turn-off cancelled for plug %s", plug_id)
@@ -489,7 +611,11 @@ class SmartPlugManager:
             self._pending_off.pop(plug_id, None)
 
     def _schedule_temp_based_off(self, plug: "SmartPlug", printer_id: int, temp_threshold: int):
-        """Monitor temperature and turn off when below threshold."""
+        """Monitor temperature and turn off below threshold.
+
+        T8h-15: like the time-mode executor, only the plug *id* rides in the
+        task; the executor loads the plug row fresh when the cooldown is done.
+        """
         # Cancel any existing task for this plug
         self._cancel_pending_off(plug.id)
 
@@ -498,53 +624,28 @@ class SmartPlugManager:
         # Mark as pending in database (survives restarts)
         spawn_background_task(self._mark_auto_off_pending(plug.id, True), name=f"plug-auto-off-pending-{plug.id}")
 
-        task = asyncio.create_task(
-            self._temp_based_off(
-                plug.id,
-                plug.plug_type,
-                plug.ip_address,
-                plug.ha_entity_id,
-                plug.username,
-                plug.password,
-                printer_id,
-                temp_threshold,
-                controls_printer_power=plug.controls_printer_power,
-                rest_off_url=plug.rest_off_url if plug.plug_type == "rest" else None,
-                rest_off_body=plug.rest_off_body if plug.plug_type == "rest" else None,
-                rest_method=plug.rest_method if plug.plug_type == "rest" else None,
-                rest_headers=plug.rest_headers if plug.plug_type == "rest" else None,
-            )
-        )
+        task = asyncio.create_task(self._temp_off_after_cooldown(plug.id, printer_id, temp_threshold))
         self._pending_off[plug.id] = task
 
-    async def _temp_based_off(
-        self,
-        plug_id: int,
-        plug_type: str,
-        ip_address: str | None,
-        ha_entity_id: str | None,
-        username: str | None,
-        password: str | None,
-        printer_id: int,
-        temp_threshold: int,
-        *,
-        controls_printer_power: bool = True,
-        rest_off_url: str | None = None,
-        rest_off_body: str | None = None,
-        rest_method: str | None = None,
-        rest_headers: str | None = None,
-    ):
+    async def _temp_off_after_cooldown(self, plug_id: int, printer_id: int | None, temp_threshold: int):
         """Poll temperature until below threshold, then turn off.
 
         For dual-extruder printers (H2 series), checks both nozzles.
+        T8h-12: the every-10-seconds status line moved to DEBUG and only fires
+        on a temperature change — up to 360 INFO lines per plug per print
+        previously flushed the SD-card log for no diagnostic value.
+        T8h-15: the plug's credentials are re-read from the DB at fire time.
+        T8h-07: an exhausted cooldown clears the pending flag so a restart
+        cannot later surprise-off.
         """
         try:
             check_interval = 10  # seconds
             max_wait = 3600  # 1 hour max
             elapsed = 0
+            last_tick_log: str | None = None
 
             while elapsed < max_wait:
-                status = printer_manager.get_status(printer_id)
+                status = printer_manager.get_status(printer_id) if printer_id else None
 
                 if status:
                     temps = status.temperatures or {}
@@ -556,15 +657,18 @@ class SmartPlugManager:
                     max_nozzle_temp = nozzle_temp
                     if nozzle_2_temp is not None:
                         max_nozzle_temp = max(nozzle_temp, nozzle_2_temp)
-                        logger.info(
-                            f"Temp check plug {plug_id}: nozzle1={nozzle_temp}°C, "
-                            f"nozzle2={nozzle_2_temp}°C, max={max_nozzle_temp}°C, "
-                            f"threshold={temp_threshold}°C"
+
+                    # T8h-12: debug-only, and only when something actually moved.
+                    tick_log = f"n1={nozzle_temp},n2={nozzle_2_temp},max={max_nozzle_temp}"
+                    if tick_log != last_tick_log:
+                        logger.debug(
+                            "Temp check plug %s: nozzle=%s°C nozzle2=%s°C (threshold: %s°C)",
+                            plug_id,
+                            nozzle_temp,
+                            nozzle_2_temp,
+                            temp_threshold,
                         )
-                    else:
-                        logger.info(
-                            "Temp check plug %s: nozzle=%s°C, threshold=%s°C", plug_id, nozzle_temp, temp_threshold
-                        )
+                        last_tick_log = tick_log
 
                     if max_nozzle_temp < temp_threshold:
                         # #1890: the nozzle can dip below the threshold between
@@ -572,7 +676,7 @@ class SmartPlugManager:
                         # touchscreen reprint during the PREPARE/heating phase).
                         # Guard the turn-off so we never cut power on a loaded
                         # print; keep polling until it's genuinely idle again.
-                        if printer_manager.is_print_active(printer_id):
+                        if printer_id and printer_manager.is_print_active(printer_id):
                             logger.info(
                                 "Deferring temp-based auto-off for plug %s: printer %s is printing again (state=%s)",
                                 plug_id,
@@ -583,24 +687,23 @@ class SmartPlugManager:
                             elapsed += check_interval
                             continue
 
-                        # All nozzles are below threshold, turn off
-                        class PlugInfo:
-                            def __init__(self):
-                                self.plug_type = plug_type
-                                self.ip_address = ip_address
-                                self.ha_entity_id = ha_entity_id
-                                self.username = username
-                                self.password = password
-                                self.name = f"plug_{plug_id}"
-                                # REST fields
-                                self.rest_off_url = rest_off_url
-                                self.rest_off_body = rest_off_body
-                                self.rest_method = rest_method
-                                self.rest_headers = rest_headers
+                        plug = await self._load_plug(plug_id)
+                        if plug is None:
+                            logger.warning(
+                                "Skipping temp-based auto-off for plug %s: plug was deleted while the off was pending",
+                                plug_id,
+                            )
+                            return
+                        if is_script_plug(plug):
+                            logger.debug("Skipping temp-based auto-off for plug %s: it is a HA script entity", plug_id)
+                            return
+                        if not plug.enabled:
+                            logger.debug("Skipping temp-based auto-off for plug %s: plug is disabled", plug_id)
+                            return
 
-                        plug_info = PlugInfo()
-                        service = await self.get_service_for_plug(plug_info)
-                        success = await service.turn_off(plug_info)
+                        # Fresh fields come straight from the loaded row (T8h-15).
+                        service = await self.get_service_for_plug(plug)
+                        success = await service.turn_off(plug)
                         logger.info(
                             f"Turned off plug {plug_id} after nozzle temp dropped to "
                             f"{max_nozzle_temp}°C (threshold: {temp_threshold}°C)"
@@ -611,16 +714,27 @@ class SmartPlugManager:
                             await self._mark_auto_off_executed(plug_id)
                             # Mark the printer as offline immediately — but only
                             # when this plug actually feeds the printer (#2629).
-                            if controls_printer_power:
-                                printer_manager.mark_printer_offline(printer_id)
+                            if plug.printer_id and plug.controls_printer_power:
+                                printer_manager.mark_printer_offline(plug.printer_id)
+                        else:
+                            # T8h-07: same as the time-mode executor — do not
+                            # leave the pending flag behind for a restart off.
+                            logger.warning(
+                                "Temp-based auto-off request for plug %s failed; clearing pending state", plug_id
+                            )
+                            await self._mark_auto_off_pending(plug_id, False)
 
-                        break
+                        return
 
                 await asyncio.sleep(check_interval)
                 elapsed += check_interval
 
             if elapsed >= max_wait:
+                # T8h-07: a timed-out cooldown previously left auto_off_pending
+                # set, so the *next restart* executed the stale off — a
+                # surprise hours later. Log it and clear the flag.
                 logger.warning("Temperature-based turn-off timed out for plug %s after %ss", plug_id, max_wait)
+                await self._mark_auto_off_pending(plug_id, False)
 
         except asyncio.CancelledError:
             logger.debug("Temperature-based turn-off cancelled for plug %s", plug_id)
@@ -687,7 +801,9 @@ class SmartPlugManager:
         """Resume any pending auto-offs that were interrupted by a restart.
 
         Called on startup to check for plugs that had auto-off pending but
-        never completed (e.g., due to service restart).
+        never completed (e.g., due to service restart). T8h-07: the pending
+        state can only survive to this point un-executed, never as an
+        hours-old surprise — the executors clear it as soon as an off fails.
         """
         try:
             from backend.app.core.database import async_session
@@ -749,6 +865,13 @@ class SmartPlugManager:
                             await self._mark_auto_off_executed(plug.id)
                             if plug.controls_printer_power:
                                 printer_manager.mark_printer_offline(plug.printer_id)
+                        else:
+                            # T8h-07: same treatment as the live executors —
+                            # log the failure and clear the pending state.
+                            logger.warning("Resumed auto-off for plug '%s' failed; clearing pending state", plug.name)
+                            plug.auto_off_pending = False
+                            plug.auto_off_pending_since = None
+                            await db.commit()
 
                 if pending_plugs:
                     logger.info("Resumed %s pending auto-off(s)", len(pending_plugs))

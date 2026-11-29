@@ -27,6 +27,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/integrations/ecommerce", tags=["ecommerce-integrations"])
 
+# T8g-17: Die Auftrags-Endpunkte sind ein Echo-Stub — sie prüfen die Signatur
+# und geben den umgeformten Auftrag als Antwort zurück; es entsteht kein
+# Warteschlangeneintrag und der Fulfillment-Abgleich (format_fulfillment_payload)
+# wird nie versendet. Die Antworten sind deshalb mit ``simulated: true``
+# gekennzeichnet.
+
 
 class BridgeConfigUpdate(BaseModel):
     shopify_webhook_secret: str | None = None
@@ -72,9 +78,18 @@ async def update_config(
     req: BridgeConfigUpdate,
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ) -> dict[str, Any]:
-    """Aktualisiert Webhook-Secrets und Standardparameter."""
+    """Aktualisiert Webhook-Secrets und Standardparameter; schreibt durch (T8g-05).
+
+    Die Konfiguration wird sofort persistiert (Geheimnisse verschlüsselt);
+    die Antwort kennzeichnet das mit ``persisted: true``. Ein Neustart verliest
+    die Konfiguration wieder — bisher waren UI-gesetzte Secrets nach einem
+    Neustart still weg.
+    """
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
-    return update_bridge_config(updates)
+    config, persisted = update_bridge_config(updates)
+    if not persisted:
+        logger.error("E-Commerce-Brücke: PUT-Konfiguration konnte nicht persistiert werden.")
+    return {**config, "persisted": persisted}
 
 
 @router.post("/shopify/webhook", response_model=dict[str, Any])
@@ -82,7 +97,11 @@ async def handle_shopify_webhook(
     request: Request,
     x_shopify_hmac_sha256: str | None = Header(None),
 ) -> dict[str, Any]:
-    """Empfängt Bestellungen aus Shopify ('orders/create') mit Signaturprüfung."""
+    """Empfängt Bestellungen aus Shopify ('orders/create') mit Signaturprüfung.
+
+    Echo-Stub (T8g-17): der umgeformte Auftrag wird als Antwort zurückgegeben,
+    es entsteht keine Warteschlangeneintrag — daher ``simulated: true``.
+    """
     body_bytes = await request.body()
     # Die Signatur ist Pflicht: ohne sie (oder ohne gesetztes Geheimnis) kann jeder Bestellungen einspeisen.
     if not x_shopify_hmac_sha256 or not verify_shopify_signature(body_bytes, x_shopify_hmac_sha256):
@@ -101,7 +120,10 @@ async def handle_woocommerce_webhook(
     request: Request,
     x_wc_webhook_signature: str | None = Header(None),
 ) -> dict[str, Any]:
-    """Empfängt Bestellungen aus WooCommerce ('order.created') mit Signaturprüfung."""
+    """Empfängt Bestellungen aus WooCommerce ('order.created') mit Signaturprüfung.
+
+    Echo-Stub (T8g-17), siehe den Shopify-Empfänger — ``simulated: true``.
+    """
     body_bytes = await request.body()
     # Die Signatur ist Pflicht (siehe Shopify-Empfänger).
     if not x_wc_webhook_signature or not verify_woocommerce_signature(body_bytes, x_wc_webhook_signature):
@@ -120,7 +142,10 @@ async def handle_sap_order(
     req: SapOrderRequest,
     authorization: str | None = Header(None),
 ) -> dict[str, Any]:
-    """Empfängt Fertigungsaufträge aus SAP ERP Systemen über Bearer-Token."""
+    """Empfängt Fertigungsaufträge aus SAP ERP Systemen über Bearer-Token.
+
+    Echo-Stub (T8g-17), siehe den Shopify-Empfänger — ``simulated: true``.
+    """
     # Das Token ist Pflicht (siehe Shopify-Empfänger).
     if not authorization or not verify_sap_erp_token(authorization):
         raise HTTPException(401, "Ungültiges oder fehlendes SAP ERP API Bearer-Token.")
@@ -133,7 +158,7 @@ async def preview_fulfillment_payload(
     req: FulfillmentEventRequest,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
-    """Erzeugt das Rückmelde-Event für den Web-Shop mit Sendungsverfolgung."""
+    """Erzeugt das Rückmelde-Event für den Web-Shop mit Sendungsverfolgung (Vorschau, T8g-17: nie versendet)."""
     return format_fulfillment_payload(
         order_id=req.order_id,
         tracking_number=req.tracking_number,

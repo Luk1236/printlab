@@ -344,6 +344,37 @@ def delete_webhook(webhook_id: str) -> bool:
         return False
 
 
+def revive_webhook(webhook_id: str) -> dict[str, Any]:
+    """Reaktiviert einen stillgelegten (Dead-Letter) Webhook — die Zusage aus
+    dem Modul-Docstring („kann den Hook reaktivieren"), T8g-06.
+
+    Setzt ``enabled`` wieder auf True, resettet ``dead_lettered`` und den
+    ``failure_streak``, sodass die Zustellung neu anläuft. Das HMAC-Geheimnis
+    bleibt unverändert erhalten — der Empfänger muss nichts neu eintragen.
+
+    Raises:
+        ValueError: die Webhook-ID ist unbekannt.
+        RuntimeError: die Persistenz (Dateisystem) hat nicht geschrieben.
+    """
+    with _lock:
+        webhooks = _load_webhooks()
+        target = next((w for w in webhooks if w.get("id") == webhook_id), None)
+        if target is None:
+            raise ValueError(f"Webhook '{webhook_id}' nicht gefunden.")
+        revived_now = bool(target.get("dead_lettered")) or not target.get("enabled", True)
+        target["enabled"] = True
+        target["dead_lettered"] = False
+        target["failure_streak"] = 0
+        if not _save_webhooks(webhooks):
+            raise RuntimeError(
+                "Webhook-Reaktivierung konnte nicht persistiert werden "
+                f"(Schreibzugriff auf {WEBHOOKS_FILE.name} fehlgeschlagen)."
+            )
+    if revived_now:
+        logger.info("Webhook %s ist aus dem Dead-Letter reaktiviert worden.", webhook_id)
+    return mask_webhook(target)
+
+
 def build_signature(secret: str, body_bytes: bytes) -> str:
     """Berechnet die HMAC-SHA256 Signatur für den Webhook-Payload."""
     if not secret:

@@ -6,6 +6,7 @@ This service enables integration with Shelly, Zigbee2MQTT, and other MQTT-based 
 import asyncio
 import json
 import logging
+import ssl
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -13,9 +14,25 @@ from typing import Any
 
 import paho.mqtt.client as mqtt
 
+from backend.app.services.rest_smart_plug import extract_json_path
 from backend.app.utils.paho_teardown import retire_paho_client
 
 logger = logging.getLogger(__name__)
+
+# T8h-09: MQTT topics used as per-plug data sources must be concrete. A topic
+# carrying a wildcard (`+`/`#`) widens the subscription far beyond what the
+# user configured — `#` hangs the whole broker onto PrintLab and floods every
+# status request, because parsing used to happen under the global lock.
+TOPIC_WILDCARD_CHARS = "+#"
+
+# T8h-09: cap on a single MQTT payload we are willing to parse. Paho brokers
+# can happily deliver megabyte messages; we only ever read a couple of scalars.
+MAX_PAYLOAD_BYTES = 64 * 1024
+
+
+def has_wildcard_topic(topic: str | None) -> bool:
+    """Whether an MQTT topic string contains wildcard characters (T8h-09)."""
+    return bool(topic) and any(ch in topic for ch in TOPIC_WILDCARD_CHARS)
 
 
 @dataclass
@@ -26,7 +43,9 @@ class SmartPlugMQTTData:
     power: float | None = None  # Current power in watts
     energy: float | None = None  # Energy in kWh (today)
     state: str | None = None  # "ON" or "OFF"
-    last_seen: datetime = field(default_factory=datetime.utcnow)
+    # T8h-12: datetime.utcnow is deprecated; the stored instant is UTC-aware
+    # (this default is normally overwritten by every message anyway).
+    last_seen: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 @dataclass
@@ -62,6 +81,10 @@ class MQTTSmartPlugService:
         self._username = ""
         self._password = ""
         self._use_tls = False
+        # T8h-03: certificate-verification switches (see configure()); insecure
+        # defaults to False, so TLS verifies certificates by default.
+        self._tls_insecure = False
+        self._tls_ca_file = ""
 
     def is_configured(self) -> bool:
         """Check if the MQTT service is configured and connected."""
@@ -90,6 +113,15 @@ class MQTTSmartPlugService:
         username = settings.get("mqtt_username", "")
         password = settings.get("mqtt_password", "")
         use_tls = settings.get("mqtt_use_tls", False)
+        # T8h-03 (deliberate opt-in): `mqtt_tls_insecure=True` disables
+        # certificate verification for self-signed brokers and is the only
+        # supported path back to the old behaviour. The settings surface
+        # (Settings → Network → MQTT) and the shared settings dict builders do
+        # not feed this key yet — default False everywhere, which is what we
+        # want until it is explicitly turned on (see the T8h report/SQL note).
+        tls_insecure = bool(settings.get("mqtt_tls_insecure", False))
+        # Optional private CA bundle for paho's tls_set().
+        tls_ca_file = settings.get("mqtt_tls_ca_file", "") or ""
 
         if not broker:
             logger.warning("MQTT smart plug service: no broker configured")
@@ -103,6 +135,8 @@ class MQTTSmartPlugService:
             or self._username != username
             or self._password != password
             or self._use_tls != use_tls
+            or self._tls_insecure != tls_insecure
+            or self._tls_ca_file != tls_ca_file
         )
 
         self._broker = broker
@@ -110,6 +144,8 @@ class MQTTSmartPlugService:
         self._username = username
         self._password = password
         self._use_tls = use_tls
+        self._tls_insecure = tls_insecure
+        self._tls_ca_file = tls_ca_file
         self._configured = True
 
         # Disconnect and reconnect if settings changed
@@ -124,9 +160,6 @@ class MQTTSmartPlugService:
 
     async def _connect(self) -> bool:
         """Establish MQTT connection."""
-        import asyncio
-        import ssl
-
         try:
             # Create client with callback API version 2
             self.client = mqtt.Client(
@@ -144,10 +177,9 @@ class MQTTSmartPlugService:
             if self._username:
                 self.client.username_pw_set(self._username, self._password)
 
-            # Configure TLS
+            # Configure TLS (T8h-03)
             if self._use_tls:
-                self.client.tls_set(cert_reqs=ssl.CERT_NONE)
-                self.client.tls_insecure_set(True)
+                self._configure_tls(self.client, insecure=self._tls_insecure, ca_file=self._tls_ca_file)
 
             # Connect with timeout
             try:
@@ -161,8 +193,17 @@ class MQTTSmartPlugService:
 
             self.client.loop_start()
 
-            # Wait briefly for connection
-            await asyncio.sleep(1.0)
+            # T8h-10: wait for the broker's connect acknowledgement (the
+            # callback in the network thread sets self.connected) for up to 5 s.
+            # The old single 1.0 s sleep turned any broker with a handshake
+            # slower than that into a spurious route-side 400 "Failed to
+            # connect" even though the subscribe would have succeeded moments
+            # later. If it genuinely never connects, we still return True and
+            # let the client retry in paho's background loop.
+            waited = 0.0
+            while not self.connected and waited < 5.0:
+                await asyncio.sleep(0.25)
+                waited += 0.25
 
             if self.connected:
                 logger.info("MQTT smart plug service connected to %s:%s", self._broker, self._port)
@@ -177,6 +218,28 @@ class MQTTSmartPlugService:
             logger.error("MQTT smart plug connection failed: %s", e)
             self.connected = False
             return False
+
+    @staticmethod
+    def _configure_tls(client: "mqtt.Client", *, insecure: bool, ca_file: str | None) -> None:
+        """Apply the TLS profile (T8h-03).
+
+        Default is full certificate verification (``CERT_REQUIRED``) — paho
+        uses the system CA store when no ``ca_file`` is given, or the pinned
+        private CA when ``mqtt_tls_ca_file`` is set. ``insecure`` is the
+        explicit opt-in downgrade for self-signed brokers and always warns.
+        """
+        if insecure:
+            # Explicit opt-in: encrypted, but the broker certificate is not
+            # verified (self-signed or private-CA-less setups).
+            client.tls_set(cert_reqs=ssl.CERT_NONE)
+            client.tls_insecure_set(True)
+            logger.warning(
+                "MQTT TLS: certificate verification disabled (mqtt_tls_insecure=True) — "
+                "the connection is encrypted but not authenticated"
+            )
+        else:
+            client.tls_set(ca_certs=ca_file or None, cert_reqs=ssl.CERT_REQUIRED)
+            client.tls_insecure_set(False)
 
     def _on_connect(
         self,
@@ -217,33 +280,49 @@ class MQTTSmartPlugService:
             self._disconnection_event.set()
 
     def _on_message(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage):
-        """Handle incoming MQTT message, extract data using JSON path."""
+        """Handle incoming MQTT message, extract data using JSON path.
+
+        T8h-09: payload size is capped before any parsing, and the global lock
+        now spans only dictionary reads / state writes. Parsing previously ran
+        under the lock, so one heavy topic (or a `#` subscription) could stall
+        every status endpoint that asks for plug data while it decoded.
+        """
         topic = msg.topic
+        if len(msg.payload) > MAX_PAYLOAD_BYTES:
+            logger.warning(
+                "MQTT smart plug: dropping %d-byte payload on %s (limit %d)",
+                len(msg.payload),
+                topic,
+                MAX_PAYLOAD_BYTES,
+            )
+            return
+
+        # Snapshot the matching subscriptions + configs under the lock, parse
+        # and extract outside it, then write the state back under the lock.
+        with self._lock:
+            targets = [
+                (plug_id, data_type, self.plug_configs.get(plug_id, {}).get(data_type))
+                for plug_id, data_type in self.subscriptions.get(topic, [])
+            ]
+        targets = [(plug_id, data_type, config) for plug_id, data_type, config in targets if config is not None]
+        if not targets:
+            return
+
+        # Parse JSON payload (or treat as raw value) — outside the global lock.
+        try:
+            payload = json.loads(msg.payload.decode("utf-8"))
+            is_json = True
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # Not JSON - treat the whole payload as a raw value
+            payload = msg.payload.decode("utf-8").strip()
+            is_json = False
 
         with self._lock:
-            subscriptions = self.subscriptions.get(topic, [])
-            if not subscriptions:
-                return
-
-            # Parse JSON payload (or treat as raw value)
-            try:
-                payload = json.loads(msg.payload.decode("utf-8"))
-                is_json = True
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                # Not JSON - treat the whole payload as a raw value
-                payload = msg.payload.decode("utf-8").strip()
-                is_json = False
-
             # Process for each subscribed (plug_id, data_type)
-            for plug_id, data_type in subscriptions:
-                configs = self.plug_configs.get(plug_id, {})
-                config = configs.get(data_type)
-                if not config:
-                    continue
-
+            for plug_id, data_type, config in targets:
                 # Extract value using path (or use raw payload if no path)
                 if is_json and config.path:
-                    raw_value = self._extract_json_path(payload, config.path)
+                    raw_value = extract_json_path(payload, config.path)
                 elif is_json and not config.path:
                     # JSON but no path - if it's a simple value use it, otherwise skip
                     if isinstance(payload, (int, float, str, bool)):
@@ -304,21 +383,11 @@ class MQTTSmartPlugService:
     def _extract_json_path(self, data: dict, path: str) -> Any:
         """Extract value using dot notation (e.g., 'power_l1' or 'data.power').
 
-        Supports simple dot notation for nested objects.
+        T8h-16: kept as a method for callers/tests, but the implementation is
+        the single shared copy in ``rest_smart_plug.extract_json_path`` — the
+        plug drivers used to carry two drifted-prone duplicates of it.
         """
-        if not path:
-            return None
-
-        parts = path.split(".")
-        current = data
-
-        for part in parts:
-            if isinstance(current, dict) and part in current:
-                current = current[part]
-            else:
-                return None
-
-        return current
+        return extract_json_path(data, path)
 
     def _resubscribe_all(self):
         """Resubscribe to all registered topics after reconnection."""
@@ -507,6 +576,17 @@ def subscribe_plug_to_mqtt(service: "MQTTSmartPlugService", plug: Any) -> list[s
     power_topic = plug.mqtt_power_topic or plug.mqtt_topic
     energy_topic = plug.mqtt_energy_topic or plug.mqtt_topic
     state_topic = plug.mqtt_state_topic or plug.mqtt_topic
+
+    # T8h-09: refuse wildcard topics at subscribe time too, not just at the
+    # route — an import / restore path could otherwise sneak one in past the
+    # API validation. Matching messages on a wildcard subscription are then
+    # simply never received, which is the safe direction.
+    for topic in (power_topic, energy_topic, state_topic):
+        if has_wildcard_topic(topic):
+            logger.warning(
+                "MQTT plug %s: refusing wildcard topic %r (+/# are not allowed in plug topics)", plug.id, topic
+            )
+            return []
 
     if not (power_topic or energy_topic or state_topic):
         return []

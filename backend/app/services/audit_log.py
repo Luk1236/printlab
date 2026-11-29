@@ -9,6 +9,7 @@ auf ``MAX_LINES`` gekappt; das Lesen liefert die neuesten Einträge zuerst.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import threading
@@ -102,6 +103,32 @@ def record(
     except OSError as exc:
         logger.warning("[AuditLog] Schreiben fehlgeschlagen: %s", exc)
     return entry
+
+
+async def record_async(
+    action: str,
+    ok: bool,
+    message: str = "",
+    printer_id: int | None = None,
+    user: str | None = None,
+    details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Aktion aus einem async Pfad protokollieren (T8e-17).
+
+    Der JSONL-Vorgang (Anfügen, ggf. Kappen) läuft unter Pi-SD-I/O im
+    Worker-Thread, statt den Event-Loop zusammen mit dem ``threading.Lock``
+    aufzuhalten. Sync-Aufrufer bleiben bei ``record``; async Routen rufen
+    ``await audit_log.record_async(...)``.
+    """
+    return await asyncio.to_thread(
+        record,
+        action,
+        ok,
+        message,
+        printer_id,
+        user,
+        details,
+    )
 
 
 def entries(limit: int = 50, printer_id: int | None = None) -> list[dict[str, Any]]:

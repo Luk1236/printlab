@@ -4493,6 +4493,21 @@ async def run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE users ADD COLUMN IF NOT EXISTS orca_cloud_pending_at TIMESTAMP")
 
+    # Migration (T8g-04): orca tokens are stored encrypted via secret_codec;
+    # the ``enc:`` prefix pushes them past VARCHAR(128) on PostgreSQL (SQLite
+    # ignores the declared length). Widen the Postgres column when a database
+    # still declares the narrow type.
+    if not is_sqlite():
+        result = await conn.execute(
+            text(
+                "SELECT character_maximum_length FROM information_schema.columns "
+                "WHERE table_name = 'users' AND column_name = 'orca_cloud_refresh_token'"
+            )
+        )
+        row = result.fetchone()
+        if row and row[0] == 128:
+            await _safe_execute(conn, "ALTER TABLE users ALTER COLUMN orca_cloud_refresh_token TYPE varchar(512)")
+
     # Migration: record when Bambu rejects a stored cloud token. Until now the
     # only state we kept was the token string itself, so a dead credential was
     # indistinguishable from a live one and the UI reported "connected" forever
@@ -4856,6 +4871,23 @@ async def run_migrations(conn):
     # fresh install. SQLite has understood FALSE since 3.23, so this spelling
     # is the one that actually applies on both.
     await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_ha_sensor_alert BOOLEAN DEFAULT FALSE")
+
+    # Migration (T8g-09): one HA entity may be bound once per printer. Keep
+    # the oldest row per (printer_id, entity_id), drop the rest, then build
+    # the unique index matching the ORM statement in models/printer_ha_sensor.
+    async with conn.begin_nested():
+        await conn.execute(
+            text(
+                "DELETE FROM printer_ha_sensors WHERE id IN ("
+                "SELECT id FROM (SELECT id, ROW_NUMBER() OVER ("
+                "PARTITION BY printer_id, entity_id ORDER BY id) AS rn "
+                "FROM printer_ha_sensors) t WHERE t.rn > 1)"
+            )
+        )
+    await _safe_execute(
+        conn,
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_printer_ha_sensor_entity ON printer_ha_sensors (printer_id, entity_id)",
+    )
 
     # Migration: auto-drying-suspended notification opt-in (#2770). Defaults ON:
     # it fires at most once per AMS unit, and only to say PrintLab has STOPPED

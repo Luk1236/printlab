@@ -61,6 +61,11 @@ class MQTTRelayService:
         password = settings.get("mqtt_password", "")
         self.topic_prefix = settings.get("mqtt_topic_prefix", "printlab")
         use_tls = settings.get("mqtt_use_tls", False)
+        # T8h-03 (opt-in switches; not yet surfaced in the settings UI, see report):
+        # insecure defaults to False → CERT_REQUIRED, so the broker password and
+        # the telemetry are only sent to an authenticated broker.
+        tls_insecure = bool(settings.get("mqtt_tls_insecure", False))
+        tls_ca_file = settings.get("mqtt_tls_ca_file", "") or None
 
         if not broker:
             logger.warning("MQTT enabled but no broker configured")
@@ -75,7 +80,15 @@ class MQTTRelayService:
             await self.disconnect()
 
         # Create and connect client
-        result = await self._connect(broker, port, username, password, use_tls)
+        result = await self._connect(
+            broker,
+            port,
+            username,
+            password,
+            use_tls,
+            tls_insecure=tls_insecure,
+            tls_ca_file=tls_ca_file,
+        )
 
         # Configure smart plug service with same settings
         await self._configure_smart_plug_service(settings)
@@ -103,8 +116,23 @@ class MQTTRelayService:
             self._smart_plug_service = mqtt_smart_plug_service
         return self._smart_plug_service
 
-    async def _connect(self, broker: str, port: int, username: str, password: str, use_tls: bool) -> bool:
-        """Establish MQTT connection."""
+    async def _connect(
+        self,
+        broker: str,
+        port: int,
+        username: str,
+        password: str,
+        use_tls: bool,
+        *,
+        tls_insecure: bool = False,
+        tls_ca_file: str | None = None,
+    ) -> bool:
+        """Establish MQTT connection.
+
+        T8h-03: TLS defaults to full certificate verification (CERT_REQUIRED).
+        `tls_insecure` is an explicit opt-in downgrade for self-signed brokers;
+        `tls_ca_file` optionally pins a private CA bundle.
+        """
         try:
             # Create client with callback API version 2 (use MQTTv311 for broader compatibility)
             self.client = mqtt.Client(
@@ -121,10 +149,9 @@ class MQTTRelayService:
             if username:
                 self.client.username_pw_set(username, password)
 
-            # Configure TLS (allow self-signed certs for testing)
+            # Configure TLS (T8h-03: verify by default, insecure only by explicit opt-in)
             if use_tls:
-                self.client.tls_set(cert_reqs=ssl.CERT_NONE)
-                self.client.tls_insecure_set(True)  # Allow self-signed certs
+                self._configure_tls(self.client, insecure=tls_insecure, ca_file=tls_ca_file)
 
             # Run connect_async in thread pool with timeout to avoid blocking
             # on unreachable brokers (connect_async does synchronous socket creation)
@@ -208,6 +235,20 @@ class MQTTRelayService:
             finally:
                 self.client = None
                 self.connected = False
+
+    @staticmethod
+    def _configure_tls(client: "mqtt.Client", *, insecure: bool, ca_file: str | None) -> None:
+        """Apply the TLS profile (T8h-03) — shared shape with the plug service."""
+        if insecure:
+            client.tls_set(cert_reqs=ssl.CERT_NONE)
+            client.tls_insecure_set(True)
+            logger.warning(
+                "MQTT relay TLS: certificate verification disabled (mqtt_tls_insecure=True) — "
+                "the connection is encrypted but not authenticated"
+            )
+        else:
+            client.tls_set(ca_certs=ca_file or None, cert_reqs=ssl.CERT_REQUIRED)
+            client.tls_insecure_set(False)
 
     def _publish_status(self, status: str):
         """Publish PrintLab status (online/offline)."""

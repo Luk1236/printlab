@@ -55,7 +55,8 @@ async def _turn_off_linked_plugs(printer_id: int) -> None:
     from backend.app.services.smart_plug_manager import smart_plug_manager
 
     async with async_session() as db:
-        plugs = await smart_plug_manager._get_plugs_for_printer(printer_id, db)
+        # T8g-15: öffentlicher Helfer statt des privaten Manager-Internen.
+        plugs = await smart_plug_manager.get_plugs_for_printer(printer_id, db)
         for plug in plugs:
             if not plug.enabled:
                 continue

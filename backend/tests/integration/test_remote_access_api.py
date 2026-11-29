@@ -27,8 +27,12 @@ class TestRemoteAccessApi:
         assert resp.status_code == 403 and "Anmeldung" in resp.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_turning_it_off_is_always_allowed(self, async_client: AsyncClient):
-        assert (await async_client.post("/api/v1/remote-access/disable")).status_code == 200
+    async def test_disable_follows_the_auth_convention(self, async_client: AsyncClient):
+        """T8g-14: ``/disable`` hängt jetzt an derselben Konvention wie die
+        übrigen Änderungs-Endpunkte (403 mit ausgeschalteter Anmeldung); der
+        alte „immer erlaubt"-Stil bricht die eigene Regel der Route."""
+        resp = await async_client.post("/api/v1/remote-access/disable")
+        assert resp.status_code == 403 and "Anmeldung" in resp.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_setup_with_auth_calls_the_service_with_the_port(self, async_client: AsyncClient, monkeypatch):

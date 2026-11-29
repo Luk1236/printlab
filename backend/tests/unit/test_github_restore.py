@@ -6,6 +6,7 @@ dependent rows, overwrite-vs-skip, the settings credential blocklist, and the
 K-profile paths that depend on live printers.
 """
 
+import json
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -19,6 +20,7 @@ from backend.app.models.spool import Spool
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.models.user import User
 from backend.app.schemas.github_backup import GitHubRestoreRequest, RestoreCategory
+from backend.app.services import github_restore as github_restore_module
 from backend.app.services.github_restore import (
     _COMPANION_CREDENTIAL_ENV,
     _COMPANION_CREDENTIALS,
@@ -35,6 +37,7 @@ from backend.app.services.github_restore import (
     _parse_dt,
     _setting_value_is_true,
     _SettingsPlan,
+    backup_version_conflicts,
 )
 
 
@@ -3480,3 +3483,101 @@ class TestDescribeCommit:
         assert resolved == "t" * 40
         assert commit == tip
         assert service.list_commits.await_count == 1
+
+
+class TestBackupMetadataVersion:
+    """T8f-16: `metadata.version` wird geprüft, statt sie nur anzuzeigen."""
+
+    def test_a_backup_from_a_newer_version_is_refused(self):
+        message = backup_version_conflicts({"version": "99.0.0"})
+        assert "99.0.0" in message
+        # Die installierte Version wird in der Meldung genannt.
+        from backend.app.core.config import APP_VERSION
+
+        assert APP_VERSION in message
+
+    def test_a_backup_from_the_running_or_older_version_passes(self):
+        from backend.app.core.config import APP_VERSION
+
+        assert backup_version_conflicts({"version": APP_VERSION}) == ""
+        assert backup_version_conflicts({"version": "0.1.0"}) == ""
+        assert backup_version_conflicts({"version": "2.0.58b1"}) == ""
+
+    def test_a_backup_without_version_passes(self):
+        # Toleranz wie beim Manifest im ZIP-Restore: Sicherungen von vor dem Metadatum laufen durch.
+        assert backup_version_conflicts({}) == ""
+        assert backup_version_conflicts(None) == ""
+        assert backup_version_conflicts({"version": ""}) == ""
+
+    def test_a_malformed_version_passes_without_refusal(self):
+        # Unvergleichbare Stände werden großzügig gelesen (Protokoll), nicht blockiert.
+        assert backup_version_conflicts({"version": "kaputtes-werk"}) == ""
+
+
+class TestBackupMetadataVersionWiring:
+    """Der Restore-Pfad bricht ab, bevor irgendein Key geschrieben wird."""
+
+    @pytest.mark.asyncio
+    async def test_read_categories_refuses_a_newer_metadata_version(self):
+        service = _service()
+        config = SimpleNamespace(
+            repository_url="https://github.com/example/repo.git", access_token="t", provider="github"
+        )
+
+        class FakeBackend:
+            async def list_tree(self, **_kwargs):
+                return {"success": True, "paths": ["backup_metadata.json", "archives/print_history.json"]}
+
+            async def fetch_files(self, **_kwargs):
+                return {
+                    "success": True,
+                    "files": {
+                        "backup_metadata.json": json.dumps({"version": "99.0.0"}),
+                        "archives/print_history.json": json.dumps({"archives": []}),
+                    },
+                }
+
+        with (
+            patch.object(service, "_get_client", AsyncMock(return_value=MagicMock())),
+            patch("backend.app.services.github_restore.get_provider_backend", return_value=FakeBackend()),
+        ):
+            parsed, error = await github_restore_module.GitHubRestoreService._read_categories(
+                service, config, "HEAD", [RestoreCategory.ARCHIVES]
+            )
+
+        assert parsed == {}
+        assert "99.0.0" in error
+
+    @pytest.mark.asyncio
+    async def test_read_categories_passes_a_compatible_backup_through(self):
+        from backend.app.core.config import APP_VERSION
+
+        service = _service()
+        config = SimpleNamespace(
+            repository_url="https://github.com/example/repo.git", access_token="t", provider="github"
+        )
+
+        class FakeBackend:
+            async def list_tree(self, **_kwargs):
+                return {"success": True, "paths": ["backup_metadata.json", "archives/print_history.json"]}
+
+            async def fetch_files(self, **_kwargs):
+                return {
+                    "success": True,
+                    "files": {
+                        "backup_metadata.json": json.dumps({"version": APP_VERSION}),
+                        "archives/print_history.json": json.dumps({"archives": []}),
+                    },
+                }
+
+        with (
+            patch.object(service, "_get_client", AsyncMock(return_value=MagicMock())),
+            patch("backend.app.services.github_restore.get_provider_backend", return_value=FakeBackend()),
+        ):
+            parsed, error = await github_restore_module.GitHubRestoreService._read_categories(
+                service, config, "HEAD", [RestoreCategory.ARCHIVES]
+            )
+
+        assert error == ""
+        # _parse_json_files liefert geparste Dokumente.
+        assert parsed["backup_metadata.json"]["version"] == APP_VERSION

@@ -16,7 +16,7 @@ from collections import deque
 from datetime import datetime, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from backend.app.core.database import async_session
 from backend.app.models.printer import Printer
@@ -28,6 +28,19 @@ from backend.app.services.obico_smoothing import (
     thresholds,
 )
 
+try:
+    from backend.app.services.secret_codec import decrypt_secret, encrypt_secret, is_encrypted
+except ImportError:  # secret_codec nicht verfügbar — Klartext-Fallback mit Protokoll, kein Block
+    encrypt_secret = None  # type: ignore[assignment]
+    is_encrypted = None  # type: ignore[assignment]
+
+    def decrypt_secret(stored: str) -> str:  # type: ignore[misc]
+        import logging as _logging
+
+        _logging.getLogger(__name__).warning("secret_codec nicht verfügbar — Obico ML-Token verbleibt im Klartext")
+        return stored
+
+
 logger = logging.getLogger(__name__)
 
 HISTORY_MAX = 50
@@ -35,6 +48,18 @@ HEALTH_TIMEOUT = 5.0
 DETECTION_TIMEOUT = 30.0
 SNAPSHOT_CAPTURE_TIMEOUT = 20  # seconds — we control this, not Obico
 FRAME_CACHE_TTL = 30.0  # seconds — Obico usually fetches within 1s of receiving the URL
+# T8g-08: der Frame-Cache ist zusätzlich größenbegrenzt — nur TTL allein ließ
+# bei Poll-Intervall ≥ 5 s und bis 20 MB je Snapshot theoretisch hunderte MB im
+# Prozess-Heap (Pi-5-Gerät, 8 GB). FIFO: bei Überlauf werden die ältesten
+# Bilder verworfen.
+FRAME_CACHE_MAX_ENTRIES = 64
+# T8g-07: Drucker werden im Pass parallel geprüft (begrenzt), statt seriell
+# 20 s Capture + 30 s ML-Timeout je Drucker — ein träger Drucker blockiert
+# die anderen nicht mehr.
+PASS_CONCURRENCY = 3
+# Hartes Gesamtbudget für einen Prüflauf (T8g-07): auch mit Semaphor darf ein
+# Pass nicht das Poll-Intervall beliebig überdehnen.
+PASS_BUDGET_SECONDS = 90.0
 
 # Module-level one-shot frame cache. Obico's ML API is GET-only (/p/?img=URL) and
 # fetches the URL itself with a hardcoded 5s read timeout. We capture locally first,
@@ -58,19 +83,24 @@ def auth_headers(token: str | None) -> dict[str, str]:
 
 
 def _prune_frame_cache() -> None:
-    """Drop entries older than FRAME_CACHE_TTL. Called under the cache lock."""
+    """Drop expired (TTL) and overflow (FIFO-Cap, T8g-08) entries. Called under the cache lock."""
     now = time.monotonic()
     expired = [k for k, (_b, ts) in _frame_cache.items() if now - ts > FRAME_CACHE_TTL]
     for k in expired:
         _frame_cache.pop(k, None)
+    # Dict-Insertionsreihenfolge = FIFO: ab dem Cap die ältesten Bilder verwerfen.
+    while len(_frame_cache) > FRAME_CACHE_MAX_ENTRIES:
+        oldest = next(iter(_frame_cache))
+        _frame_cache.pop(oldest, None)
 
 
 async def stash_frame(data: bytes) -> str:
     """Store JPEG bytes and return a URL-safe nonce that serves them once."""
     nonce = secrets.token_urlsafe(32)
     async with _frame_cache_lock:
-        _prune_frame_cache()
         _frame_cache[nonce] = (data, time.monotonic())
+        # Cap nach dem Einfügen anwenden: sonst kann der Cache übers Cap wachsen.
+        _prune_frame_cache()
     return nonce
 
 
@@ -208,6 +238,29 @@ class ObicoDetectionService:
             result = await db.execute(select(Settings).where(Settings.key.in_(keys)))
             rows = {r.key: r.value for r in result.scalars().all()}
 
+        # T8g-04: ``obico_ml_token`` ist ein Klartext-Settings-Key — verschlüsselte
+        # Form bevorzugt, Klartext-Bestand beim Lesen nachverschlüsseln (mit
+        # Protokoll). Die Schreibstelle liegt in einer Route außerhalb dieses
+        # Moduls, deshalb ist das Lesen die Migrationsstelle.
+        raw_token = (rows.get("obico_ml_token") or "").strip()
+        ml_token = raw_token
+        if raw_token and is_encrypted and is_encrypted(raw_token):
+            try:
+                ml_token = decrypt_secret(raw_token).strip()
+            except ValueError as exc:
+                logger.error("Obico: verschlüsseltes ML-API-Token ist nicht lesbar (%s) — als leer behandelt.", exc)
+                ml_token = ""
+        elif raw_token and encrypt_secret is not None:
+            try:
+                async with async_session() as db:
+                    await db.execute(
+                        update(Settings).where(Settings.key == "obico_ml_token").values(value=encrypt_secret(raw_token))
+                    )
+                    await db.commit()
+                logger.info("Obico: ML-API-Token aus Klartext-Bestand verschlüsselt gespeichert (T8g-04).")
+            except Exception as exc:  # noqa: BLE001 — die Migration darf das Lesen nie brechen
+                logger.warning("Obico: ML-Token-Migration nicht möglich (%s); Bestand bleibt lesbar.", exc)
+
         enabled_printers_raw = rows.get("obico_enabled_printers", "")
         if enabled_printers_raw:
             try:
@@ -220,7 +273,7 @@ class ObicoDetectionService:
         return {
             "enabled": rows.get("obico_enabled", "false").lower() == "true",
             "ml_url": (rows.get("obico_ml_url") or "").rstrip("/"),
-            "ml_token": (rows.get("obico_ml_token") or "").strip(),
+            "ml_token": ml_token,
             "sensitivity": rows.get("obico_sensitivity", "medium"),
             "action": rows.get("obico_action", "notify"),
             "poll_interval": int(rows.get("obico_poll_interval", "10")),
@@ -250,10 +303,15 @@ class ObicoDetectionService:
                 await asyncio.sleep(30)
 
     async def _poll_once(self, settings: dict):
+        """Ein Prüflauf — Drucker parallel (T8g-07): je Drucker hängen bis zu
+        20 s Capture + 30 s ML-Timeout; seriell bedeutete ein träger Drucker
+        verzögert die Überwachung aller anderen (Bestandsproblem). Der Pass
+        ist durch ein Hart-Budget begrenzt (PASS_BUDGET_SECONDS)."""
         # Late import to avoid cycles at module load time
         from backend.app.services.printer_manager import printer_manager
 
         statuses = printer_manager.get_all_statuses()
+        candidates = []
         for printer_id, status in list(statuses.items()):
             if settings["enabled_printers"] is not None and printer_id not in settings["enabled_printers"]:
                 continue
@@ -267,8 +325,26 @@ class ObicoDetectionService:
                 self._last_class.pop(printer_id, None)
                 self._errors.pop(printer_id, None)
                 continue
+            candidates.append((printer_id, status))
+        if not candidates:
+            return
 
-            await self._check_printer(printer_id, status, settings)
+        semaphore = asyncio.Semaphore(PASS_CONCURRENCY)
+
+        async def check(printer_id: int, status) -> None:
+            async with semaphore:
+                await self._check_printer(printer_id, status, settings)
+
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*(check(*candidate) for candidate in candidates)),
+                timeout=PASS_BUDGET_SECONDS,
+            )
+        except TimeoutError:
+            logger.warning(
+                "Obico-Prüflauf hat sein %ss-Budget überschritten — der Pass bricht ab, der nächste startet frisch.",
+                PASS_BUDGET_SECONDS,
+            )
 
     async def _capture_frame(self, printer_id: int) -> bytes | None:
         """Capture one JPEG frame (shared helper, see above)."""

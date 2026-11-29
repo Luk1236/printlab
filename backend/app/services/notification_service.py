@@ -18,18 +18,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.archive import PrintArchive
-from backend.app.models.notification import (
-    NotificationDigestQueue,
-    NotificationLog,
-    NotificationProvider,
-    TelegramPendingVerdict,
-)
+from backend.app.models.notification import NotificationProvider, TelegramPendingVerdict
 from backend.app.models.notification_template import NotificationTemplate
+from backend.app.services import notification_dispatch
 from backend.app.services.notification_utils import (
     _assert_safe_provider_url,
     _load_sample_notification_image,
     _looks_like_cloudflare_challenge,
     _opaque_http_failure,
+    clean_header_value,
+    config_int,
+    redact_secret,
+    render_template_text,
     telegram_markdown_escape,
 )
 from backend.app.services.print_confirmation import one_tap_url
@@ -55,9 +55,15 @@ class NotificationService:
 
     def __init__(self):
         self._http_client: httpx.AsyncClient | None = None
-        self._template_cache: dict[str, NotificationTemplate] = {}
+        # T8e-16: the cache keeps plain (title, body) values, not ORM objects —
+        # the previous cache remembered "whose session" the row came from and
+        # hinged on that session's expire_on_commit on later reads.
+        self._template_cache: dict[str, tuple[str, str]] = {}
         self._digest_scheduler_task: asyncio.Task | None = None
         self._last_digest_check: str = ""  # "HH:MM" to avoid duplicate checks
+        # Consecutive failed digest deliveries per provider (T8e-01). The queue
+        # itself is the durable state; the counter just throttles retries.
+        self._digest_attempts: dict[int, int] = {}
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client.
@@ -112,8 +118,8 @@ class NotificationService:
             logger.warning("Invalid quiet hours format for provider %s", provider.name)
             return False
 
-    async def _get_template(self, db: AsyncSession, event_type: str) -> NotificationTemplate | None:
-        """Get a notification template by event type.
+    async def _get_template(self, db: AsyncSession, event_type: str) -> tuple[str, str] | None:
+        """Vorlage als ``(title, body)``-Paar holen (Session-unabhängig, T8e-16).
 
         ``no_autoflush`` for the same reason as ``_get_providers_for_event``:
         this read runs before the provider is contacted, and must not be the
@@ -128,18 +134,15 @@ class NotificationService:
         template = result.scalar_one_or_none()
 
         if template:
-            self._template_cache[event_type] = template
+            values = (template.title_template, template.body_template)
+            self._template_cache[event_type] = values
+            return values
 
-        return template
+        return None
 
     def _render_template(self, template_str: str, variables: dict[str, Any]) -> str:
         """Render a template string with variables. Missing variables become empty."""
-        result = template_str
-        for key, value in variables.items():
-            result = result.replace("{" + key + "}", str(value) if value is not None else "")
-        # Remove any remaining unreplaced placeholders
-        result = re.sub(r"\{[a-z_]+\}", "", result)
-        return result
+        return render_template_text(template_str, variables)
 
     async def _format_eta(self, seconds: int | None, db: AsyncSession) -> str:
         """Format ETA as wall-clock time, respecting user's time_format setting."""
@@ -195,8 +198,9 @@ class NotificationService:
             logger.warning("Template not found for event type: %s", event_type)
             return event_type.replace("_", " ").title(), str(variables)
 
-        title = self._render_template(template.title_template, variables)
-        body = self._render_template(template.body_template, variables)
+        title_template, body_template = template
+        title = self._render_template(title_template, variables)
+        body = self._render_template(body_template, variables)
 
         # Unveränderte Standardvorlagen in der eingestellten Meldungssprache ausgeben. Eigene Formulierungen bleiben
         # unangetastet (siehe notification_texts.localized_default).
@@ -204,7 +208,7 @@ class NotificationService:
         from backend.app.services.notification_texts import localized_default
 
         language = await get_setting(db, "notification_language")
-        localized = localized_default(event_type, language or "en", template.title_template, template.body_template)
+        localized = localized_default(event_type, language or "en", title_template, body_template)
         if localized:
             title = self._render_template(localized[0], variables)
             body = self._render_template(localized[1], variables)
@@ -239,7 +243,9 @@ class NotificationService:
             elif provider_type == "pushover":
                 return await self._send_pushover(config, title, message, image_data=image_data)
             elif provider_type == "telegram":
-                return await self._send_telegram(config, f"*{title}*\n{message}", image_data=image_data)
+                return await self._send_telegram(
+                    config, f"*{telegram_markdown_escape(title)}*\n{message}", image_data=image_data
+                )
             elif provider_type == "email":
                 return await self._send_email(config, title, message, image_data=image_data)
             elif provider_type == "discord":
@@ -606,7 +612,9 @@ class NotificationService:
         def _failure(resp) -> str | None:
             """What Telegram objected to, or None when the send went through."""
             if resp.status_code != 200:
-                return f"HTTP {resp.status_code}: {resp.text[:200]}"
+                # T8e-10: the body is upstream text, the token never echoes —
+                # still redact defensively before the string reaches last_error.
+                return redact_secret(f"HTTP {resp.status_code}: {resp.text[:200]}", bot_token)
             result = resp.json()
             if result.get("ok"):
                 return None
@@ -723,7 +731,10 @@ class NotificationService:
         inline image (#1792).
         """
         smtp_server = config.get("smtp_server", "").strip()
-        smtp_port = int(config.get("smtp_port", 587))
+        # T8e-15: a non-numeric port used to make the RULE-path send fail with a
+        # bare TypeError outside the try below; the tolerant parse keeps the
+        # default and the failure name stays honest.
+        smtp_port = config_int(config, "smtp_port", 587)
         username = config.get("username", "").strip()
         password = config.get("password", "").strip()
         from_email = config.get("from_email", "").strip()
@@ -732,6 +743,11 @@ class NotificationService:
         security = config.get("security", "starttls")
         # Authentication: "true" or "false"
         auth_enabled = config.get("auth_enabled", "true").lower() == "true"
+        # T8e-11: template/config values that land in RFC-822 header positions
+        # are newline-free — a CRLF in an editable title is header injection.
+        subject = clean_header_value(str(subject))
+        from_email = clean_header_value(from_email)
+        to_email = clean_header_value(to_email)
 
         if not all([smtp_server, from_email, to_email]):
             return False, "SMTP server, from email, and to email are required"
@@ -1230,25 +1246,26 @@ class NotificationService:
                     config, title, message, image_data=image_data, url=supplement_url, url_title=supplement_url_title
                 )
             elif provider.provider_type == "telegram":
-                if event_type == "print_confirm_request":
-                    # Outcome confirmation (#1898): inline URL buttons under
-                    # the message — one tap records the verdict via the
-                    # capability link. Same absolute-URL requirement as the
-                    # ntfy actions. Telegram has no way to POST, so this is the
-                    # one affordance that opens a browser, and it is the one
-                    # that gets the one-tap marker: the page submits itself
-                    # only for a URL that came off a button. Telegram does not
-                    # fetch inline-keyboard URLs and nothing else can read
-                    # them, so the marker never reaches a scanner — which is
-                    # the difference between this and trusting the User-Agent.
-                    tg_buttons = None
-                    _tg_good = (variables or {}).get("good_url")
-                    _tg_reject = (variables or {}).get("reject_url")
-                    if _tg_good and _tg_reject and _tg_good.startswith("http") and _tg_reject.startswith("http"):
-                        tg_buttons = [
-                            {"text": "\U0001f44d Good", "url": one_tap_url(_tg_good)},
-                            {"text": "\U0001f44e Reject", "url": one_tap_url(_tg_reject)},
-                        ]
+                # Outcome confirmation (#1898): inline URL buttons under the
+                # message — one tap records the verdict via the capability
+                # link. Same absolute-URL requirement as the ntfy actions.
+                # Telegram has no way to POST, so this is the one affordance
+                # that opens a browser, and it is the one that gets the one-tap
+                # marker: the page submits itself only for a URL that came off
+                # a button. Telegram does not fetch inline-keyboard URLs and
+                # nothing else can read them, so the marker never reaches a
+                # scanner — which is the difference between this and trusting
+                # the User-Agent. The URL variables are scoped here; every
+                # other event must reach the plain send below without touching
+                # them.
+                _tg_good = (variables or {}).get("good_url") if event_type == "print_confirm_request" else None
+                _tg_reject = (variables or {}).get("reject_url") if event_type == "print_confirm_request" else None
+                tg_buttons = None
+                if _tg_good and _tg_reject and _tg_good.startswith("http") and _tg_reject.startswith("http"):
+                    tg_buttons = [
+                        {"text": "\U0001f44d Good", "url": one_tap_url(_tg_good)},
+                        {"text": "\U0001f44e Reject", "url": one_tap_url(_tg_reject)},
+                    ]
                     # Telegram verdict mode (#3046): buttons, a reaction on
                     # the message, or both. The link preview is off in all of
                     # them (see _send_telegram_confirm_request).
@@ -1256,7 +1273,7 @@ class NotificationService:
                     return await self._send_telegram_confirm_request(
                         provider,
                         config,
-                        f"*{title}*\n{message}",
+                        f"*{telegram_markdown_escape(title)}*\n{message}",
                         db,
                         image_data,
                         tg_buttons,
@@ -1266,8 +1283,16 @@ class NotificationService:
                 # reason as the Slack unfurl in _send_webhook: when the finish
                 # photo is too large to attach, the preview is how a
                 # {finish_photo_url} in a print_complete body still shows up as
-                # a photo in the chat.
-                return await self._send_telegram(config, f"*{title}*\n{message}", image_data=image_data)
+                # a photo in the chat. A confirm request that lost its buttons
+                # (no absolute URLs) is still a prompt — the preview stays off
+                # so Telegram's URL fetch cannot answer it before the operator
+                # reads the message (#1898).
+                return await self._send_telegram(
+                    config,
+                    f"*{telegram_markdown_escape(title)}*\n{message}",
+                    image_data=image_data,
+                    link_preview=event_type != "print_confirm_request",
+                )
             elif provider.provider_type == "email":
                 # finish_photo_url is pulled from the rendered template variables
                 # so _send_email can detect whether the template referenced the
@@ -1316,22 +1341,27 @@ class NotificationService:
             else:
                 return False, f"Unknown provider type: {provider.provider_type}"
         except Exception as e:
+            # T8e-10: httpx attach errors carry the bot URL, i.e. the token. The
+            # poller names the bot only via _bot_label; the sender redacts.
+            detail = str(e)
+            if provider.provider_type == "telegram":
+                logger.exception("Error sending notification via telegram")
+                detail = redact_secret(detail, (config or {}).get("bot_token"))
+                return False, detail
             logger.exception("Error sending notification via %s", provider.provider_type)
-            return False, str(e)
+            return False, detail
 
     async def _update_provider_status(
         self, db: AsyncSession, provider_id: int, success: bool, error: str | None = None
     ):
-        """Update provider status after sending notification."""
-        result = await db.execute(select(NotificationProvider).where(NotificationProvider.id == provider_id))
-        provider = result.scalar_one_or_none()
-        if provider:
-            if success:
-                provider.last_success = datetime.now(timezone.utc)
-            else:
-                provider.last_error = error
-                provider.last_error_at = datetime.now(timezone.utc)
-            await db.commit()
+        """Update provider status after sending notification (eigene Session, T8e-04)."""
+        await notification_dispatch.update_provider_status(provider_id, success, error)
+
+    async def _log_notification(self, db: AsyncSession, provider_id: int, event_type, *args, **kwargs):
+        """Log-Eintrag schreiben (eigene Session, T8e-04)."""
+        from backend.app.services.notification_dispatch import log_notification
+
+        await log_notification(provider_id, event_type, *args, **kwargs)
 
     async def _get_providers_for_event(
         self,
@@ -1367,36 +1397,6 @@ class NotificationService:
             result = await db.execute(query)
         return list(result.scalars().all())
 
-    async def _log_notification(
-        self,
-        db: AsyncSession,
-        provider_id: int,
-        event_type: str,
-        title: str,
-        message: str,
-        success: bool,
-        error_message: str | None = None,
-        printer_id: int | None = None,
-        printer_name: str | None = None,
-    ):
-        """Create a log entry for a sent notification."""
-        try:
-            log = NotificationLog(
-                provider_id=provider_id,
-                event_type=event_type,
-                title=title,
-                message=message,
-                success=success,
-                error_message=error_message,
-                printer_id=printer_id,
-                printer_name=printer_name,
-            )
-            db.add(log)
-            await db.commit()
-        except Exception as e:
-            logger.warning("Failed to log notification: %s", e)
-            # Don't fail the notification just because logging failed
-
     async def _send_to_providers(
         self,
         providers: list[NotificationProvider],
@@ -1412,11 +1412,11 @@ class NotificationService:
     ):
         """Send notification to multiple providers and log the results.
 
-        All notifications are always sent immediately. If digest mode is enabled,
-        the notification is ALSO queued for the daily digest summary.
-        The per-channel results are available through
-        ``_send_to_providers_with_results``; this wrapper keeps the callers that
-        do not need them unchanged.
+        All notifications are always sent immediately. If digest mode is enabled
+        and the event is not flagged ``force_immediate``, the notification is
+        ALSO queued for the daily digest summary (T8e-02: the flag used to be
+        dead — every alarm still landed in the digest on top of the immediate
+        send).
         """
         # Browser-Meldungen sind ein eigener Weg: Sie hängen nicht davon ab, ob ein externer Anbieter eingerichtet
         # ist, und laufen im Hintergrund, damit ein langsamer Push-Dienst den Druckpfad nicht aufhält.
@@ -1431,6 +1431,7 @@ class NotificationService:
             event_type=event_type,
             printer_id=printer_id,
             printer_name=printer_name,
+            force_immediate=force_immediate,
             image_data=image_data,
             variables=variables,
         )
@@ -1444,67 +1445,102 @@ class NotificationService:
         event_type: str = "unknown",
         printer_id: int | None = None,
         printer_name: str | None = None,
+        force_immediate: bool = False,
         image_data: bytes | None = None,
         variables: dict | None = None,
     ) -> list[tuple[bool, str]]:
-        """Send notification to multiple providers and return list of (success, error) tuples."""
-        photo_cache: dict = {}
-        results: list[tuple[bool, str]] = []
-        for provider in providers:
+        """Send notification to multiple providers and return list of (success, error) tuples.
+
+        Zustellregeln (Budget, Retry, Dead-Letter, eigene Schreib-Sessions)
+        liegen im ``notification_dispatch``-Modul (T8e-03/-04).
+        """
+        return await notification_dispatch.dispatch_providers(
+            self,
+            providers,
+            title,
+            message,
+            db,
+            event_type=event_type,
+            printer_id=printer_id,
+            printer_name=printer_name,
+            force_immediate=force_immediate,
+            image_data=image_data,
+            variables=variables,
+        )
+
+    async def _queue_for_digest(
+        self,
+        provider: NotificationProvider,
+        event_type: str,
+        title: str,
+        message: str,
+        db: AsyncSession,
+        printer_id: int | None = None,
+        printer_name: str | None = None,
+    ):
+        """Digest-Queue-Eintrag anlegen (eigene Session + Deckel, T8e-01/-04)."""
+        from backend.app.services.notification_dispatch import queue_for_digest
+
+        await queue_for_digest(provider.id, provider.name, event_type, title, message, printer_id, printer_name)
+
+    async def send_digest(self, provider_id: int):
+        """Send all queued notifications as a single digest for a provider (T8e-01-Reihenfolge im Dispatch-Modul)."""
+        await notification_dispatch.send_digest(self, provider_id, self._digest_attempts)
+
+    async def check_and_send_digests(self):
+        """Check all providers and send digests if within their scheduled window."""
+        from backend.app.core.database import async_session
+
+        now_utc = datetime.now(timezone.utc)
+
+        # Avoid duplicate checks within the same minute
+        minute_key = now_utc.strftime("%Y-%m-%d %H:%M")
+        if minute_key == self._last_digest_check:
+            return
+        self._last_digest_check = minute_key
+
+        # Provider aus eigener Session lesen; Fenster/Retry-Regeln (T8e-14)
+        # und Reihenfolge (T8e-01) im Dispatch-Modul.
+        async with async_session() as db:
+            result = await db.execute(
+                select(NotificationProvider).where(
+                    NotificationProvider.enabled.is_(True),
+                    NotificationProvider.daily_digest_enabled.is_(True),
+                    NotificationProvider.daily_digest_time.is_not(None),
+                )
+            )
+            providers = list(result.scalars().all())
+
+        await notification_dispatch.send_digests_for_window(self, providers, now_utc, self._digest_attempts)
+
+    @staticmethod
+    def digest_window_active(daily_digest_time: str, now_utc: datetime) -> bool:
+        """Expose the window rule (Werte-Filter liegt im Dispatch-Modul)."""
+        return notification_dispatch.digest_window_active(daily_digest_time, now_utc)
+
+    def start_digest_scheduler(self):
+        """Start the background scheduler for daily digest notifications."""
+        if self._digest_scheduler_task is None:
+            self._digest_scheduler_task = asyncio.create_task(self._digest_scheduler_loop())
+            logger.info("Notification digest scheduler started")
+
+    def stop_digest_scheduler(self):
+        """Stop the background scheduler for daily digests."""
+        if self._digest_scheduler_task:
+            self._digest_scheduler_task.cancel()
+            self._digest_scheduler_task = None
+            logger.info("Notification digest scheduler stopped")
+
+    async def _digest_scheduler_loop(self):
+        """Background loop that checks for scheduled digests every minute."""
+        while True:
             try:
-                success, error = await self._send_to_provider(
-                    provider,
-                    title,
-                    message,
-                    db,
-                    image_data=image_data,
-                    event_type=event_type,
-                    variables=variables,
-                    photo_cache=photo_cache,
-                )
-                if provider.daily_digest_enabled and provider.daily_digest_time:
-                    await self._queue_for_digest(
-                        provider=provider,
-                        event_type=event_type,
-                        title=title,
-                        message=message,
-                        db=db,
-                        printer_id=printer_id,
-                        printer_name=printer_name,
-                    )
-                await self._update_provider_status(db, provider.id, success, error if not success else None)
-                await self._log_notification(
-                    db=db,
-                    provider_id=provider.id,
-                    event_type=event_type,
-                    title=title,
-                    message=message,
-                    success=success,
-                    error_message=error if not success else None,
-                    printer_id=printer_id,
-                    printer_name=printer_name,
-                )
-                results.append((success, error or ""))
-                if success:
-                    logger.info("Sent notification via %s", provider.name)
-                else:
-                    logger.warning("Failed to send notification via %s: %s", provider.name, error)
+                await self.check_and_send_digests()
             except Exception as e:
-                logger.exception("Error sending notification via %s", provider.name)
-                await self._update_provider_status(db, provider.id, False, str(e))
-                await self._log_notification(
-                    db=db,
-                    provider_id=provider.id,
-                    event_type=event_type,
-                    title=title,
-                    message=message,
-                    success=False,
-                    error_message=str(e),
-                    printer_id=printer_id,
-                    printer_name=printer_name,
-                )
-                results.append((False, str(e)))
-        return results
+                logger.error("Error in digest scheduler: %s", e)
+
+            # Wait until the next minute
+            await asyncio.sleep(60)
 
     async def on_app_message(
         self,
@@ -2801,155 +2837,6 @@ class NotificationService:
 
         title, message = await self._build_message_from_template(db, "stock_break_alert", variables)
         await self._send_to_providers(providers, title, message, db, "stock_break_alert", variables=variables)
-
-    async def _queue_for_digest(
-        self,
-        provider: NotificationProvider,
-        event_type: str,
-        title: str,
-        message: str,
-        db: AsyncSession,
-        printer_id: int | None = None,
-        printer_name: str | None = None,
-    ):
-        """Queue a notification for later delivery in the daily digest."""
-        try:
-            queue_entry = NotificationDigestQueue(
-                provider_id=provider.id,
-                event_type=event_type,
-                title=title,
-                message=message,
-                printer_id=printer_id,
-                printer_name=printer_name,
-            )
-            db.add(queue_entry)
-            await db.commit()
-            logger.info("Queued notification for digest: %s for provider %s", event_type, provider.name)
-        except Exception as e:
-            logger.warning("Failed to queue notification for digest: %s", e)
-
-    async def send_digest(self, provider_id: int):
-        """Send all queued notifications as a single digest for a provider."""
-        from backend.app.core.database import async_session
-
-        async with async_session() as db:
-            # Get the provider
-            result = await db.execute(select(NotificationProvider).where(NotificationProvider.id == provider_id))
-            provider = result.scalar_one_or_none()
-
-            if not provider or not provider.enabled:
-                return
-
-            # Get all queued notifications for this provider
-            result = await db.execute(
-                select(NotificationDigestQueue)
-                .where(NotificationDigestQueue.provider_id == provider_id)
-                .order_by(NotificationDigestQueue.created_at)
-            )
-            queue_entries = list(result.scalars().all())
-
-            if not queue_entries:
-                logger.debug("No queued notifications for provider %s", provider.name)
-                return
-
-            # Build digest message
-            title = f"Daily Digest - {len(queue_entries)} Events"
-
-            # Group by event type
-            events_by_type: dict[str, list] = {}
-            for entry in queue_entries:
-                if entry.event_type not in events_by_type:
-                    events_by_type[entry.event_type] = []
-                events_by_type[entry.event_type].append(entry)
-
-            # Format the digest body
-            body_parts = []
-            for event_type, entries in events_by_type.items():
-                event_label = event_type.replace("_", " ").title()
-                body_parts.append(f"== {event_label} ({len(entries)}) ==")
-                for entry in entries:
-                    time_str = entry.created_at.strftime("%H:%M")
-                    printer_info = f"[{entry.printer_name}] " if entry.printer_name else ""
-                    body_parts.append(f"  {time_str} {printer_info}{entry.title}")
-                body_parts.append("")
-
-            body = "\n".join(body_parts)
-
-            # Send the digest
-            success, error = await self._send_to_provider(provider, title, body, db)
-
-            # Log the digest
-            await self._log_notification(
-                db=db,
-                provider_id=provider.id,
-                event_type="daily_digest",
-                title=title,
-                message=body,
-                success=success,
-                error_message=error if not success else None,
-            )
-
-            # Clear the queue
-            for entry in queue_entries:
-                await db.delete(entry)
-            await db.commit()
-
-            if success:
-                logger.info("Sent daily digest with %s events to %s", len(queue_entries), provider.name)
-            else:
-                logger.warning("Failed to send daily digest to %s: %s", provider.name, error)
-
-    async def check_and_send_digests(self):
-        """Check all providers and send digests if it's their scheduled time."""
-        from backend.app.core.database import async_session
-
-        current_time = datetime.now().strftime("%H:%M")
-
-        # Avoid duplicate checks within the same minute
-        if current_time == self._last_digest_check:
-            return
-        self._last_digest_check = current_time
-
-        async with async_session() as db:
-            # Find all providers with digest enabled at this time
-            result = await db.execute(
-                select(NotificationProvider).where(
-                    NotificationProvider.enabled.is_(True),
-                    NotificationProvider.daily_digest_enabled.is_(True),
-                    NotificationProvider.daily_digest_time == current_time,
-                )
-            )
-            providers = result.scalars().all()
-
-            for provider in providers:
-                try:
-                    await self.send_digest(provider.id)
-                except Exception as e:
-                    logger.error("Error sending digest for provider %s: %s", provider.id, e)
-
-    def start_digest_scheduler(self):
-        """Start the background scheduler for daily digest notifications."""
-        if self._digest_scheduler_task is None:
-            self._digest_scheduler_task = asyncio.create_task(self._digest_scheduler_loop())
-            logger.info("Notification digest scheduler started")
-
-    def stop_digest_scheduler(self):
-        """Stop the background scheduler for daily digests."""
-        if self._digest_scheduler_task:
-            self._digest_scheduler_task.cancel()
-            self._digest_scheduler_task = None
-            logger.info("Notification digest scheduler stopped")
-
-    async def _digest_scheduler_loop(self):
-        """Background loop that checks for scheduled digests every minute."""
-        while True:
-            try:
-                await self.check_and_send_digests()
-            except Exception as e:
-                logger.error("Error in digest scheduler: %s", e)
-
-            # Wait until the next minute
-            await asyncio.sleep(60)
 
 
 # Global instance

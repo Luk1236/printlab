@@ -172,18 +172,12 @@ async def preview_template(
     """Preview a template with sample data."""
     sample = SAMPLE_DATA.get(request.event_type, {})
 
-    # Safe template rendering - replace missing vars with empty string
-    def safe_format(template: str, data: dict) -> str:
-        result = template
-        for key, value in data.items():
-            result = result.replace("{" + key + "}", str(value))
-        # Remove any remaining unreplaced placeholders
-        import re
-
-        result = re.sub(r"\{[a-z_]+\}", "", result)
-        return result
+    # Derselbe Renderer wie Sender/E-Mail (notification_utils): ein
+    # Durchgang, gemeinsamer Platzhalter-Regex — vorher war die Vorschau
+    # der dritte, abweichende Renderer (T8e-11).
+    from backend.app.services.notification_utils import render_template_text
 
     return TemplatePreviewResponse(
-        title=safe_format(request.title_template, sample),
-        body=safe_format(request.body_template, sample),
+        title=render_template_text(request.title_template, sample),
+        body=render_template_text(request.body_template, sample),
     )

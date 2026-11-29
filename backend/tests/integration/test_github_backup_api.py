@@ -36,6 +36,26 @@ class TestGitHubBackupConfigAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_test_connection_accepts_the_token_in_the_body(self, async_client: AsyncClient):
+        """T8f-05: PAT im JSON-Body — der Testlauf gelingt und das Token landet nicht im Query-String."""
+        response = await async_client.post(
+            "/api/v1/github-backup/test",
+            json={"repo_url": "https://github.com/test/repo", "token": "ghp_bodytoken", "provider": "github"},
+        )
+        assert response.status_code == 200
+        assert response.json()["success"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_test_connection_refuses_the_old_query_form(self, async_client: AsyncClient):
+        """T8f-05: die alte Query-Form antwortet 422 — das PAT darf in keinem Access-Log stehen."""
+        response = await async_client.post(
+            "/api/v1/github-backup/test?repo_url=https://github.com/test/repo&token=ghp_test",
+        )
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_get_config_no_config(self, async_client: AsyncClient):
         """Verify getting config when none exists returns null."""
         response = await async_client.get("/api/v1/github-backup/config")

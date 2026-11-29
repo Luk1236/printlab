@@ -1,6 +1,8 @@
 """Prometheus metrics endpoint for external monitoring."""
 
+import logging
 import platform
+import re
 import secrets
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
@@ -15,6 +17,8 @@ from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
 from backend.app.services.printer_manager import printer_manager, supports_chamber_temp
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(tags=["metrics"])
 
 
@@ -28,11 +32,42 @@ async def get_prometheus_settings(db: AsyncSession) -> tuple[bool, str]:
     return enabled, token
 
 
+# Prometheus-Labelnamen sind auf [a-zA-Z_][a-zA-Z0-9_]* beschränkt (T8g-02).
+# Ein Wert außerhalb dieses Musters würde die Scrape-Antwort brechen — das
+# Label-Paar wird verworfen statt durchgereicht.
+_PROM_LABEL_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+
+def _escape_label_value(value: str) -> str:
+    """Maskiert einen Label-Wert nach Prometheus-Text-Format (T8g-02).
+
+    Ein Backslash bricht die Maskierung, ein Anführungszeichen beendet den
+    Label-Wert vorzeitig und ein Zeilenumbruch erzeugt eine neue Metrikzeile
+    (Label-Injection, Befund T8g-02). Alle drei müssen kodiert werden.
+    """
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
 def format_labels(**labels: str) -> str:
-    """Format label key-value pairs for Prometheus."""
+    """Format label key-value pairs for Prometheus.
+
+    Werte werden maskiert (``\\``, ``"``, Zeilenumbruch), Label-Namen gegen
+    das Prometheus-Namenmuster geprüft: Ein ungültiger Name verwirft das
+    Label-Paar (abgewiesen statt durchgereicht), damit ein freitextlicher
+    Feldname die Scrape-Antwort nicht brechen kann.
+    """
     if not labels:
         return ""
-    pairs = [f'{k}="{v}"' for k, v in labels.items() if v is not None]
+    pairs = []
+    for key, value in labels.items():
+        if value is None:
+            continue
+        if not _PROM_LABEL_NAME_RE.match(key):
+            logger.warning("Prometheus-Metrik: ungültiger Labelname %r verworfen", key)
+            continue
+        pairs.append(f'{key}="{_escape_label_value(str(value))}"')
+    if not pairs:
+        return ""
     return "{" + ",".join(pairs) + "}"
 
 
@@ -387,7 +422,11 @@ async def get_metrics(
     # Total filament used — sum per-run actuals from PrintLogEntry.
     lines.append("")
     lines.append("# HELP printlab_filament_used_grams Total filament used in grams")
-    lines.append("# TYPE printlab_filament_used_grams counter")
+    # TYPE gauge, nicht counter (T8g-21): Der Wert ist ein DB-Aggregat über
+    # PrintLogEntry — löscht ein Nutzer Log-Einträge, sinkt die Zahl; als
+    # counter liest Prometheus den Rückgang als Counter-Reset und produziert
+    # positive Spikes in increase()/rate().
+    lines.append("# TYPE printlab_filament_used_grams gauge")
     result = await db.execute(select(func.coalesce(func.sum(PrintLogEntry.filament_used_grams), 0)))
     total_filament = result.scalar() or 0
     lines.append(f"printlab_filament_used_grams {total_filament:.1f}")
@@ -395,7 +434,8 @@ async def get_metrics(
     # Total print time — sum per-run elapsed durations.
     lines.append("")
     lines.append("# HELP printlab_print_time_seconds Total print time in seconds")
-    lines.append("# TYPE printlab_print_time_seconds counter")
+    # TYPE gauge statt counter (T8g-21), gleicher Grund wie oben.
+    lines.append("# TYPE printlab_print_time_seconds gauge")
     result = await db.execute(select(func.coalesce(func.sum(PrintLogEntry.duration_seconds), 0)))
     total_time = result.scalar() or 0
     lines.append(f"printlab_print_time_seconds {total_time}")

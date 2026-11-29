@@ -86,3 +86,53 @@ async def test_memory_database_is_not_offered():
             await db_maintenance.run("check", engine)
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_second_parallel_maintenance_is_refused(tmp_path):
+    """T8f-12: während eine Wartung läuft, kommt der zweite Aufruf mit klarer Meldung."""
+    engine = _engine(tmp_path)
+    async with engine.begin() as conn:
+        await conn.execute(text("CREATE TABLE demo (id INTEGER PRIMARY KEY, value TEXT)"))
+    try:
+        async with db_maintenance._run_lock:
+            with pytest.raises(db_maintenance.DatabaseMaintenanceError) as excinfo:
+                await db_maintenance.run("check", engine)
+        assert "läuft bereits" in str(excinfo.value)
+        # Nach der freigegebenen Sperre läuft die nächste Runde normal.
+        result = await db_maintenance.run("check", engine)
+        assert result["ok"] is True
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_locked_database_comes_back_as_a_clear_message(tmp_path):
+    """Sperrfehler aus SQLite werden als DatabaseMaintenanceError mit Hinweis gemeldet (T8f-12),
+    nicht als roher 500 über einen OperationalError."""
+    from sqlalchemy.exc import OperationalError
+
+    engine = _engine(tmp_path)
+    async with engine.begin() as conn:
+        await conn.execute(text("CREATE TABLE demo (id INTEGER PRIMARY KEY, value TEXT)"))
+
+    class LockedContext:
+        async def __aenter__(self):
+            raise OperationalError("VACUUM", {}, Exception("database is locked"), None)
+
+        async def __aexit__(self, *_):
+            return None
+
+    class LockedEngine:
+        url = engine.url
+
+        def connect(self):
+            return LockedContext()
+
+    try:
+        with pytest.raises(db_maintenance.DatabaseMaintenanceError) as excinfo:
+            await db_maintenance.run("vacuum", LockedEngine())
+    finally:
+        await engine.dispose()
+    assert "database is locked" in str(excinfo.value)
+    assert "erneut" in str(excinfo.value)

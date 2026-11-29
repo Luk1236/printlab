@@ -317,3 +317,25 @@ class TestRestore:
         assert ug.guard_in_unit(unit) is False
         unit.write_text("[Service]\nExecStartPre=-x update_guard.py\nExecStart=x\n")
         assert ug.guard_in_unit(unit) is True
+
+
+class TestUnitDiscovery:
+    """T8f-17: der Unit-Pfad wird nicht mehr raten — aus der ``Loaded:``-Zeile des systemctl-Status lesen."""
+
+    def test_the_unit_path_is_read_from_the_loaded_line(self):
+        status = (
+            "● printlab.service - PrintLab\n"
+            "     Loaded: loaded (/home/pi/.config/systemd/user/printlab.service; enabled; preset: enabled)\n"
+            "     Active: active (running)\n"
+        )
+        path = ug.unit_path_from_status(status)
+        assert path == Path("/home/pi/.config/systemd/user/printlab.service")
+
+    def test_a_template_unit_is_recognised_too(self):
+        status = "     Loaded: loaded (/etc/systemd/system/printlab@1.service; disabled; vendor preset: enabled)\n"
+        path = ug.unit_path_from_status(status)
+        assert path == Path("/etc/systemd/system/printlab@1.service")
+
+    def test_no_loaded_line_gives_none(self):
+        assert ug.unit_path_from_status("Active: inactive\n") is None
+        assert ug.unit_path_from_status("") is None

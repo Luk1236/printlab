@@ -200,6 +200,19 @@ class SmartPlugResponse(SmartPlugBase):
     created_at: datetime
     updated_at: datetime
 
+    # T8h-02: the response model inherits these secrets from SmartPlugBase, so
+    # every SMART_PLUGS_READ holder used to receive the Tasmota stairway
+    # password, the REST plug's Authorization headers and the username in API
+    # cleartext. They stay on the *write* schemas (create/update) only — the
+    # update route treats an empty string as "leave unchanged", so a client that
+    # round-trips a masked or blank value can no longer wipe them by accident.
+    # They are excluded from serialisation (not deleted): `from_attributes`
+    # populates them from the ORM row, but `model_dump()` and FastAPI's
+    # response rendering drop them, so no route built on this model echoes them.
+    username: str | None = Field(default=None, exclude=True)
+    password: str | None = Field(default=None, exclude=True)
+    rest_headers: str | None = Field(default=None, exclude=True)
+
     class Config:
         from_attributes = True
 

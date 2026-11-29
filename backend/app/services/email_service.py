@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
-import re
 import secrets
 import smtplib
 import string
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.notification_template import NotificationTemplate
 from backend.app.models.settings import Settings
 from backend.app.schemas.auth import SMTPSettings
+from backend.app.services.notification_utils import clean_header_value, render_template_text
 
 logger = logging.getLogger(__name__)
 
@@ -74,19 +75,12 @@ async def get_notification_template(db: AsyncSession, event_type: str) -> Notifi
 def render_template(template_str: str, variables: dict[str, Any]) -> str:
     """Render a template string with variables.
 
-    Args:
-        template_str: Template string with {variable} placeholders
-        variables: Dictionary of variables to substitute
-
-    Returns:
-        Rendered template string
+    Die Ein-Durchgang-Regel und der Platzhalter-Regex liegen zentral in
+    ``notification_utils.render_template_text`` (T8e-11: die drei Renderer
+    in Service/E-Mail/Vorschau konsolidiert; Werte können keine späteren
+    Platzhalter mehr füllen).
     """
-    result = template_str
-    for key, value in variables.items():
-        result = result.replace("{" + key + "}", str(value) if value is not None else "")
-    # Remove any remaining unreplaced placeholders (case-insensitive, alphanumeric + underscore)
-    result = re.sub(r"\{[a-zA-Z0-9_]+\}", "", result)
-    return result
+    return render_template_text(template_str, variables)
 
 
 async def get_smtp_settings(db: AsyncSession) -> SMTPSettings | None:
@@ -203,9 +197,9 @@ def send_email(
         # multipart/related wraps multipart/alternative so the inline image
         # travels with the HTML part without becoming a visible attachment.
         msg = MIMEMultipart("related")
-        msg["From"] = f"{smtp_settings.smtp_from_name} <{smtp_settings.smtp_from_email}>"
-        msg["To"] = to_email
-        msg["Subject"] = subject
+        msg["From"] = clean_header_value(f"{smtp_settings.smtp_from_name} <{smtp_settings.smtp_from_email}>")
+        msg["To"] = clean_header_value(to_email)
+        msg["Subject"] = clean_header_value(subject)
 
         alt = MIMEMultipart("alternative")
         alt.attach(MIMEText(body_text, "plain"))
@@ -218,9 +212,9 @@ def send_email(
         msg.attach(img)
     else:
         msg = MIMEMultipart("alternative")
-        msg["From"] = f"{smtp_settings.smtp_from_name} <{smtp_settings.smtp_from_email}>"
-        msg["To"] = to_email
-        msg["Subject"] = subject
+        msg["From"] = clean_header_value(f"{smtp_settings.smtp_from_name} <{smtp_settings.smtp_from_email}>")
+        msg["To"] = clean_header_value(to_email)
+        msg["Subject"] = clean_header_value(subject)
 
         # Attach plain text part
         msg.attach(MIMEText(body_text, "plain"))
@@ -239,22 +233,27 @@ def send_email(
             if not smtp_settings.smtp_username:
                 raise ValueError("SMTP username is required when authentication is enabled")
 
+        # Der andere SMTP-Pfad (notification_service._send_email) läuft mit
+        # 30 s (#2572). Hier standen 10 s — ein langweilendes Relay wirft
+        # deshalb Welcome-/Reset-Mails weg, wo der Meldungspfad zustellt.
+        smtp_timeout = 30
+
         if security == "ssl":
             # Direct SSL connection (typically port 465)
-            with smtplib.SMTP_SSL(smtp_settings.smtp_host, smtp_settings.smtp_port, timeout=10) as server:
+            with smtplib.SMTP_SSL(smtp_settings.smtp_host, smtp_settings.smtp_port, timeout=smtp_timeout) as server:
                 if auth_enabled and smtp_settings.smtp_password and smtp_settings.smtp_username:
                     server.login(smtp_settings.smtp_username, smtp_settings.smtp_password)
                 server.send_message(msg)
         elif security == "starttls":
             # STARTTLS upgrade (typically port 587)
-            with smtplib.SMTP(smtp_settings.smtp_host, smtp_settings.smtp_port, timeout=10) as server:
+            with smtplib.SMTP(smtp_settings.smtp_host, smtp_settings.smtp_port, timeout=smtp_timeout) as server:
                 server.starttls()
                 if auth_enabled and smtp_settings.smtp_password and smtp_settings.smtp_username:
                     server.login(smtp_settings.smtp_username, smtp_settings.smtp_password)
                 server.send_message(msg)
         else:
             # No encryption (typically port 25) - use with caution
-            with smtplib.SMTP(smtp_settings.smtp_host, smtp_settings.smtp_port, timeout=10) as server:
+            with smtplib.SMTP(smtp_settings.smtp_host, smtp_settings.smtp_port, timeout=smtp_timeout) as server:
                 if auth_enabled and smtp_settings.smtp_password and smtp_settings.smtp_username:
                     server.login(smtp_settings.smtp_username, smtp_settings.smtp_password)
                 server.send_message(msg)
@@ -675,14 +674,19 @@ async def send_user_print_notification(
 """
 
     try:
-        send_email(
+        # T8e-05: smtplib ist synchron — ein wedges Relay hält den Event-Loop
+        # fest, während der #2572-Fix in notification_service._send_email den
+        # Versand schon in einen Worker-Thread verlagert hat. Dieselbe
+        # Konstruktion an dieser (und jeder weiteren async) Aufrufstelle.
+        await asyncio.to_thread(
+            send_email,
             smtp_settings,
             user_email,
             subject,
             text_body,
             html_body,
-            image_data=image_data if inline_photo else None,
-            image_cid="printlab-user-print-photo",
+            image_data if inline_photo else None,
+            "printlab-user-print-photo",
         )
         logger.info("Sent %s notification email to %s", event_type, user_email)
     except Exception as e:

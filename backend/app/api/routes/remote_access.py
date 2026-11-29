@@ -129,7 +129,11 @@ async def slicer(
 @router.post("/disable")
 async def disable(
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+    db: AsyncSession = Depends(get_db),
 ):
+    """Freigabe beenden und Dienst stoppen — wie die übrigen Fernzugriff-Endpunkte
+    nur mit eingeschalteter Anmeldung (T8g-14: die Route brach die Konvention)."""
+    await _require_auth(db)
     result = await remote_access.disable()
     audit_log.record("remote_access_disable", True, "")
     return result

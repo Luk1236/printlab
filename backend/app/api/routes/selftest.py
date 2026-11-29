@@ -6,9 +6,7 @@ wollen, und eine Probefrage an das Modell des Assistenten.
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,11 +21,17 @@ from backend.app.services.print_scheduler import scheduler as print_scheduler
 from backend.app.services.printer_manager import printer_manager
 
 router = APIRouter(prefix="/selftest", tags=["selftest"])
-_lock = asyncio.Lock()
+
+# Läuft gerade eine Prüfung? Geprüft und gesetzt in derselben await-freien Region (T8f-15): Ein
+# asyncio.Lock mit Locked-Prüfung außerhalb lässt zwei gleichzeitige POSTs nacheinander durch —
+# mit einem plain bool auf einem Event-Loop und keiner Suspensions-Point zwischen Lesen und
+# Schreiben kann die zweite Anfrage das Fenster nicht mehr durchrutschen.
+_selftest_running = False
 
 
 def _guard_state() -> str:
-    unit = Path.home() / ".config" / "systemd" / "user" / "printlab.service"
+    """Unit ohne hartkodierte Pfad-Annahme ermitteln (T8f-17), dann den Eintrag im Unit-File prüfen."""
+    unit = update_guard.discover_user_unit()
     if not unit.is_file():
         return "no_unit"
     return "ok" if update_guard.guard_in_unit(unit) else "missing"
@@ -51,9 +55,13 @@ async def run_selftest(
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ):
     """Alle Prüfungen einmal ausführen (mit Probemeldung und Probefrage); Texte in der Sprache der Anfrage."""
-    if _lock.locked():
+    global _selftest_running
+    # Atomar „setzen, wenn untätig“ (T8f-15): ein zweiter Parallel-Lauf bekommt 429, statt hinter
+    # dem ersten Lauf unsichtbar zu warten und dann doppelt Probemeldung und Probefrage loszuschicken.
+    if _selftest_running:
         raise HTTPException(429, "Die Systemprüfung läuft bereits.")
-    async with _lock:
+    _selftest_running = True
+    try:
         deps = selftest.Deps(
             db=db,
             data_dir=settings.base_dir,
@@ -73,3 +81,5 @@ async def run_selftest(
         )
         language = "en" if wants_english(request.headers.get("accept-language")) else "de"
         return await selftest.run(deps, language)
+    finally:
+        _selftest_running = False

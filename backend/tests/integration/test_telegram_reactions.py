@@ -87,6 +87,22 @@ async def poller(test_engine):
     await p.aclose()
 
 
+@pytest.fixture(autouse=True)
+def state_writes_use_the_test_database(monkeypatch, test_engine, tmp_path):
+    """Die Zustell-Schreibpfade (Status/Log/Digest, T8e-04) öffnen eigene
+    Sessions über ``core.database.async_session`` — ohne Patch landen die im
+    Schema-losen Throwaway der App statt im Test-Database. Außerdem bekommt
+    jeder Test eine frische Offsets-Datei (T8e-08), sonst liest der Poller
+    die Offsets des Vorgängertests."""
+    from backend.app.services import telegram_reactions as reactions_module
+
+    monkeypatch.setattr(
+        "backend.app.core.database.async_session",
+        async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False),
+    )
+    monkeypatch.setattr(reactions_module, "OFFSETS_FILE", tmp_path / "telegram_update_offsets.json")
+
+
 def _track(poller: TelegramReactionPoller, *providers, token: str = BOT_TOKEN):
     """What sync() would record for these providers, without starting a task."""
     poller._providers.setdefault(token, set()).update(p.id for p in providers)

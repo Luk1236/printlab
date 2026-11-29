@@ -3,6 +3,8 @@
 Tests the full request/response cycle for /api/v1/discovery/ endpoints.
 """
 
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 from httpx import AsyncClient
 
@@ -96,8 +98,23 @@ class TestDiscoveryAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_start_subnet_scan(self, async_client: AsyncClient):
-        """Verify subnet scan can be started."""
+    async def test_start_subnet_scan(self, async_client: AsyncClient, monkeypatch):
+        """Verify subnet scan can be started (nur lokal gebunden, T8g-20)."""
+        from unittest.mock import MagicMock
+
+        from backend.app.api.routes import discovery as disc_route
+
+        # Die Bindung an lokale Netze decouplen, damit die Suite ohne
+        # Annahmen über die echte Netzwerkumgebung des Rechners läuft.
+        monkeypatch.setattr(
+            disc_route,
+            "get_network_interfaces",
+            lambda: [{"name": "test0", "subnet": "192.168.1.0/24"}],
+        )
+        scanner = MagicMock(is_running=False, progress=(0, 0))
+        scanner.scan_subnet = AsyncMock()
+        monkeypatch.setattr(disc_route, "subnet_scanner", scanner)
+
         response = await async_client.post(
             "/api/v1/discovery/scan",
             json={"subnet": "192.168.1.0/30", "timeout": 0.1},  # Small subnet for testing
@@ -108,6 +125,11 @@ class TestDiscoveryAPI:
         assert "running" in data
         assert "scanned" in data
         assert "total" in data
+
+        # Ein fremdes Netz wird abgelehnt (T8g-20): der Scan-Endpunkt ist kein
+        # Port-Scanner für geroutete Netze mehr.
+        foreign = await async_client.post("/api/v1/discovery/scan", json={"subnet": "10.99.99.0/24", "timeout": 0.1})
+        assert foreign.status_code == 403
 
     @pytest.mark.asyncio
     @pytest.mark.integration

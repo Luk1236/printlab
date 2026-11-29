@@ -171,18 +171,30 @@ async def status() -> dict[str, Any]:
         backend, "off"
     )
     if info["state"] == "connected":
+        # T8g-13: Eine GET-Statusabfrage mit Netzwerkänderung („Freigabe
+        # angewandt") war in der Diagnose unlesbar. status() ist jetzt eine
+        # nebenebenwirkungsfreie reine Lesefunktion: sie meldet nur, ob die
+        # Freigabe steht. Die Wiederherstellung leistet ``ensure_serving()``,
+        # das nur ausdrücklich gerufen wird (Autostart).
         try:
             _, served = await _ts("serve", "status", timeout=15)
             info["serving"] = "tcp://" in served or "TCP" in served or "|--" in served
-            if not info["serving"] and info["enabled"]:
-                target_port = int(cfg.get("port") or 8000)
-                await share(target_port)
-                if target_port != 8080:
-                    await _ts("serve", "--bg", "--tcp=8080", f"tcp://localhost:{target_port}", timeout=15)
-                info["serving"] = True
         except RemoteAccessError:
             pass
     return info
+
+
+async def ensure_serving() -> bool:
+    """Stellt die Freigabe des PrintLab-Ports wieder her, falls sie verloren ist.
+
+    Explizit gerufen (Autostart) statt implizit in der Statusabfrage (T8g-13).
+    """
+    cfg = _read_config()
+    target_port = int(cfg.get("port") or 8000)
+    await share(target_port)
+    if target_port != 8080:
+        await _ts("serve", "--bg", "--tcp=8080", f"tcp://localhost:{target_port}", timeout=15)
+    return True
 
 
 # --- Installation ----------------------------------------------------------------------------------------
@@ -217,7 +229,9 @@ async def install() -> str:
                     raise RemoteAccessError("Tailscale-Download ist unerwartet groß.")
     if digest.hexdigest() != expected:
         raise RemoteAccessError("Prüfsumme des Tailscale-Downloads stimmt nicht — abgebrochen.")
-    _extract(body.getvalue())
+    # T8g-13: Tar-Parsen/Entpacken (bis 120 MB Archiv) blockiert den Event-Loop
+    # für Sekunden — die Arbeit läuft im Thread-Worker.
+    await asyncio.to_thread(_extract, body.getvalue())
     return name.split("_")[1]
 
 
@@ -269,12 +283,14 @@ async def start_daemon() -> None:
     raise RemoteAccessError("tailscaled ist nicht rechtzeitig bereit geworden.")
 
 
-def stop_daemon() -> None:
+async def stop_daemon() -> None:
+    """tailscaled beenden (T8g-13): das blockierende ``wait()`` (bis 5 s) läuft
+    im Thread-Worker, statt den Event-Loop anzuhalten."""
     global _daemon
     if _daemon_running():
         _daemon.terminate()
         try:
-            _daemon.wait(timeout=5)
+            await asyncio.to_thread(_daemon.wait, 5)
         except subprocess.TimeoutExpired:
             _daemon.kill()
     _daemon = None
@@ -362,7 +378,7 @@ async def disable() -> dict[str, Any]:
         await _ts("down", timeout=20)
     except RemoteAccessError:
         pass
-    stop_daemon()
+    await stop_daemon()
     _write_config({"enabled": False, "slicer": False, "https": False})
     return await status()
 
@@ -375,12 +391,12 @@ async def autostart() -> None:
     try:
         await start_daemon()
         await asyncio.sleep(1)
+        target_port = int(config.get("port") or 8000)
         current = await status()
         if current["state"] == "connected":
-            target_port = int(config.get("port") or 8000)
-            await share(target_port)
-            if target_port != 8080:
-                await _ts("serve", "--bg", "--tcp=8080", f"tcp://localhost:{target_port}", timeout=15)
+            # Wiederherstellung explizit (ensure_serving, T8g-13), nicht als
+            # Nebenwirkung der Statusabfrage.
+            await ensure_serving()
             if config.get("slicer"):
                 await share_slicer()
             if config.get("https"):

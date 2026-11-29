@@ -64,6 +64,63 @@ SPOOLS_PATH = "spools/inventory.json"
 SPOOL_USAGE_PATH = "spools/usage_history.json"
 ARCHIVES_PATH = "archives/print_history.json"
 
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    """Numerischer Kern einer Version für größer/kleiner (best effort; leer für unlesbar).
+
+    Vorab-Kennzeichen (``2.0.58b1``) gelten auf derselben Basis als gleich alt — nur wirklich
+    neuere Basisversionen werden abgewiesen.
+    """
+    text = str(version).strip().lstrip("v")
+    match = re.match(r"(\d+(?:\.\d+)*)", text)
+    if not match:
+        return ()
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
+def _tuple_newer(candidate: tuple[int, ...], reference: tuple[int, ...]) -> bool:
+    """True, wenn ``candidate`` strikt größer als ``reference`` ist (kürzere Tupel wie 0 aufgelöst)."""
+    length = min(len(candidate), len(reference))
+    for left, right in zip(candidate[:length], reference[:length], strict=True):
+        if left != right:
+            return left > right
+    return len(candidate) > len(reference) and any(candidate[len(reference) :])
+
+
+def backup_version_conflicts(metadata) -> str:
+    """Abweisungstext, wenn der Sicherungsstand von einer neueren PrintLab-Version stammt (T8f-16), sonst "".
+
+    ``preview`` zeigte ``metadata.version`` nur an — der volle Restore schrieb still in ein Schema,
+    das sich seit der Sicherung geändert hat. Das Raster wie beim ZIP-Restore
+    (``check_backup_schema_compatible``): ablehnen, nichts anfassen, die installierte Version
+    nennen. Sicherungen **ohne** ``version`` (vor dem Metadatum) laufen durch — dieselbe Toleranz
+    wie beim Manifest. Ältere Sicherungen bleiben restorierbar; die Kategorien-Mapper übersetzen
+    bekannte Felder mit Defaults.
+    """
+    from backend.app.core.config import APP_VERSION
+
+    if not isinstance(metadata, dict):
+        return ""
+    version = str(metadata.get("version") or "").strip()
+    if not version:
+        return ""
+    made_by = _version_tuple(version)
+    installed = _version_tuple(APP_VERSION)
+    if not made_by or not installed:
+        logger.info(
+            "Restore-Version unvergleichbar (Sicherung %s, Installation %s) — durchgelassen", version, APP_VERSION
+        )
+        return ""
+    if _tuple_newer(made_by, installed):
+        return (
+            f"Diese Sicherung wurde von PrintLab {version} geschrieben; installiert ist {APP_VERSION} — der "
+            "Inhalt passt zum Schema dieses neueren Standes und wird nicht in die ältere Installation "
+            "geschrieben. Diese Instanz auf die Version anheben oder einen Sicherungsstand aus einer "
+            "älteren Version wählen. Es wurde nichts verändert."
+        )
+    return ""
+
+
 # kprofiles/{printer_serial}/{nozzle_diameter}.json
 _KPROFILE_PATH_RE = re.compile(r"^kprofiles/([^/]+)/([^/]+)\.json$")
 
@@ -860,6 +917,10 @@ class GitHubRestoreService:
         available: list[str] = tree.get("paths") or []
 
         wanted: list[str] = []
+        if METADATA_PATH in available:
+            # Das Metadatum gehört immer dazu — der Restore lehnt Sicherungen aus neueren
+            # PrintLab-Versionen ab, bevor irgendein Key geschrieben wird (T8f-16).
+            wanted.append(METADATA_PATH)
         for category in categories:
             wanted.extend(self._category_paths(category, available))
         if not wanted:
@@ -880,6 +941,10 @@ class GitHubRestoreService:
         parsed, bad = self._parse_json_files(fetched.get("files") or {})
         if bad:
             return {}, f"Backup contains unreadable JSON: {', '.join(sorted(bad))}"
+        version_conflict = backup_version_conflicts(parsed.get(METADATA_PATH))
+        if version_conflict:
+            logger.warning("Restore-Abbruch wegen Metadatum-Version: %s", version_conflict)
+            return {}, version_conflict
         return parsed, ""
 
     async def _apply(

@@ -168,6 +168,9 @@ _PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/webhook/printer/{printer_id}/start"),
         ("POST", "/api/v1/webhook/printer/{printer_id}/stop"),
         ("POST", "/api/v1/webhook/queue/add"),
+        # GET /webhook/signature-secret (T8e-13): auth lives in _webhook_api_key —
+        # the HMAC secret only ever leaves on the key holder's own channel.
+        ("GET", "/api/v1/webhook/signature-secret"),
         # ---- Static / SPA routes (not user data) ----
         ("GET", "/"),
         ("GET", "/manifest.json"),

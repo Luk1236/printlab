@@ -181,7 +181,10 @@ async def get_logs(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_READ),
 ):
     """Get recent application log entries with optional filtering."""
-    entries, total_lines = read_log_entries(limit=limit, level_filter=level, search=search)
+    # T8h-06: read_log_entries reads the whole file with readlines() and parses
+    # backwards — potentially seconds of blocking I/O on the Pi. Run it in a
+    # worker thread so MQTT callbacks and websocket pushes keep running.
+    entries, total_lines = await asyncio.to_thread(read_log_entries, limit=limit, level_filter=level, search=search)
 
     return LogsResponse(
         entries=entries,
@@ -200,8 +203,8 @@ async def clear_logs(
     if log_file.exists():
         try:
             # Truncate the file instead of deleting (keeps file handles valid)
-            with open(log_file, "w", encoding="utf-8") as f:
-                f.write("")
+            # T8h-06: the write runs off the event loop like the other log I/O.
+            await asyncio.to_thread(_truncate_log_file)
             logger.info("Log file cleared by user")
             return {"message": "Logs cleared successfully"}
         except Exception as e:
@@ -209,6 +212,13 @@ async def clear_logs(
             raise HTTPException(status_code=500, detail="Failed to clear logs. Check server logs for details.")
 
     return {"message": "Log file does not exist"}
+
+
+def _truncate_log_file() -> None:
+    """Truncate the live log file (sync worker for the clear-logs route, T8h-06)."""
+    log_file = settings.log_dir / "printlab.log"
+    with open(log_file, "w", encoding="utf-8") as f:
+        f.write("")
 
 
 def _sanitize_path(path: str) -> str:
@@ -651,10 +661,24 @@ async def _check_url_reachable(url: str, timeout: float = 2.0) -> bool | None:
     """Single HEAD/GET ping with a short timeout. Returns None if URL is empty."""
     if not url or not url.strip():
         return None
+    # T8h-13: settings-fed URLs go out through the same LAN-service guard the
+    # rest of the outbound calls use; a blocked URL reports as None (looks
+    # "not configured" in the bundle, i.e. a settings mistake to fix) instead
+    # of probing wherever the setting happens to point.
+    from backend.app.api.routes._url_safety import assert_safe_lan_service_url
+
+    try:
+        assert_safe_lan_service_url(url, label="slicer/sidecar probe URL")
+    except ValueError:
+        logger.warning("Probe blocked by URL safety policy: %s", url)
+        return None
     try:
         import httpx
 
-        async with httpx.AsyncClient(timeout=timeout, verify=False) as client:  # nosec B501 — local sidecars often use self-signed; this is a reachability/health probe only, no secrets are sent
+        # T8h-13: verify=False removed. Self-signed local sidecars now show as
+        # "unreachable" — that is the deliberate TLS failure being surfaced,
+        # not a network problem; ship a proper CA or accept the finding.
+        async with httpx.AsyncClient(timeout=timeout) as client:
             r = await client.get(url, follow_redirects=False)
             # Anything that returned a status code counts as reachable, even 404
             # (the API server is up, just the path was wrong) — separates network
@@ -678,11 +702,20 @@ async def _fetch_slicer_health(url: str, timeout: float = 2.0) -> dict | None:
     """
     if not url or not url.strip():
         return None
+    # T8h-13: same LAN-service guard as every other outbound URL.
+    from backend.app.api.routes._url_safety import assert_safe_lan_service_url
+
+    try:
+        assert_safe_lan_service_url(url, label="slicer/sidecar probe URL")
+    except ValueError:
+        logger.warning("Slicer health probe blocked by URL safety policy: %s", url)
+        return None
     health_url = url.rstrip("/") + "/health"
     try:
         import httpx
 
-        async with httpx.AsyncClient(timeout=timeout, verify=False) as client:  # nosec B501 — local sidecars often use self-signed; this is a reachability/health probe only, no secrets are sent
+        # T8h-13: certificate verification is on (verify=False removed).
+        async with httpx.AsyncClient(timeout=timeout) as client:
             r = await client.get(health_url, follow_redirects=False)
             if r.status_code != 200:
                 return {"reachable": True, "version": None}
@@ -1266,6 +1299,40 @@ async def _collect_support_info() -> dict:
     return info
 
 
+# T8h-01: the plug drivers log user-controlled URLs, and REST plug endpoints
+# routinely carry credentials in the query string (Shelly: `.../rpc?auth=...`,
+# openHAB-style `?token=`/`?apikey=`) or in an Authorization header value. The
+# shared log sanitizer redacts `user:pass@host` already, but not query keys and
+# not header values — so a plug's access token reached the log file and from
+# there every bug-report log extract and support bundle unmasked. These extra
+# passes close that; the live-log side implements the same shape in
+# ``rest_smart_plug.mask_url`` (kept separate — log_reader.py is outside this
+# change's file budget, noted in the T8h report).
+_BUNDLE_QUERY_CREDENTIALS_PATTERN = re.compile(
+    r"(?i)([?&](?:password|passwd|user_pass|token|key|secret|authorization|auth|apikey|api_key|access_code|accesscode)=)[^&\s'\"]+"
+)
+# JSON-ish `"Authorization": "Bearer …"` / `"token": "…"` key–string pairs
+# (rest_headers are stored as a JSON object and logged in some paths).
+_BUNDLE_JSON_SECRET_PATTERN = re.compile(
+    r'(?i)("(?:password|passwd|token|secret|authorization|apikey|api_key|access_code)"\s*:\s*)"[^"]*"'
+)
+# Header-style `Authorization: Bearer …` / `Authorization = …` values.
+_BUNDLE_AUTH_HEADER_PATTERN = re.compile(r"(?i)\b(authorization\s*[:=]\s*)(bearer\s+)?[^\s\",}]+")
+
+
+def _mask_query_credentials(content: str) -> str:
+    """Replace credential-bearing query strings and header values with `***`."""
+    content = _BUNDLE_QUERY_CREDENTIALS_PATTERN.sub(r"\1***", content)
+    content = _BUNDLE_JSON_SECRET_PATTERN.sub(r'\1"***"', content)
+    content = _BUNDLE_AUTH_HEADER_PATTERN.sub(r"\1***", content)
+    return content
+
+
+def _sanitize_bundle_log_text(content: str, sensitive_strings: dict[str, str] | None = None) -> str:
+    """Bundle log sanitizing: query/header credentials first, then the shared pass."""
+    return sanitize_log_content(_mask_query_credentials(content), sensitive_strings)
+
+
 def _get_log_content(max_bytes: int = 10 * 1024 * 1024, sensitive_strings: dict[str, str] | None = None) -> bytes:
     """Get recent log content, limited to max_bytes from the end.
 
@@ -1313,8 +1380,8 @@ def _get_log_content(max_bytes: int = 10 * 1024 * 1024, sensitive_strings: dict[
 
     content = "".join(reversed(chunks))
 
-    # Sanitize sensitive data
-    content = sanitize_log_content(content, sensitive_strings)
+    # Sanitize sensitive data (T8h-01: plus the query/header credential pass)
+    content = _sanitize_bundle_log_text(content, sensitive_strings)
     return content.encode("utf-8")
 
 
@@ -1390,7 +1457,7 @@ def _sanitize_push_status_values(node, sensitive_strings: dict[str, str]):
     the output always parses. Keys are structural and never rewritten.
     """
     if isinstance(node, str):
-        return sanitize_log_content(node, sensitive_strings)
+        return _sanitize_bundle_log_text(node, sensitive_strings)
     if isinstance(node, dict):
         return {k: _sanitize_push_status_values(v, sensitive_strings) for k, v in node.items()}
     if isinstance(node, list | tuple):
@@ -1401,7 +1468,23 @@ def _sanitize_push_status_values(node, sensitive_strings: dict[str, str]):
         return node
     # Anything else (datetime, Decimal, …) would be stringified by json.dumps'
     # ``default=str`` *after* this pass and so escape sanitisation entirely.
-    return sanitize_log_content(str(node), sensitive_strings)
+    return _sanitize_bundle_log_text(str(node), sensitive_strings)
+
+
+def _read_recent_logs_masked(max_lines: int, sensitive_strings: dict[str, str]) -> str:
+    """Read the tail of the log file and sanitize it — sync, run via to_thread (T8h-06)."""
+    log_file = settings.log_dir / "printlab.log"
+    if not log_file.exists():
+        return ""
+
+    try:
+        content = log_file.read_text(encoding="utf-8", errors="replace")
+        lines = content.splitlines()
+        recent = "\n".join(lines[-max_lines:])
+        return _sanitize_bundle_log_text(recent, sensitive_strings)
+    except Exception:
+        logger.debug("Failed to read logs for bug report", exc_info=True)
+        return ""
 
 
 async def _get_recent_sanitized_logs(max_lines: int = 200) -> str:
@@ -1410,19 +1493,9 @@ async def _get_recent_sanitized_logs(max_lines: int = 200) -> str:
     async with async_session() as db:
         sensitive_strings = await collect_sensitive_strings(db)
 
-    log_file = settings.log_dir / "printlab.log"
-    if not log_file.exists():
-        return ""
-
-    # Read last portion of log file
-    try:
-        content = log_file.read_text(encoding="utf-8", errors="replace")
-        lines = content.splitlines()
-        recent = "\n".join(lines[-max_lines:])
-        return sanitize_log_content(recent, sensitive_strings)
-    except Exception:
-        logger.debug("Failed to read logs for bug report", exc_info=True)
-        return ""
+    # T8h-06: the full-file read (+ UTF-8 decode) used to run right on the
+    # event loop; the bundle's own log gatherer already goes through a thread.
+    return await asyncio.to_thread(_read_recent_logs_masked, max_lines, sensitive_strings)
 
 
 @router.get("/bundle")

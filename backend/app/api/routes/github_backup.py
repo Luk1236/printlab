@@ -1,8 +1,10 @@
 """API routes for GitHub profile backup."""
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import delete, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,7 +30,7 @@ from backend.app.schemas.github_backup import (
     ProviderType,
     RestoreCategory,
 )
-from backend.app.services.github_backup import github_backup_service
+from backend.app.services.github_backup import github_backup_service, scrub_credential_remotes
 from backend.app.services.github_restore import github_restore_service
 
 logger = logging.getLogger(__name__)
@@ -170,6 +172,19 @@ def _config_to_response(config: GitHubBackupConfig) -> dict:
     }
 
 
+class GitHubTestConnectionRequest(BaseModel):
+    """Zugangsdaten für den Verbindungstest — nur im JSON-Body (T8f-05).
+
+    Das PAT darf nicht per Query-Parameter laufen: uvicorn-Access-Logs, Proxy-Ketten und der
+    Verlauf der Settings-Seite speichern den Query-String wörtlich. Die alte Query-Form antwortet
+    mit 422 (Body-Pflicht), damit das Token in keinem Request-Log mehr auftaucht.
+    """
+
+    repo_url: str
+    token: str
+    provider: ProviderType = ProviderType.GITHUB
+
+
 @router.get("/config", response_model=GitHubBackupConfigResponse | None)
 async def get_config(
     db: AsyncSession = Depends(get_db),
@@ -258,6 +273,9 @@ async def save_config(
     await db.commit()
     await db.refresh(config)
 
+    # Credentials angelegt/rotiert: alte Zugangs-URL-Abzüge aus dem lokalen git-Satz weg (T8f-14, minimal).
+    await asyncio.to_thread(scrub_credential_remotes)
+
     return _config_to_response(config)
 
 
@@ -319,6 +337,10 @@ async def update_config(
     await db.refresh(config)
 
     logger.info("Updated GitHub backup config: %s", config.repository_url)
+    if target_changed:
+        # Token rotiert oder Ziel gewechselt: alte Zugangs-URL-Abzüge aus dem lokalen git-Satz weg
+        # (T8f-14, minimal).
+        await asyncio.to_thread(scrub_credential_remotes)
 
     return _config_to_response(config)
 
@@ -339,19 +361,34 @@ async def delete_config(
     await db.commit()
 
     logger.info("Deleted GitHub backup config")
+    # Konfig samt Zugangsdaten entfernt: alte URL-Abzüge aus dem lokalen git-Satz miträumen.
+    await asyncio.to_thread(scrub_credential_remotes)
 
     return {"message": "Configuration deleted"}
 
 
 @router.post("/test", response_model=GitHubTestConnectionResponse)
 async def test_connection(
-    repo_url: str = Query(..., description="Repository URL"),
-    token: str = Query(..., description="Personal Access Token"),
-    provider: ProviderType = Query(default=ProviderType.GITHUB, description="Git provider key"),
+    payload: GitHubTestConnectionRequest,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.GITHUB_BACKUP),
 ):
-    """Test Git provider connection with provided credentials."""
-    result = await github_backup_service.test_connection(repo_url, token, provider=provider)
+    """Test Git provider connection with provided credentials.
+
+    Das Personal Access Token kommt ausschließlich im JSON-Body (T8f-05) — die alte Query-Form
+    (``?token=…``) antwortet mit 422 statt stiller Kompatibilität. Die Repository-URL ist ein
+    ausgehender Abruf (Gitea/Forgejo leiten ihre API-Basis davon ab) und wird deshalb vor dem
+    Dienstkontakt wie beim Konfig-Speichern gegen den URL-Schutz geprüft.
+    """
+    from backend.app.api.routes._url_safety import assert_safe_lan_service_url
+
+    try:
+        assert_safe_lan_service_url(payload.repo_url, label="Repository URL")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    result = await github_backup_service.test_connection(
+        payload.repo_url, payload.token, provider=payload.provider.value
+    )
     return GitHubTestConnectionResponse(**result)
 
 

@@ -575,6 +575,9 @@ class TestUpdatesAPI:
         with (
             patch.object(updates_module, "_is_ha_addon", return_value=False),
             patch.object(updates_module, "_is_docker_environment", return_value=False),
+            # Downgrade-Guard (T8f-03): mit v0.2.4b1 gegen die Installationsversion 2.0.58 würde
+            # die Route 409 sagen; die Versionslage dieser Tests ist 0.2.3 → 0.2.4b1.
+            patch.object(updates_module, "PRINTLAB_VERSION", "0.2.3"),
             patch.object(updates_module, "_perform_update", side_effect=fake_perform_update),
             patch.object(updates_module, "_discover_target_release", side_effect=fake_discover),
         ):
@@ -611,6 +614,199 @@ class TestUpdatesAPI:
         body = response.json()
         assert body["success"] is False
         assert "release" in body["message"].lower()
+
+    @pytest.mark.asyncio
+    async def test_apply_update_refuses_a_concurrent_second_start(self, async_client: AsyncClient):
+        """T8f-02: zwei gleichzeitige Apply-Aufrufe — der zweite wartet nicht durch die
+        Release-Discovery und startet kein zweites _perform_update, sondern bekommt 409."""
+        import asyncio
+
+        from backend.app.api.routes import updates as updates_module
+
+        updates_module._update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+        captured: list[str] = []
+
+        async def slow_discover(_db):
+            # Genau das Fenster des alten Races: erster POST wartet in der Discovery,
+            # der zweite käme dort durch — unter der Sperre sieht er aber „läuft“.
+            await asyncio.sleep(0.1)
+            return "v0.2.4b1"
+
+        async def fake_perform_update(target_ref):
+            captured.append(target_ref)
+
+        with (
+            patch.object(updates_module, "_is_ha_addon", return_value=False),
+            patch.object(updates_module, "_is_docker_environment", return_value=False),
+            patch.object(updates_module, "_is_windows_installer_install", return_value=False),
+            patch.object(updates_module, "PRINTLAB_VERSION", "0.2.3"),
+            patch.object(updates_module, "_perform_update", side_effect=fake_perform_update),
+            patch.object(updates_module, "_discover_target_release", side_effect=slow_discover),
+        ):
+            first, second = await asyncio.gather(
+                async_client.post("/api/v1/updates/apply"),
+                async_client.post("/api/v1/updates/apply"),
+            )
+
+        assert first.status_code == 200 and first.json()["success"] is True
+        assert second.status_code == 409
+        assert second.json()["message"] == "Update already in progress"
+        await asyncio.sleep(0)  # Hintergrund-Task des ersten Laufs darf ansetzen
+        assert captured == ["v0.2.4b1"], f"Genau ein Update-Lauf darf entstehen; gestartet wurden: {captured}"
+
+    @pytest.mark.asyncio
+    async def test_apply_update_refuses_a_downgrade(self, async_client: AsyncClient):
+        """T8f-03: Ziel älter als die installierte Version — ohne Bestätigung 409 mit Meldung,
+        nichts wird gestartet."""
+        from backend.app.api.routes import updates as updates_module
+
+        updates_module._update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+        perform = AsyncMock()
+
+        with (
+            patch.object(updates_module, "_is_ha_addon", return_value=False),
+            patch.object(updates_module, "_is_docker_environment", return_value=False),
+            patch.object(updates_module, "_is_windows_installer_install", return_value=False),
+            patch.object(updates_module, "PRINTLAB_VERSION", "0.2.3"),
+            patch.object(perform, "__call__", AsyncMock()),
+            patch.object(updates_module, "_perform_update", perform),
+            patch.object(updates_module, "_discover_target_release", new_callable=AsyncMock, return_value="v0.0.9"),
+        ):
+            response = await async_client.post("/api/v1/updates/apply")
+
+        assert response.status_code == 409
+        assert "Downgrade" in response.json()["detail"]
+        perform.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_apply_update_allows_a_confirmed_downgrade(self, async_client: AsyncClient):
+        """T8f-03: mit ``allow_downgrade=true`` gilt das Downgrade als bestätigt und läuft an."""
+        from backend.app.api.routes import updates as updates_module
+
+        updates_module._update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+        perform = AsyncMock()
+
+        with (
+            patch.object(updates_module, "_is_ha_addon", return_value=False),
+            patch.object(updates_module, "_is_docker_environment", return_value=False),
+            patch.object(updates_module, "_is_windows_installer_install", return_value=False),
+            patch.object(updates_module, "PRINTLAB_VERSION", "0.2.3"),
+            patch.object(updates_module, "_perform_update", perform),
+            patch.object(updates_module, "_discover_target_release", new_callable=AsyncMock, return_value="v0.0.9"),
+        ):
+            response = await async_client.post("/api/v1/updates/apply?allow_downgrade=true")
+
+        assert response.status_code == 200 and response.json()["success"] is True
+
+    @pytest.mark.asyncio
+    async def test_perform_update_times_out_and_reports_a_clear_failure(self, tmp_path):
+        """T8f-04: ein hängender git-fetch wird nach dem Zeitbudget getötet und der Status geht auf
+        „error“ mit klarer Meldung — nie ewiges „installing“."""
+        import asyncio
+
+        from backend.app.api.routes import updates as updates_module
+        from backend.app.services import update_runner
+
+        app_dir = tmp_path / "app"
+        data_dir = tmp_path / "data"
+        app_dir.mkdir()
+        data_dir.mkdir()
+        (app_dir / "requirements.txt").write_text("fastapi\n")
+
+        hang = {"first": True}
+        killed = []
+
+        async def flaky_communicate():
+            if hang.pop("first", None):
+                await asyncio.sleep(3600)  # hängt; wird vom Zeitbudget abgebrochen
+            return (b"", b"")
+
+        async def hanging_exec(*args, **kwargs):
+            proc = MagicMock()
+            proc.kill = lambda: killed.append(True)
+            proc.returncode = 0
+            if "get-url" in args:
+                # Der Ursprungs-Check muss nicht hängen: nur der fetch soll das Zeitbudget sprengen.
+                proc.communicate = AsyncMock(return_value=(b"git@github.com:x/printlab.git\n", b""))
+                return proc
+            if "set-url" in args or any(step == "am" or step == "abort" for step in args):
+                proc.communicate = AsyncMock(return_value=(b"", b""))
+                return proc
+            proc.communicate = flaky_communicate
+            return proc
+
+        updates_module._update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+        with (
+            patch.object(updates_module.settings, "base_dir", data_dir),
+            patch.object(updates_module.settings, "app_dir", app_dir),
+            patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
+            patch.object(update_runner, "UPDATE_EXEC_TIMEOUT_SECONDS", 0.05),
+            patch.object(updates_module.asyncio, "create_subprocess_exec", side_effect=hanging_exec),
+        ):
+            await updates_module._perform_update("v0.2.4b1")
+
+        status = dict(updates_module._update_status)
+        assert status["status"] == "error", f"Status ist nach demhängenden Schritt: {status}"
+        assert "hängte" in status["error"] or "abgebrochen" in status["error"]
+        assert "0.05" not in status["message"]
+        assert killed, "Der hängende Prozess wurde nicht getötet."
+
+    @pytest.mark.asyncio
+    async def test_perform_update_keeps_git_stderr_out_of_the_status(self, tmp_path):
+        """T8f-11: stderr-Interna eines fehlgeschlagenen fetch landen im Protokoll, nicht im Status."""
+        import asyncio
+
+        from backend.app.api.routes import updates as updates_module
+        from backend.app.services import update_runner
+
+        app_dir = tmp_path / "app"
+        data_dir = tmp_path / "data"
+        app_dir.mkdir()
+        data_dir.mkdir()
+        (app_dir / "requirements.txt").write_text("fastapi\n")
+
+        async def failing_exec(*args, **kwargs):
+            proc = MagicMock()
+            proc.communicate = AsyncMock(
+                return_value=(b"", b"fatal: repository 'https://github.com/x/y.git/' not found\n")
+            )
+            proc.returncode = 1
+            return proc
+
+        updates_module._update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+        with (
+            patch.object(updates_module.settings, "base_dir", data_dir),
+            patch.object(updates_module.settings, "app_dir", app_dir),
+            patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
+            patch.object(updates_module.asyncio, "create_subprocess_exec", side_effect=failing_exec),
+        ):
+            await updates_module._perform_update("v0.2.4b1")
+
+        status = dict(updates_module._update_status)
+        assert status["status"] == "error"
+        assert "not found" not in status["error"], "Git-Interna dürfen nicht an die Oberfläche (T8f-11)"
+        assert "fehlgeschlagen" in status["error"] or "failed" in status["error"].lower()
+
+    @pytest.mark.asyncio
+    async def test_status_surfaces_an_interrupted_update_from_the_marker(self, tmp_path, async_client):
+        """T8f-18: die Marke des Update-Schutzes meldet nach einem Neustart „unterbrochen“ statt idle."""
+        from backend.app.api.routes import updates as updates_module
+        from backend.app.services import update_guard
+
+        updates_module._update_status = {"status": "idle", "progress": 0, "message": "", "error": None}
+        update_guard.write_marker = None  # Sicherheitshalber nicht gebraucht; die Marke wird direkt geschrieben
+        (tmp_path / "update_pending.json").write_text(
+            '{"previous_commit": "abc1234", "previous_version": "1.0.0", "target_ref": "v1.0.1", '
+            '"backup_dir": "update-backups/x", "saved": [], "started_at": "2026-01-01", "starts": 0}',
+            encoding="utf-8",
+        )
+        with (
+            patch.object(updates_module.settings, "base_dir", tmp_path),
+            patch.object(updates_module.update_signature, "policy", return_value={"enforced": False, "reason": None}),
+        ):
+            body = (await async_client.get("/api/v1/updates/status")).json()
+        assert body["status"] == "interrupted"
+        assert body["interrupted_marker"]["target_ref"] == "v1.0.1"
 
     @pytest.mark.asyncio
     async def test_perform_update_runs_pip_in_app_dir_not_data_dir(self, tmp_path):

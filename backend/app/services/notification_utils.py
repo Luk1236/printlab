@@ -8,23 +8,109 @@ Zeilenbudget (``test_file_size_budget.py``).
 """
 
 import logging
+import re
+from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
 
+# Telegram (parse_mode="Markdown", legacy): die Zeichen, die Telegram als
+# Formatierung liest und an denen ein ungewöhnlich benannter Drucker-
+# oder Dateiname die GESAMTE Sendung verwerfen lässt (#T8e-09 — Telegram
+# antwortet mit HTTP 400, die Meldung ist dann weg). "(" / ")" / "!" / "."
+# sind im legacy-Parsen literal — sie brechen keine Sendung; sie zu escapen
+# würde sichtbare Backslashes in jede Meldung schreiben.
+_TELEGRAM_SPECIALS = "_*`[\\"
+_TELEGRAM_UNESCAPE_RE = re.compile(r"\\([" + re.escape(_TELEGRAM_SPECIALS) + r"])")
+
+
 def telegram_markdown_escape(message: str) -> str:
-    """Escape underscores in the message body so Telegram Markdown parsing
-    doesn't break on job names like "A1_plate_8" or error codes like
-    "0300_0001". The title is already wrapped in *bold* markers, so only
-    escape after the first newline. Shared with the reaction poller, which
-    re-sends the stored body when it edits the prompt (#3046)."""
+    """Escape Telegram-Markdown in freigegebenen Textstellen.
+
+    Die erste Zeile (der Titel) bleibt unberührt — dort sitzt die von den
+    Sendestellen gewünschte *fett*-Markierung und der Titel-Template-Text.
+    Der Rest wird jedes legacy-Markdown-Sonderzeichen schützen: Namen wie
+    "A1_plate_8", "*BOM_2*" oder "[backup].gcode" dürfen die Sendung nicht
+    brechen (#T8e-09). Wird dieselbe Funktion auf bereits escapeten Text
+    angewendet (der Reaktions-Poller schickt den gespeicherten Prompt-Körper
+    erneut durch, #3046), wird vorher einmal ab-escapet — die Funktion ist
+    damit gegen Doppel-Escaping idempotent.
+    """
     if "\n" in message:
         title_part, body_part = message.split("\n", 1)
-        body_part = body_part.replace("_", "\\_")
-        return f"{title_part}\n{body_part}"
-    return message
+    else:
+        title_part, body_part = message, ""
+    escaped = _TELEGRAM_UNESCAPE_RE.sub(r"\1", body_part)
+    specials = re.escape(_TELEGRAM_SPECIALS)
+    escaped = re.sub(f"([{specials}])", lambda m: "\\" + m.group(1), escaped)
+    if "\n" in message:
+        return f"{title_part}\n{escaped}"
+    return escaped
+
+
+def clean_header_value(value: str, max_length: int = 998) -> str:
+    """Text für RFC-822-Kopfpositionen (Subject/From/To) säubern (#T8e-11).
+
+    Ein Zeilenumbruch in einem editierbaren Vorlagetitel ist klassische
+    Header-Injection (ein zweiter Kopf, eine weitere Empfängerzeile). CR- und
+    LF-Folgen werden zu einem Leerzeichen zusammengefasst, überlange Kopf-
+    werte auf die RFC-Grenze gestutzt.
+    """
+    cleaned = re.sub(r"[\r\n]+", " ", str(value or "")).strip()
+    return cleaned[:max_length]
+
+
+# Gemeinsamer Platzhalter-Matcher: restliche `{platzhalter}` werden entfernt.
+# Vor T8e-11 erlaubten die drei Renderer verschiedene Zeichenmengen
+# ([a-z_]+ in notification_service und der Vorschau, [a-zA-Z0-9_]+ hier) —
+# ein gemischter Platzhalter blieb dann als sichtbares {X_y}-Fragment stehen.
+_TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{([a-zA-Z0-9_]+)\}")
+
+
+def render_template_text(template_str: str, variables: dict[str, Any]) -> str:
+    """Vorlage in einem Durchgang rendern.
+
+    ``re.sub`` scannt ersetzte Text nicht erneut: ein Variablenwert wie ein
+    Dateiname, der selbst "{printer}" enthält, wird nicht mehr vom späteren
+    Replace nachgeschoben (Kreuzinjektion #T8e-11). Fehlende Variablen
+    werden leer eingefügt.
+    """
+
+    def _replace(match: re.Match) -> str:
+        value = variables.get(match.group(1))
+        return str(value) if value is not None else ""
+
+    return _TEMPLATE_PLACEHOLDER_RE.sub(_replace, template_str or "")
+
+
+def config_int(config: dict, key: str, default: int) -> int:
+    """Zahl aus Provider-Config lesen, ohne den Kanalversand zu sprengen (#T8e-15).
+
+    Vorher lag ``int(config.get("smtp_port", 587))`` außerhalb des try-Blocks:
+    ein nichtnumerischer Port war im Regelversand „irgendeine fehlgeschlagene
+    Meldung“. Fehlt der Wert oder ist er unsinnig, zählt der Default.
+    """
+    raw = config.get(key, default)
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def redact_secret(text: str, secret: str | None, mask: str = "***") -> str:
+    """Ein Geheimnis aus Fehlketten entfernen (#T8e-10).
+
+    Verbindungsaufbaufehler von httpx enthalten die URL — bei Telegram also
+    ``https://api.telegram.org/bot<token>/…`` — und landen über die
+    Testantworten und ``last_error`` im Provider-Management und im Log. Der
+    Reaktions-Poller nennt den Bot nur über ``_bot_label``; der Meldungspfad
+    redigiert die Zeichenketten jetzt gleichermaßen.
+    """
+    if not secret or not text:
+        return text
+    return text.replace(str(secret), mask)
 
 
 def _looks_like_cloudflare_challenge(response: httpx.Response) -> bool:

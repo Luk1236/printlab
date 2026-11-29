@@ -4,6 +4,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
@@ -150,7 +151,15 @@ async def create_ha_sensor(
 
     sensor = PrinterHASensor(**data.model_dump())
     db.add(sensor)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # The duplicate check above is read-then-insert, so a concurrent
+        # create for the same (printer, entity) can get past it — the unique
+        # index is the backstop, and its loser should read like the pre-check
+        # (T8g-09, Muster der Location-Route).
+        await db.rollback()
+        raise HTTPException(400, f"{data.entity_id} is already bound to this printer") from None
     await db.refresh(sensor)
     logger.info("Bound HA entity %s to printer %s as '%s'", sensor.entity_id, sensor.printer_id, sensor.name)
 

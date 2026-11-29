@@ -274,11 +274,57 @@ def apply_restore(data_dir: Path) -> str:
 
 def guard_in_unit(unit_path: Path | None = None) -> bool:
     """True, wenn die systemd-Unit den Update-Schutz (und damit die Wiederherstellung beim Start) enthält."""
-    unit = unit_path or Path.home() / ".config" / "systemd" / "user" / "printlab.service"
+    unit = unit_path or discover_user_unit()
     try:
         return "update_guard.py" in unit.read_text(encoding="utf-8")
     except OSError:
         return False
+
+
+# Der klassische Standort der Pi-Installation; ohne systemctl ist das die beste Vermutung.
+_DEFAULT_UNIT_RELPATH = Path(".config") / "systemd" / "user" / "printlab.service"
+
+
+def discover_user_unit() -> Path:
+    """Unit-Pfad ermitteln, ohne ihn hart zu kodieren (T8f-17).
+
+    ``systemctl --user --no-pager status`` fragen und den Pfad aus der ``Loaded:``-Zeile lesen — auf
+    einem Install mit anderem Unit-Namen (System-Instanz, Template ``printlab@1.service``, den
+    ``backup_path.py`` sogar im cgroup-Kommentar erwähnt) war der bisherige feste Pfad unter
+    ``$HOME`` eine Fehldiagnose (``no_unit`` statt echter Antwort). Ohne systemctl (Windows,
+    Container) fällt der Aufruf auf den Standardpfad der üblichen Pi-Installation zurück.
+    """
+    try:
+        import shutil
+        import subprocess
+
+        if shutil.which("systemctl") is not None:
+            out = subprocess.run(  # noqa: S603 - feste Argumentliste, keine Shell
+                ["systemctl", "--user", "--no-pager", "status", "printlab"],  # noqa: S607
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            found = unit_path_from_status(out.stdout)
+            if found is not None:
+                return found
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return Path.home() / _DEFAULT_UNIT_RELPATH
+
+
+def unit_path_from_status(status_text: str) -> Path | None:
+    """Unit-Pfad aus der ``Loaded: … (…/printlab.service; …)``-Zeile eines systemctl-Status lesen."""
+    for line in status_text.splitlines():
+        line = line.strip()
+        if not line.lower().startswith("loaded:"):
+            continue
+        inside = line.rpartition("(")[2].split(")")[0].strip()
+        unit = inside.split(";", 1)[0].strip()
+        if unit and unit.endswith(".service") and "/" in unit:
+            return Path(unit)
+    return None
 
 
 def _restore_data(data_dir: Path, backup_dir: Path) -> list[str]:
@@ -380,7 +426,7 @@ def schedule_confirmation(data_dir: Path, delay: float = CONFIRM_AFTER_SECONDS) 
 
 def ensure_systemd_guard(app_dir: Path, python: str, unit_path: Path | None = None) -> bool:
     """Trägt den Update-Schutz in eine bestehende systemd-Benutzer-Unit nach (ältere Installationen). True, wenn geändert."""
-    unit = unit_path or Path.home() / ".config" / "systemd" / "user" / "printlab.service"
+    unit = unit_path or discover_user_unit()
     try:
         text = unit.read_text(encoding="utf-8")
     except OSError:

@@ -592,7 +592,11 @@ async def run(d: Deps, lang: str = "de") -> dict[str, Any]:
         return result
 
     try:
-        health = d.health(d.data_dir)
+        # vcgencmd (Throttle-Abfrage) ist ein Subprozess mit bis zu 5 s Timeout (T8f-13) — wie in der
+        # Route /system/pi-health im Threadpool ausführen, damit der Event-Loop nicht blockiert.
+        import asyncio
+
+        health = await asyncio.to_thread(d.health, d.data_dir)
     except Exception as exc:
         logger.warning("selftest health snapshot failed: %s", exc)
         health = {"warnings": []}

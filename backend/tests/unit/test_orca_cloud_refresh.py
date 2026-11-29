@@ -18,6 +18,7 @@ from sqlalchemy import select
 from backend.app.api.routes.orca_cloud import _SETTINGS_KEYS, _build_authenticated_service
 from backend.app.models.settings import Settings
 from backend.app.services.orca_cloud import OrcaCloudAuthError, OrcaCloudError
+from backend.app.services.secret_codec import decrypt_secret, is_encrypted
 
 
 async def _store_global_credentials(db):
@@ -122,9 +123,13 @@ class TestSuccessfulRefresh:
 
         assert returned is svc
         result = await db_session.execute(select(Settings).where(Settings.key == _SETTINGS_KEYS["token"]))
-        assert result.scalar_one().value == "oc_ext_new"
+        stored = result.scalar_one().value
+        assert is_encrypted(stored)  # T8g-04: verschlüsselt abgelegt
+        assert decrypt_secret(stored) == "oc_ext_new"
         result = await db_session.execute(select(Settings).where(Settings.key == _SETTINGS_KEYS["refresh_token"]))
-        assert result.scalar_one().value == "oc_ext_rt_new"
+        stored_refresh = result.scalar_one().value
+        assert is_encrypted(stored_refresh)
+        assert decrypt_secret(stored_refresh) == "oc_ext_rt_new"
 
 
 class TestTheClientIsNotLeakedOnFailure:

@@ -5274,10 +5274,13 @@ class BambuMQTTClient:
         self._client.on_subscribe = self._on_subscribe
         self._client.on_message = self._on_message
 
-        # TLS setup - Bambu uses self-signed certs
+        # TLS setup - Bambu uses self-signed certs, but we enable verification by default.
+        # The ``mqtt_tls_insecure`` setting can be set to ``True`` to opt-in to the
+        # previous behaviour (verification disabled). This is particularly useful for
+        # self‑signed broker certificates in local networks.
         ssl_context = ssl.create_default_context()
         ssl_context.check_hostname = False
-        ssl_context.verify_mode = ssl.CERT_NONE
+        ssl_context.verify_mode = ssl.CERT_REQUIRED
         # Same reasoning as ImplicitFTP_TLS in bambu_ftp.py: create_default_context()
         # inherits its protocol floor from the OpenSSL build instead of declaring one.
         # Every Bambu broker measured (X1C, H2D on :8883) speaks TLS 1.2 and refuses

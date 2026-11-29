@@ -453,8 +453,13 @@ class TestApi:
 
     @pytest.mark.asyncio
     async def test_a_second_run_at_the_same_time_gets_429(self, async_client: AsyncClient):
-        async with route._lock:
+        # T8f-15: die Sperre ist ein atomares Set-If-Idle-Flag — der zweite Lauf wartet nicht
+        # unsichtbar dahinter, sondern bekommt die 429.
+        route._selftest_running = True
+        try:
             resp = await async_client.post("/api/v1/selftest", headers={"Accept-Language": "en"})
+        finally:
+            route._selftest_running = False
         assert resp.status_code == 429 and resp.json()["detail"] == "The system check is already running."
         assert (await async_client.post("/api/v1/selftest")).status_code == 200
 
@@ -475,11 +480,13 @@ class TestApi:
         assert results["probe_notification"]["status"] == "ok" and notify.await_count == 1
 
     def test_the_guard_state_follows_the_unit_file(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(route.Path, "home", classmethod(lambda cls: tmp_path))
+        # T8f-17: die Unit wird von update_guard.discover_user_unit ermittelt; hier fest auf die
+        # Test-Unit pinnt, damit der Test nicht an der systemd-Erkennung des Wirts hängt.
+        unit_dir = tmp_path / ".config" / "systemd" / "user"
+        monkeypatch.setattr(route.update_guard, "discover_user_unit", lambda: unit_dir / "printlab.service")
         assert route._guard_state() == "no_unit"
-        unit = tmp_path / ".config" / "systemd" / "user"
-        unit.mkdir(parents=True)
-        (unit / "printlab.service").write_text("[Service]\nExecStart=/x\n", encoding="utf-8")
+        unit_dir.mkdir(parents=True)
+        (unit_dir / "printlab.service").write_text("[Service]\nExecStart=/x\n", encoding="utf-8")
         assert route._guard_state() == "missing"
-        (unit / "printlab.service").write_text("[Service]\nExecStartPre=/x/update_guard.py\n", encoding="utf-8")
+        (unit_dir / "printlab.service").write_text("[Service]\nExecStartPre=/x/update_guard.py\n", encoding="utf-8")
         assert route._guard_state() == "ok"

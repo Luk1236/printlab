@@ -10,6 +10,7 @@ import type {
   GitHubBackupStatus,
   GitHubBackupLog,
 } from '../../api/client';
+import { api } from '../../api/client';
 
 // Mock API base URL
 const API_BASE = 'http://localhost:5000/api/v1';
@@ -274,8 +275,10 @@ describe('GitHub Backup API Endpoints', () => {
   });
 
   it('POST /github-backup/test returns success on valid credentials', async () => {
+    let receivedBody: Record<string, unknown> | null = null;
     server.use(
-      http.post(`${API_BASE}/github-backup/test`, () => {
+      http.post('*/github-backup/test', async ({ request }) => {
+        receivedBody = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({
           success: true,
           message: 'Connection successful',
@@ -285,18 +288,20 @@ describe('GitHub Backup API Endpoints', () => {
       })
     );
 
-    const response = await fetch(
-      `${API_BASE}/github-backup/test?repo_url=https://github.com/test/repo&token=ghp_test`,
-      { method: 'POST' }
-    );
-    const data = await response.json();
+    // T8f-05: the PAT travels in the JSON body, never in the query string.
+    const data = await api.testGitHubConnection('https://github.com/test/repo', 'ghp_test');
     expect(data.success).toBe(true);
     expect(data.repo_name).toBe('test/repo');
+    expect(receivedBody).toEqual({
+      repo_url: 'https://github.com/test/repo',
+      token: 'ghp_test',
+      provider: 'github',
+    });
   });
 
   it('POST /github-backup/test returns failure on invalid credentials', async () => {
     server.use(
-      http.post(`${API_BASE}/github-backup/test`, () => {
+      http.post('*/github-backup/test', () => {
         return HttpResponse.json({
           success: false,
           message: 'Authentication failed',
@@ -306,11 +311,7 @@ describe('GitHub Backup API Endpoints', () => {
       })
     );
 
-    const response = await fetch(
-      `${API_BASE}/github-backup/test?repo_url=https://github.com/test/repo&token=invalid`,
-      { method: 'POST' }
-    );
-    const data = await response.json();
+    const data = await api.testGitHubConnection('https://github.com/test/repo', 'invalid');
     expect(data.success).toBe(false);
     expect(data.message).toBe('Authentication failed');
   });

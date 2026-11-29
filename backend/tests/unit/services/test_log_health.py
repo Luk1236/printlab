@@ -131,7 +131,8 @@ def test_sample_is_sanitized(tmp_path, monkeypatch):
 
 def test_database_locked_matches_inside_traceback(tmp_path, monkeypatch):
     # The signature text appears on a continuation line of a multi-line entry;
-    # read_log_entries folds it into the parent message.
+    # read_log_entries folds it into the parent message. T8f-19: SQLite-Kontention
+    # landet auch als WARNING — deswegen min_count=5, und WARNING zählt mit.
     _write_log(
         tmp_path,
         monkeypatch,
@@ -139,7 +140,8 @@ def test_database_locked_matches_inside_traceback(tmp_path, monkeypatch):
             _line("ERROR", "backend.app.core.database", "Unhandled DB error"),
             "Traceback (most recent call last):",
             "sqlite3.OperationalError: database is locked",
-        ],
+        ]
+        * 5,
     )
     findings = scan_logs().findings
     assert len(findings) == 1
@@ -147,11 +149,37 @@ def test_database_locked_matches_inside_traceback(tmp_path, monkeypatch):
     assert findings[0].category == "environment"
 
 
+def test_database_locked_counts_warning_level_entries(tmp_path, monkeypatch):
+    # T8f-19: "database is locked" ist meist nur ein logger.warning — die Signatur
+    # muss diese Einträge zählen, statt sie als Negativ-Beweis zu verschlucken.
+    lines = [_line("WARNING", "backend.app.core.database", "database is locked (timeout)")] * 5
+    _write_log(tmp_path, monkeypatch, lines)
+    findings = scan_logs().findings
+    assert len(findings) == 1
+    assert findings[0].signature_id == "database-locked"
+    assert findings[0].count == 5
+
+
+def test_a_single_database_locked_entry_does_not_surface(tmp_path, monkeypatch):
+    # Ein einzelner Treffer bleibt unter der min_count-Gate-Schwelle.
+    _write_log(
+        tmp_path,
+        monkeypatch,
+        [_line("WARNING", "backend.app.core.database", "database is locked")],
+    )
+    assert scan_logs().findings == []
+
+
 def test_findings_sorted_layer8_then_environment(tmp_path, monkeypatch):
     _write_log(
         tmp_path,
         monkeypatch,
         [
+            # database-locked braucht min_count=5 (T8f-19); fünf Treffer für die Sortierung.
+            _line("ERROR", "backend.app.core.database", "x: database is locked"),
+            _line("ERROR", "backend.app.core.database", "x: database is locked"),
+            _line("ERROR", "backend.app.core.database", "x: database is locked"),
+            _line("ERROR", "backend.app.core.database", "x: database is locked"),
             _line("ERROR", "backend.app.core.database", "x: database is locked"),
             _line("WARNING", FTP_LOGGER, "FTP connection timed out to 10.0.0.9"),
             _line("WARNING", FTP_LOGGER, "FTP connection timed out to 10.0.0.9"),

@@ -21,6 +21,7 @@ from backend.app.services.outbound_webhooks import (
     list_webhooks,
     mask_webhook,
     register_webhook,
+    revive_webhook,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,6 +84,31 @@ async def remove_outbound_webhook(
     if not ok:
         raise HTTPException(404, f"Webhook '{webhook_id}' nicht gefunden.")
     return {"success": True, "message": f"Webhook '{webhook_id}' gelöscht."}
+
+
+@router.post("/{webhook_id}/revive", response_model=dict[str, Any])
+async def revive_outbound_webhook(
+    webhook_id: str,
+    _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+) -> dict[str, Any]:
+    """Reaktiviert einen stillgelegten (Dead-Letter) Webhook.
+
+    Zusage aus der Engine (Modul-Docstring in outbound_webhooks.py): der
+    Betreiber sieht den stillgelegten Hook in der Webhook-Verwaltung und kann
+    ihn reaktivieren — statt „löschen und neu anlegen", wobei das
+    unveränderliche HMAC-Geheimnis neu am Empfänger eingetragen werden müsste
+    (T8g-06). ``enabled`` kommt zurück auf True, ``dead_lettered`` und der
+    ``failure_streak`` werden zurückgesetzt.
+    """
+    try:
+        hook = revive_webhook(webhook_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RuntimeError as exc:
+        logger.error("Webhook-Persistenz fehlgeschlagen: %s", exc)
+        raise HTTPException(503, "Webhook konnte nicht gespeichert werden. Bitte System-Meldungen prüfen.") from exc
+    # Das HMAC-Geheimnis bleibt unverändert erhalten; die Antwort ist maskiert.
+    return {"success": True, "webhook": hook}
 
 
 @router.get("/events")

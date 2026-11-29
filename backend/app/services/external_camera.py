@@ -15,7 +15,9 @@ import logging
 import re
 import shutil
 import socket
+import subprocess
 from collections.abc import AsyncGenerator, Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -71,6 +73,14 @@ def _blocked_host_reason(hostname: str) -> str | None:
         # decides nothing about where they end up (DNS rebinding), while a
         # lookup on every capture would break LAN cameras behind slow or
         # intermittent local DNS.
+        #
+        # T8g-18 (dokumentiertes Restrisiko): genau deshalb bleibt hier eine
+        # DNS-Rebinding-Lücke, wie ``outbound_webhooks`` sie per
+        # Zustellzeit-Prüfung (_validate_resolved_host, jede aufgelöste
+        # Adresse) nicht offenlässt. Die Prüfung entscheidet an dieser Stelle
+        # nichts (aiohttp und ffmpeg lösen selbst und unabhängig auf) — das
+        # Restrisiko ist für die Pi-Heimtopologie bewusst akzeptiert, aber
+        # hier ausdrücklich benannt statt unterschlagen.
         if host == "localhost" or host.endswith(".localhost"):
             return "localhost"
         if host in ("metadata.google.internal", "metadata.google"):
@@ -153,6 +163,49 @@ def _sanitize_camera_url(url: str, allowed_schemes: tuple[str, ...] = ("http", "
         return None
 
 
+def _reencode_userinfo_fragment(fragment: str) -> str:
+    """Kodiert in einem rohen Userinfo-Teil nur die strukturgefährdenden Zeichen.
+
+    Bestehende Percent-Tripletts (``%40``, ``%3A``, …) bleiben unangetastet —
+    eine zweite Kodierung würde das Kennwort verändern. Freiliegende ``@``
+    und ein freiliegendes ``%`` (kein ``%XX``) werden nachkodiert.
+    """
+    fragment = re.sub(r"%(?![0-9A-Fa-f]{2})", "%25", fragment)
+    return fragment.replace("@", "%40")
+
+
+def _raw_userinfo_parts(netloc: str) -> tuple[str, str]:
+    """Zieht aus einem Roh-``netloc`` (Userpass + Host, ``@`` trennt hinten) die Userinfo-Teile.
+
+    Das netloc von ``urlparse`` ist roh (percent-kodiert wie geschrieben);
+    Trennung: letztes ``@`` trennt userinfo/host, erstes ``:`` trennt
+    user/password (URL-Semantik).
+    """
+    userinfo = netloc.rsplit("@", 1)[0]
+    user, _, password = userinfo.partition(":")
+    return user, password
+
+
+def _proxy_userinfo(raw_user: str, raw_pass: str) -> str:
+    """Userinfo für die rtsps-Proxy-URL roh halten und sicher re-kodieren (T8g-11).
+
+    Das netloc trägt die Credentials roh (percent-kodiert, wie der Benutzer
+    sie geschrieben hat); die rtsps-Zweige bauten früher aus den urlparse-
+    Feldern neue URL-Bestandteile — je nach Python-Version percent-dekodiert
+    oder roh — und korruptierten dabei genau die Kennwörter, die die
+    Sanitierung bewusst durchreicht. Der Helfer hält die Rohform und garantiert
+    nur noch die eindeutige Parsbarkeit: ein freiliegendes Kennwort-Zeichen
+    ``@``/``:`` wird nachkodiert (``p@ss:word`` → ``p%40ss%3Aword``), bereits
+    kodiertes bleibt unberührt.
+    """
+    if not raw_user:
+        return ""
+    userinfo = _reencode_userinfo_fragment(raw_user)
+    if raw_pass:
+        userinfo += ":" + _reencode_userinfo_fragment(raw_pass).replace(":", "%3A")
+    return userinfo + "@"
+
+
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _MAX_REDIRECTS = 3
 # A still image, not a stream. Without a cap a stream URL entered as "snapshot" was buffered until the timeout.
@@ -209,67 +262,94 @@ def _validate_camera_url(url: str, allowed_schemes: tuple[str, ...] = ("http", "
     return _sanitize_camera_url(url, allowed_schemes) is not None
 
 
+def _probe_usb_device(device: Path, v4l2_ctl: str | None) -> dict | None:
+    """Erfasse einen V4L2-Geräteknoten (blocking — läuft im Thread-Worker)."""
+    device_path = str(device)
+    info: dict = {"device": device_path, "name": device.name, "capabilities": []}
+
+    if v4l2_ctl:
+        try:
+            result = subprocess.run(
+                [v4l2_ctl, "-d", device_path, "--info"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if result.returncode == 0:
+                # Parse device name from output
+                for line in result.stdout.splitlines():
+                    if "Card type" in line:
+                        info["name"] = line.split(":", 1)[1].strip()
+                    elif "Driver name" in line:
+                        info["driver"] = line.split(":", 1)[1].strip()
+
+                # Check if device supports video capture
+                result = subprocess.run(
+                    [v4l2_ctl, "-d", device_path, "--list-formats"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if result.returncode == 0 and result.stdout.strip():
+                    info["capabilities"].append("capture")
+                    # Parse available formats
+                    formats = re.findall(r"'(\w+)'", result.stdout)
+                    info["formats"] = list(set(formats))
+        # TimeoutExpired ist in Exception eingeschlossen — die redundant
+        # doppelte Except-Klausel ist gekürzt (T8g-12).
+        except Exception as e:
+            logger.debug("v4l2-ctl failed for %s: %s", device_path, e)
+
+    # Only include devices that look like video capture devices
+    # Skip metadata devices (typically odd numbered like video1, video3)
+    try:
+        device_num = int(device.name.replace("video", ""))
+        # Even numbered devices are usually capture, odd are metadata
+        # But also check if we got capabilities
+        if info.get("capabilities") or device_num % 2 == 0:
+            return info
+        return None
+    except ValueError:
+        return info
+
+
+def _list_usb_cameras_sync(max_workers: int = 8) -> list[dict]:
+    """Blocking Implementierung: /dev-Glob plus v4l2-ctl (2× subprocess je
+    Gerät, je 5 s Timeout, T8g-12). Die Geräte werden parallel beprobt, damit
+    zehn Geräteknoten nicht 100 s hintereinander dauern.
+    """
+    video_devices = sorted(Path("/dev").glob("video*"))
+    if not video_devices:
+        return []
+
+    v4l2_ctl = shutil.which("v4l2-ctl")
+    cameras: list[dict] = []
+    with ThreadPoolExecutor(
+        max_workers=min(max_workers, len(video_devices)), thread_name_prefix="PrintLabUSBCamProbe"
+    ) as pool:
+        for info in pool.map(lambda device: _probe_usb_device(device, v4l2_ctl), video_devices):
+            if info is not None:
+                cameras.append(info)
+    return cameras
+
+
+async def list_usb_cameras_async() -> list[dict]:
+    """USB-Kameras aus async Kontext erfassen (T8g-12): der sync Body läuft per
+    ``asyncio.to_thread`` und blockiert den Event-Loop nicht."""
+    return await asyncio.to_thread(_list_usb_cameras_sync)
+
+
 def list_usb_cameras() -> list[dict]:
     """List available USB cameras (V4L2 devices on Linux).
 
     Returns:
         List of dicts with {device: str, name: str, capabilities: list}
+
+    Note (T8g-12): sync-Kompatibilität für bestehende Aufrufer — der Aufrufer
+    blockiert beim Warten weiter. Async Kontexte nutzen
+    ``await list_usb_cameras_async()``.
     """
-    cameras = []
-    video_devices = sorted(Path("/dev").glob("video*"))
-
-    for device in video_devices:
-        device_path = str(device)
-        info = {"device": device_path, "name": device.name, "capabilities": []}
-
-        # Try to get device info via v4l2-ctl
-        v4l2_ctl = shutil.which("v4l2-ctl")
-        if v4l2_ctl:
-            import subprocess
-
-            try:
-                result = subprocess.run(
-                    [v4l2_ctl, "-d", device_path, "--info"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-                if result.returncode == 0:
-                    # Parse device name from output
-                    for line in result.stdout.splitlines():
-                        if "Card type" in line:
-                            info["name"] = line.split(":", 1)[1].strip()
-                        elif "Driver name" in line:
-                            info["driver"] = line.split(":", 1)[1].strip()
-
-                    # Check if device supports video capture
-                    result = subprocess.run(
-                        [v4l2_ctl, "-d", device_path, "--list-formats"],
-                        capture_output=True,
-                        text=True,
-                        timeout=5,
-                    )
-                    if result.returncode == 0 and result.stdout.strip():
-                        info["capabilities"].append("capture")
-                        # Parse available formats
-                        formats = re.findall(r"'(\w+)'", result.stdout)
-                        info["formats"] = list(set(formats))
-
-            except (subprocess.TimeoutExpired, Exception) as e:
-                logger.debug("v4l2-ctl failed for %s: %s", device_path, e)
-
-        # Only include devices that look like video capture devices
-        # Skip metadata devices (typically odd numbered like video1, video3)
-        try:
-            device_num = int(device.name.replace("video", ""))
-            # Even numbered devices are usually capture, odd are metadata
-            # But also check if we got capabilities
-            if info.get("capabilities") or device_num % 2 == 0:
-                cameras.append(info)
-        except ValueError:
-            cameras.append(info)
-
-    return cameras
+    return _list_usb_cameras_sync()
 
 
 def get_ffmpeg_path() -> str | None:
@@ -692,12 +772,10 @@ async def _capture_rtsp_frame(url: str, timeout: int) -> bytes | None:
             parsed = urlparse(safe_url)
             target_port = parsed.port or 322
             proxy_port, proxy_server = await create_tls_proxy(parsed.hostname, target_port)
-            userinfo = ""
-            if parsed.username:
-                userinfo = parsed.username
-                if parsed.password:
-                    userinfo += f":{parsed.password}"
-                userinfo += "@"
+            # T8g-11: rohe Userinfo aus dem netloc (nicht die urlparse-Felder)
+            # und nur die Strukturzeichen nachkodieren — siehe _proxy_userinfo.
+            raw_user, raw_pass = _raw_userinfo_parts(parsed.netloc)
+            userinfo = _proxy_userinfo(raw_user, raw_pass)
             # Points at loopback deliberately, and is built after the check
             # above rather than re-checked: the destination that mattered was
             # the one the caller named, and it has already been vetted.
@@ -1141,12 +1219,9 @@ async def _stream_rtsp(
             target_port = parsed.port or 322
             proxy_port, proxy_server = await create_tls_proxy(parsed.hostname, target_port)
             # Rewrite URL: rtsps://user:pass@host:port/path → rtsp://user:pass@127.0.0.1:proxy/path
-            userinfo = ""
-            if parsed.username:
-                userinfo = parsed.username
-                if parsed.password:
-                    userinfo += f":{parsed.password}"
-                userinfo += "@"
+            # T8g-11: rohe Userinfo aus dem netloc — siehe _proxy_userinfo.
+            raw_user, raw_pass = _raw_userinfo_parts(parsed.netloc)
+            userinfo = _proxy_userinfo(raw_user, raw_pass)
             # Loopback by design, and built after the check above rather than
             # re-checked — see the same rewrite in _capture_rtsp_frame.
             effective_url = f"rtsp://{userinfo}127.0.0.1:{proxy_port}{parsed.path}"

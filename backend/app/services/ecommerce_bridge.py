@@ -2,7 +2,16 @@
 
 Verarbeitet eingehende Bestell-Webhooks mit kryptographischer HMAC-Signaturprüfung,
 extrahiert Bauteil-Positionen (SKUs, Stückzahlen, Farben) und leitet Druckaufträge
-vollautomatisch in die PrintLab-Produktionswarteschlange weiter.
+an die PrintLab-Produktionswarteschlange „weiter" — tatsächlich werden die Aufträge
+derzeit aber nur als HTTP-Antwort zurückgegeben (Echo-Stub, T8g-17; die Antworten
+der Routen sind mit ``simulated: true`` gekennzeichnet).
+
+Konfiguration (T8g-05): Die Brücken-Konfiguration inklusive der drei Geheimnisse
+wird verschlüsselt (``secret_codec``) in einer JSON-Datei mit atomarem Schreibzugriff
+persistiert. Bis dahin lebte das Modul-Dict nur im Prozessspeicher: UI-gesetzte
+Secrets waren nach einem Neustart still weg, während ``enabled: True`` wiederkam —
+für den Betreiber ein stiller Konfigurationsverlust mit Fehlerbild „plötzlich 401
+am Shop".
 """
 
 from __future__ import annotations
@@ -10,10 +19,28 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import logging
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+
+from backend.app.core.config import settings
+
+try:
+    from backend.app.services.secret_codec import decrypt_secret, encrypt_secret
+except ImportError:  # secret_codec nicht verfügbar — Klartext-Fallback mit Protokoll, kein Block
+    encrypt_secret = None  # type: ignore[assignment]
+
+    def decrypt_secret(stored: str) -> str:  # type: ignore[misc]
+        import logging as _logging
+
+        _logging.getLogger(__name__).warning(
+            "secret_codec nicht verfügbar — E-Commerce-Geheimnisse werden im Klartext persistiert"
+        )
+        return stored
+
 
 logger = logging.getLogger(__name__)
 
@@ -29,28 +56,110 @@ _config: dict[str, Any] = {
     "default_infill_percent": 15,
 }
 
+# Persistenz (T8g-05): JSON-Datei, atomar (tmp + replace), Geheimnisse verschlüsselt.
+_CONFIG_FILE: Path = settings.base_dir / "ecommerce_bridge.json"
+
+UPDATE_KEYS = (
+    "shopify_webhook_secret",
+    "woocommerce_webhook_secret",
+    "sap_erp_api_token",
+    "auto_queue_incoming_orders",
+    "default_material",
+)
+
+_SECRET_KEYS = ("shopify_webhook_secret", "woocommerce_webhook_secret", "sap_erp_api_token")
+
+
+def _decrypt_stored(value: str) -> str:
+    """Klartext-Geheimnis eines persistierten Werts (``enc:``-Präfix oder Bestands-Klartext)."""
+    if encrypt_secret is None or not value.startswith("enc:"):
+        return value
+    try:
+        return decrypt_secret(value)
+    except ValueError as exc:
+        logger.error(
+            "E-Commerce-Brücke: verschlüsseltes Geheimnis ist nicht lesbar (%s) — Feld bleibt leer, "
+            "Konfiguration neu setzen.",
+            exc,
+        )
+        return ""
+
+
+def load_persisted_config() -> dict[str, Any]:
+    """Liest die persistierte Konfiguration zurück (beim Import und nach dem Neustart).
+
+    Klartext-Bestand aus früheren Versionen wird transparent gelesen.
+    """
+    try:
+        data = json.loads(_CONFIG_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        logger.error("E-Commerce-Brücke: Konfigurationsdatei %s nicht lesbar: %s", _CONFIG_FILE.name, exc)
+        return {}
+    if not isinstance(data, dict):
+        return {}
+
+    restored: dict[str, Any] = {}
+    for key in UPDATE_KEYS:
+        stored = data.get(key)
+        if stored is None:
+            continue
+        if key in _SECRET_KEYS:
+            restored[key] = _decrypt_stored(str(stored))
+        else:
+            restored[key] = stored
+    return restored
+
+
+def _persist_config(plain_config: dict[str, Any]) -> bool:
+    """Schreibt die Konfiguration atomar (tmp + replace); Geheimnisse verschlüsselt."""
+    payload: dict[str, Any] = {}
+    for key in UPDATE_KEYS:
+        if key not in plain_config:
+            continue
+        value = plain_config[key]
+        if key in _SECRET_KEYS and value:
+            if encrypt_secret is None:
+                logger.warning("E-Commerce-Brücke: secret_codec fehlt — Geheimnis im Klartext abgelegt.")
+                payload[key] = str(value)
+            else:
+                payload[key] = encrypt_secret(str(value))
+        else:
+            payload[key] = value
+    try:
+        _CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _CONFIG_FILE.with_name(_CONFIG_FILE.name + ".tmp")
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_CONFIG_FILE)
+        return True
+    except OSError as exc:
+        logger.error(
+            "E-Commerce-Brücke: Konfiguration konnte nicht nach %s geschrieben werden: %s", _CONFIG_FILE.name, exc
+        )
+        return False
+
 
 def get_bridge_config() -> dict[str, Any]:
     """Liefert die E-Commerce- und Webhook-Einstellungen (Secrets maskiert)."""
     cfg = dict(_config)
-    for key in ("shopify_webhook_secret", "woocommerce_webhook_secret", "sap_erp_api_token"):
+    for key in _SECRET_KEYS:
         cfg[key + "_set"] = bool(cfg[key])
         cfg[key] = "***" + cfg[key][-4:] if len(cfg[key]) >= 12 else ("***" if cfg[key] else "")
     return cfg
 
 
-def update_bridge_config(new_config: dict[str, Any]) -> dict[str, Any]:
-    """Aktualisiert Webhook-Tokens und Verhaltensparameter."""
-    for k in (
-        "shopify_webhook_secret",
-        "woocommerce_webhook_secret",
-        "sap_erp_api_token",
-        "auto_queue_incoming_orders",
-        "default_material",
-    ):
-        if k in new_config:
-            _config[k] = new_config[k]
-    return get_bridge_config()
+def update_bridge_config(new_config: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Aktualisiert Webhook-Tokens und Verhaltensparameter und schreibt durch (T8g-05).
+
+    Rückgabe: (maskierte Konfiguration, persistiert) — ein PUT, dessen
+    Datei-Write fehlschlägt, meldet ``persisted: False`` statt stiller Erfolg.
+    """
+    for key in UPDATE_KEYS:
+        if key in new_config:
+            _config[key] = new_config[key]
+    persisted = _persist_config(_config)
+    return get_bridge_config(), persisted
 
 
 def verify_shopify_signature(body_bytes: bytes, hmac_header: str, secret: str | None = None) -> bool:
@@ -108,6 +217,7 @@ def process_shopify_order(payload: dict[str, Any]) -> dict[str, Any]:
         )
 
     return {
+        "simulated": True,
         "source": "shopify",
         "external_order_id": order_id,
         "order_reference": f"Shopify #{order_number}",
@@ -150,6 +260,7 @@ def process_woocommerce_order(payload: dict[str, Any]) -> dict[str, Any]:
         )
 
     return {
+        "simulated": True,
         "source": "woocommerce",
         "external_order_id": order_id,
         "order_reference": f"WC #{order_id}",
@@ -189,6 +300,7 @@ def process_sap_erp_order(payload: dict[str, Any]) -> dict[str, Any]:
         )
 
     return {
+        "simulated": True,
         "source": "sap_erp",
         "external_order_id": sap_doc_num,
         "order_reference": f"SAP Doc {sap_doc_num} (Plant {plant_id})",
@@ -221,3 +333,11 @@ def format_fulfillment_payload(
             "notify_customer": True,
         }
     }
+
+
+# Beim Modul-Import die persistierte Konfiguration zurücklesen (Neustart überlebt
+# die Konfiguration; T8g-05). Klartext-Bestand wird transparent gelesen.
+try:
+    _config.update(load_persisted_config())
+except Exception as exc:  # noqa: BLE001 — Persistenz darf den Modul-Import nie brechen
+    logger.error("E-Commerce-Brücke: Rücklesen der Konfiguration fehlgeschlagen: %s", exc)

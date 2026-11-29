@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -10,6 +11,46 @@ if TYPE_CHECKING:
     from backend.app.models.smart_plug import SmartPlug
 
 logger = logging.getLogger(__name__)
+
+# T8h-01: URLs may carry access credentials in exactly two shapes — userinfo
+# (`http://user:pass@host/...`) and query parameters whose key names a secret
+# (`.../rpc?auth=...` is the Shelly convention, `?token=`/`?apikey=` the rest).
+# Every log line that mentions a plug URL passes through :func:`mask_url`
+# first; the support-bundle sanitizer applies the same query rule to arbitrary
+# log text (see ``support.py`` — the pattern lives separately there because
+# ``log_reader`` is outside this change's file budget, noted in the report).
+_URL_USERINFO_PATTERN = re.compile(r"(?P<scheme>[a-zA-Z][a-zA-Z0-9+.\-]*://)[^@/\s]+@")
+_QUERY_SECRET_KEY_PATTERN = re.compile(
+    r"(?i)([?&](?:password|passwd|user_pass|token|key|secret|authorization|auth|apikey|api_key|access_code|accesscode)=)[^&\s'\"]+"
+)
+
+
+def mask_url(url: str) -> str:
+    """Return *url* with credentials replaced, host and path kept for diagnosis."""
+    masked = _URL_USERINFO_PATTERN.sub(r"\g<scheme>[CREDENTIALS]@", url)
+    masked = _QUERY_SECRET_KEY_PATTERN.sub(r"\1***", masked)
+    return masked
+
+
+def extract_json_path(data: Any, path: str) -> Any:
+    """Extract value using dot notation (e.g., 'state' or 'data.power.status').
+
+    T8h-16: the single copy of this helper — previously duplicated between the
+    REST and the MQTT plug drivers with identical logic.
+    """
+    if not path:
+        return None
+
+    parts = path.split(".")
+    current = data
+
+    for part in parts:
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        else:
+            return None
+
+    return current
 
 
 class RESTSmartPlugService:
@@ -53,6 +94,15 @@ class RESTSmartPlugService:
 
         Loopback and RFC-1918 stay permitted on purpose: a REST-controlled
         plug bridge running next to PrintLab is the normal topology.
+
+        T8h-14 (documented residual risk, intentionally not "fixed" here): the
+        guard is string-based and does not resolve DNS, so between this
+        validation and ``client.request`` a hostname can repoint (DNS
+        rebinding / TOCTOU, same accepted residual risk as T7b-14). The LAN
+        scope is permitted by design on a Pi in a home network; a future
+        mitigation would pin the resolved IP on the httpx transport. Every
+        call re-validates the fresh URL, so no cached decision survives a
+        settings change.
         """
         return RESTSmartPlugService._url_error(url) is None
 
@@ -65,25 +115,16 @@ class RESTSmartPlugService:
             if isinstance(headers, dict):
                 return {str(k): str(v) for k, v in headers.items()}
         except (json.JSONDecodeError, TypeError):
-            logger.warning("Failed to parse REST headers JSON: %s", headers_json)
+            # T8h-01: the raw headers JSON used to be logged here verbatim —
+            # including any Authorization/Bearer token inside it. Describe the
+            # problem without echoing the content.
+            logger.warning("Failed to parse REST headers JSON (expected a JSON object of header name/value pairs)")
         return {}
 
     @staticmethod
     def _extract_json_path(data: Any, path: str) -> Any:
-        """Extract value using dot notation (e.g., 'state' or 'data.power.status')."""
-        if not path:
-            return None
-
-        parts = path.split(".")
-        current = data
-
-        for part in parts:
-            if isinstance(current, dict) and part in current:
-                current = current[part]
-            else:
-                return None
-
-        return current
+        """Extract value using dot notation (kept as a method alias; T8h-16)."""
+        return extract_json_path(data, path)
 
     async def _send_request(
         self,
@@ -94,7 +135,7 @@ class RESTSmartPlugService:
     ) -> httpx.Response | None:
         """Send an HTTP request and return the response."""
         if not self._validate_url(url):
-            logger.warning("Blocked REST request to invalid URL: %s", url)
+            logger.warning("Blocked REST request to invalid URL: %s", mask_url(url))
             return None
 
         try:
@@ -114,16 +155,16 @@ class RESTSmartPlugService:
                 response.raise_for_status()
                 return response
         except httpx.TimeoutException:
-            logger.warning("REST smart plug at %s timed out", url)
+            logger.warning("REST smart plug at %s timed out", mask_url(url))
             return None
         except httpx.HTTPStatusError as e:
-            logger.warning("REST smart plug at %s returned error: %s", url, e)
+            logger.warning("REST smart plug at %s returned error: %s", mask_url(url), e)
             return None
         except httpx.RequestError as e:
-            logger.warning("Failed to connect to REST smart plug at %s: %s", url, e)
+            logger.warning("Failed to connect to REST smart plug at %s: %s", mask_url(url), e)
             return None
         except Exception as e:
-            logger.error("Unexpected error communicating with REST smart plug at %s: %s", url, e)
+            logger.error("Unexpected error communicating with REST smart plug at %s: %s", mask_url(url), e)
             return None
 
     async def turn_on(self, plug: "SmartPlug") -> bool:
@@ -137,7 +178,10 @@ class RESTSmartPlugService:
         response = await self._send_request(plug.rest_on_url, method, headers, plug.rest_on_body)
 
         if response is not None:
-            logger.info("Turned ON REST smart plug '%s' via %s %s", plug.name, method, plug.rest_on_url)
+            # T8h-01: URLs are logged masked — Shelly-style `?auth=` query
+            # credentials and `user:pass@host` userinfo must not reach the log
+            # (it ends up verbatim in bug-report log extracts and bundles).
+            logger.info("Turned ON REST smart plug '%s' via %s %s", plug.name, method, mask_url(plug.rest_on_url))
             return True
 
         logger.warning("Failed to turn ON REST smart plug '%s'", plug.name)
@@ -154,19 +198,44 @@ class RESTSmartPlugService:
         response = await self._send_request(plug.rest_off_url, method, headers, plug.rest_off_body)
 
         if response is not None:
-            logger.info("Turned OFF REST smart plug '%s' via %s %s", plug.name, method, plug.rest_off_url)
+            logger.info("Turned OFF REST smart plug '%s' via %s %s", plug.name, method, mask_url(plug.rest_off_url))
             return True
 
         logger.warning("Failed to turn OFF REST smart plug '%s'", plug.name)
         return False
 
     async def toggle(self, plug: "SmartPlug") -> bool:
-        """Toggle the plug state by checking status first."""
+        """Toggle the plug state toward the opposite of what it reports.
+
+        T8h-08: this used to be a bare read-then-act — a state change between
+        the GET and the ON/OFF request could send the toggle the wrong way.
+        The act is now anchored on the verified outcome: after issuing the
+        command the status is re-read, and when the target state was not
+        reached, the explicit set toward the target is re-issued once (the
+        explicit on/off commands are idempotent state sets, not flips).
+        """
         status = await self.get_status(plug)
         if status["state"] == "ON":
-            return await self.turn_off(plug)
+            turn, desired_state = self.turn_off, "OFF"
         else:
-            return await self.turn_on(plug)
+            turn, desired_state = self.turn_on, "ON"
+
+        if not await turn():
+            return False
+
+        # Verify the device actually reached the target; race with another
+        # writer? The follow-up sets the state explicitly again (idempotent).
+        verify = await self.get_status(plug)
+        if verify["reachable"] and verify["state"] and verify["state"] != desired_state:
+            logger.warning(
+                "REST plug '%s': toggle did not stick (state=%s, wanted %s) — retrying toward %s",
+                plug.name,
+                verify["state"],
+                desired_state,
+                desired_state,
+            )
+            return bool(await turn())
+        return True
 
     async def get_status(self, plug: "SmartPlug") -> dict:
         """Get current power state.

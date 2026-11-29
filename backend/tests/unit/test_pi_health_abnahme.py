@@ -79,6 +79,58 @@ class TestBackups:
         assert ph.latest_backup(tmp_path) is None
 
 
+class TestLocalBackupZips:
+    """T8f-09: reguläre Sicherungs-ZIPs unter ``backups`` zählen — aber nur in Ordnung befindliche."""
+
+    def make_zip(self, path: Path) -> None:
+        import os
+        import zipfile
+
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.json", "{}")
+            archive.writestr("bambuddy.db", b"SQLite format 3\x00" + os.urandom(4096))
+
+    def test_a_regular_backup_zip_is_seen(self, tmp_path):
+        backups = tmp_path / "backups"
+        backups.mkdir()
+        self.make_zip(backups / "printlab-backup-20260101-120000.zip")
+        result = ph.latest_backup(tmp_path)
+        assert result is not None and result["path"].endswith(".zip")
+        assert result["age_days"] < 0.1
+
+    def a_zip_without_the_required_entries_does_not_count(self, tmp_path):
+        import zipfile
+
+        backups = tmp_path / "backups"
+        backups.mkdir()
+        with zipfile.ZipFile(backups / "fremd.zip", "w") as archive:
+            archive.writestr("irgendwas.txt", "kein Backup")
+        assert ph.latest_backup(tmp_path) is None
+
+    def test_a_crippled_zip_does_not_count_as_a_backup(self, tmp_path):
+        # T8f-06/09: ein beim Schreiben abgebrochenes ZIP liegt unter dem offiziellen Namen —
+        # es darf die „letzte Sicherung“ nicht mehr vortäuschen.
+        backups = tmp_path / "backups"
+        backups.mkdir()
+        (backups / "printlab-backup-20260101-120000.zip").write_bytes(b"PK\x03\x04 halbgeschrieben")
+        assert ph.latest_backup(tmp_path) is None
+
+    def test_invalid_zip_loses_against_a_valid_update_backup(self, tmp_path):
+        import os
+        import time as time_module
+
+        backups = tmp_path / "backups"
+        backups.mkdir()
+        crippled = backups / "printlab-backup-20260101-120000.zip"
+        crippled.write_bytes(b"PK\x03\x04 halbgeschrieben")
+        os.utime(crippled, (time_module.time(),) * 2)
+        update_root = tmp_path / "update-backups" / "20260202-120000"
+        update_root.mkdir(parents=True)
+        os.utime(update_root, (time_module.time() - 5 * 86400,) * 2)
+        result = ph.latest_backup(tmp_path)
+        assert result is not None and result["path"].endswith("20260202-120000")
+
+
 class TestWarnings:
     def base(self, **over):
         info = {

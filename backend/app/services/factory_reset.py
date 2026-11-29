@@ -9,6 +9,10 @@ Der Ablauf ist bewusst zweistufig, damit nichts halb passiert:
 
 Damit ist der Reset umkehrbar: Die Sicherung enthält Datenbank und Einstellungen, die verschobenen Ordner enthalten
 Bilder, Archive und Bibliothek. Wer sicher ist, löscht ``reset-<Zeitstempel>`` und die ZIP-Datei von Hand.
+
+Die Datenbank im Sicherungs-ZIP entsteht über die SQLite-Backup-API (T8f-07) — kein rohes Kopieren von
+``.db``/``-wal``/``-shm`` bei laufender App. Nach Reset und Rückholung werden Planer und Drucker-Verbindungen
+wieder angelassen (T8f-08) — der Betrieb endet nicht still bis zum nächsten Neustart.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import json
 import logging
 import re
 import shutil
+import sqlite3
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -89,28 +94,61 @@ def _write_marker(data_dir: Path, target: Path, backup: Path) -> None:
     _pending_path(data_dir).write_text(json.dumps(marker, indent=2), encoding="utf-8")
 
 
+def _snapshot_database(db_path: Path, target: Path) -> None:
+    """Konsistenter Datenbank-Schnappschuss über die SQLite-Backup-API (T8f-07).
+
+    Statt ``.db``/``-wal``/``-shm`` roh und zu unterschiedlichen Zeitpunkten zu kopieren, während die
+    App weiterschreibt, öffnet SQLite die Quelle schreibgeschützt und spiegelt sie in eine in sich
+    stimmige Datei. WAL und SHM werden nie mitkopiert.
+    """
+    src = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+    try:
+        dst = sqlite3.connect(str(target))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+
 def create_backup(data_dir: Path, db_path: Path) -> Path:
-    """Datenbank und Einstellungen in eine ZIP-Datei; Bilder und Archive bleiben in ``reset-…``."""
+    """Datenbank und Einstellungen in eine ZIP-Datei; Bilder und Archive bleiben in ``reset-…``.
+
+    Erst als ``.<name>.zip.tmp`` schreiben, dann umziehen (T8f-06-Muster): ein Abbruch lässt kein
+    halbes Krüppel-ZIP unter dem offiziellen Namen zurück; die Datenbank im ZIP entsteht über die
+    SQLite-Backup-API (T8f-07) — ``-wal``/``-shm`` werden nie mitkopiert.
+    """
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     backups = data_dir / "backups"
     backups.mkdir(parents=True, exist_ok=True)
     target = backups / f"factory-reset-{stamp}.zip"
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-        for suffix in ("", "-wal", "-shm"):
-            path = Path(f"{db_path}{suffix}")
-            if path.is_file():
-                archive.write(path, f"db/{path.name}")
-        for entry in sorted(data_dir.iterdir()):
-            if entry.is_dir() or _keep(entry.name) or entry.name == PENDING_FILE:
-                continue
-            archive.write(entry, f"config/{entry.name}")
-        for folder in CONFIG_DIRS:
-            root = data_dir / folder  # SEC-PATH-OK: folder stammt ausschließlich aus der Konstante CONFIG_DIRS
-            if not root.is_dir():
-                continue
-            for path in sorted(root.rglob("*")):
-                if path.is_file():
-                    archive.write(path, f"{folder}/{path.relative_to(root).as_posix()}")
+    tmp_target = backups / f".factory-reset-{stamp}.zip.tmp"
+    db_path = Path(db_path)
+    try:
+        with zipfile.ZipFile(tmp_target, "w", zipfile.ZIP_DEFLATED) as archive:
+            # Datenbank als konsistenter Schnappschuss (T8f-07).
+            snapshot = backups / f".factory-reset-db-{stamp}.tmp"
+            try:
+                _snapshot_database(db_path, snapshot)
+                archive.write(snapshot, f"db/{db_path.name}")
+            finally:
+                snapshot.unlink(missing_ok=True)
+            for entry in sorted(data_dir.iterdir()):
+                if entry.is_dir() or _keep(entry.name) or entry.name == PENDING_FILE:
+                    continue
+                archive.write(entry, f"config/{entry.name}")
+            for folder in CONFIG_DIRS:
+                root = data_dir / folder  # SEC-PATH-OK: folder stammt ausschließlich aus der Konstante CONFIG_DIRS
+                if not root.is_dir():
+                    continue
+                for path in sorted(root.rglob("*")):
+                    if path.is_file():
+                        archive.write(path, f"{folder}/{path.relative_to(root).as_posix()}")
+        tmp_target.replace(target)
+    except BaseException:
+        tmp_target.unlink(missing_ok=True)
+        raise
     logger.info("Werkseinstellungen: Sicherung geschrieben (%s)", target.name)
     return target
 
@@ -217,6 +255,42 @@ def restore_files(data_dir: Path, name: str) -> dict[str, Any]:
     return {"safety": safety.name, "items": restored}
 
 
+async def resume_core_services() -> bool:
+    """Planer und Drucker-Verbindungen nach Reset/Rückholung wieder anlassen (T8f-08).
+
+    ``perform_reset``/``restore`` stoppen beides — bislang lief die App bis zum Neustart halbtot:
+    keine Autostart-Warteschlange, keine Drucker-Verbindungen. Hier laufen die Kern-Dienste der
+    Startreihenfolge (``lifespan_flow.start_background_services`` / ``setup_mqtt_and_connections``)
+    wieder an; übrige Hintergrunddienste können beim nächsten Dienstneustart anlaufen. Fehler sind
+    kein Abbruch des Resets — das Protokoll trägt den Grund, die Antwort meldet den Zustand.
+    """
+
+    def _scheduler_stopped() -> bool:
+        from backend.app.services.print_scheduler import scheduler as print_scheduler
+
+        return not getattr(print_scheduler, "_running", False)
+
+    restarted = False
+    try:
+        from backend.app.core.database import async_session
+        from backend.app.services.printer_manager import init_printer_connections
+
+        if _scheduler_stopped():
+            from backend.app.services.print_scheduler import scheduler as print_scheduler
+
+            # Wie der App-Start: Planer-Loop als Hintergrund-Task auf dem laufenden Loop.
+            asyncio.get_running_loop().create_task(print_scheduler.run(), name="print-scheduler-resumed")
+            restarted = True
+        async with async_session() as db:
+            await init_printer_connections(db)
+    except Exception as exc:  # noqa: BLE001 - Anlassen ist Best-Müh, der Reset darf nicht scheitern
+        logger.warning("Werkseinstellungen: Kern-Dienste nicht wieder angelassen (%s)", exc, exc_info=True)
+    else:
+        if restarted:
+            logger.info("Werkseinstellungen: Druckplaner und Drucker-Verbindungen laufen wieder")
+    return restarted
+
+
 async def restore(data_dir: Path, name: str) -> dict[str, Any]:
     """Reset rückgängig machen. Der aktuelle Stand bleibt in ``before-restore-…`` erhalten."""
     _archive_dir(data_dir, name)
@@ -232,11 +306,13 @@ async def restore(data_dir: Path, name: str) -> dict[str, Any]:
         await database_module.engine.dispose()
         result = await asyncio.to_thread(restore_files, data_dir, name)
         await database_module.init_db()
+        restarted = await resume_core_services()
         return {
             "ok": True,
             "restored": name,
             **result,
-            "message": "Der Stand wurde zurückgeholt. Die Seite neu laden.",
+            "restarted_core_services": restarted,
+            "message": "Der Stand wurde zurückgeholt. Die Seite neu laden — Planer und Drucker wurden wieder gestartet.",
         }
 
 
@@ -262,9 +338,12 @@ async def perform_reset(data_dir: Path, database_url: str) -> dict[str, Any]:
         moved_to = await asyncio.to_thread(apply_pending, data_dir)
         await database_module.init_db()
 
+        restarted = await resume_core_services()
         return {
             "ok": True,
             "backup": f"backups/{backup.name}",
             "moved_to": moved_to.name if moved_to else None,
-            "message": "PrintLab wurde zurückgesetzt. Die Seite neu laden — dann beginnt die Einrichtung von vorn.",
+            "restarted_core_services": restarted,
+            "message": "PrintLab wurde zurückgesetzt. Die Seite neu laden — die Einrichtung beginnt von vorn; "
+            "Planer und Drucker-Verbindungen laufen wieder.",
         }

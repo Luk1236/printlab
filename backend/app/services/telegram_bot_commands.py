@@ -338,13 +338,36 @@ async def handle_telegram_message(
     if not chat_id or not text:
         return
 
-    # Check authorization against configured provider chats
-    if allowed_chat_ids and chat_id not in allowed_chat_ids:
-        logger.warning("[TELEGRAM-CMD] Unauthorized chat %s sent: %s", chat_id, text)
-        await http_client.post(
-            f"https://api.telegram.org/bot{bot_token}/sendMessage",
-            json={"chat_id": chat_id, "text": "⛔ Dieser Chat ist nicht für PrintLab autorisiert."},
-        )
+    # T8e-07: eine LEERE Allowlist schaltet KEINEN Chat frei — vorher hieß
+    # ``if allowed and chat not in allowed`` "leer = erlaubt", und ein
+    # Telegram-Provider ohne konfigurierte chat_id ließ jeden Chat /stop
+    # und /pause ausführen. Umgekehrte Logik: nicht in der Liste → abweisen,
+    # leere Liste → jeder Aufrufer abgewiesen.
+    if chat_id not in allowed_chat_ids:
+        if allowed_chat_ids:
+            logger.warning("[TELEGRAM-CMD] Unauthorized chat %s sent: %s", chat_id, text)
+            await http_client.post(
+                f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                json={
+                    "chat_id": chat_id,
+                    "text": "⛔ Dieser Chat ist nicht für PrintLab autorisiert.",
+                },
+            )
+        else:
+            # Dem Poller fehlen freigeschaltete Chats — Befehle abweisen mit
+            # klarem Grund, damit in der Bot-Einrichtung offensichtlich ist,
+            # dass die Chat-ID fehlt.
+            logger.warning(
+                "[TELEGRAM-CMD] Command from chat %s ignored: no chats are whitelisted for this bot", chat_id
+            )
+            await http_client.post(
+                f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                json={
+                    "chat_id": chat_id,
+                    "text": "⛔ Es sind keine Chats für PrintLab freigeschaltet. "
+                    "Bitte in der Meldungs-Provider-Konfiguration eine Chat-ID hinterlegen.",
+                },
+            )
         return
 
     # Command token without '@botname' and lowercase
@@ -457,7 +480,24 @@ async def handle_telegram_callback_query(
     chat_id = str((msg.get("chat") or {}).get("id", "")).strip()
     message_thread_id = msg.get("message_thread_id")
 
-    if allowed_chat_ids and chat_id not in allowed_chat_ids:
+    # T8e-07: gleiche Prüfung wie der Befehlspfad — die Allowlist ist auf,
+    # eine leere Liste schaltet NICHT jeden Chat frei. Ohne freigeschaltete
+    # Chats wird der Klick abgewiesen, mit Meldung an den Klickenden.
+    if chat_id not in allowed_chat_ids:
+        if allowed_chat_ids:
+            return
+        logger.warning("[TELEGRAM-CMD] Callback from chat %s ignored: no chats are whitelisted for this bot", chat_id)
+        if query_id:
+            try:
+                await http_client.post(
+                    f"https://api.telegram.org/bot{bot_token}/answerCallbackQuery",
+                    json={
+                        "callback_query_id": query_id,
+                        "text": "⛔ Es sind keine Chats für PrintLab freigeschaltet.",
+                    },
+                )
+            except Exception:
+                logger.debug("Fehler ignoriert", exc_info=True)
         return
 
     # Parse command and optional printer_id: cmd:action[:printer_id]

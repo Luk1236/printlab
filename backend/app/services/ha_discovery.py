@@ -8,16 +8,35 @@ sodass PrintLab ohne manuelle YAML-Konfiguration direkt in Home Assistant ersche
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from backend.app.core.config import PRINTLAB_VERSION
 
 DISCOVERY_PREFIX = "homeassistant"
 
+# MQTT-Topic-Sicherheit (T8g-19): ``+`` und ``#`` sind Wildcards
+# (Einzel-/Mehrfachebene), ein ``/`` erzeugt Topic-Ebenen und Whitespace ist
+# in Topics nie gut. All das wird zum Unterstrich, damit eine String-ID
+# sichere Topic-Namen trägt. Die Route übergibt heute nur numerische IDs —
+# dies macht den Helfer zukunftsfest für String-Ids.
+_TOPIC_UNSAFE_RE = re.compile(r"[\s+#/%]+")
+_SAFE_ID_CHARS_RE = re.compile(r"[^a-z0-9_-]")
+
+
+def _safe_topic_id(raw: Any) -> str:
+    """Erzeugt aus einer ID einen Topic-Level-sicheren String (T8g-19).
+
+    Erst die Wildcard-/Ebenen-Zeichen (``+``, ``#``, ``/``) und Whitespace zum
+    Unterstrich, dann alles außer ``[a-z0-9_-]`` ebenfalls säubern.
+    """
+    cleaned = _TOPIC_UNSAFE_RE.sub("_", str(raw or "default"))
+    return _SAFE_ID_CHARS_RE.sub("_", cleaned).lower() or "default"
+
 
 def build_device_info(printer_id: str, printer_name: str = "Bambu Lab P2S") -> dict[str, Any]:
     """Erzeugt den gemeinsamen Home Assistant 'device'-Block für diesen Drucker."""
-    safe_id = str(printer_id or "default").replace(" ", "_").lower()
+    safe_id = _safe_topic_id(printer_id)
     return {
         "identifiers": [f"printlab_{safe_id}"],
         "name": f"PrintLab {printer_name}",
@@ -36,7 +55,7 @@ def build_discovery_payloads(
 
     Liefert eine Liste von Dictionaries mit 'topic' und 'payload' (als JSON-Dict).
     """
-    safe_id = str(printer_id or "default").replace(" ", "_").lower()
+    safe_id = _safe_topic_id(printer_id)
     device = build_device_info(printer_id, printer_name)
     state_topic = f"{base_topic}/printer/{safe_id}/state"
     cmd_topic = f"{base_topic}/printer/{safe_id}/command"

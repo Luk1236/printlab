@@ -4,10 +4,16 @@ SQLite gibt nach dem Löschen großer Archive den Platz nicht von selbst zurück
 SD-Karte behält die belegten Blöcke. ``VACUUM`` schreibt die Datenbank neu und gibt den Platz frei, ``quick_check``
 findet beschädigte Seiten, bevor ein Druckauftrag daran scheitert. Beides läuft nur auf SQLite — bei PostgreSQL
 gehört das in die Datenbankverwaltung.
+
+Ausführungs-Sperre (T8f-12): Zwei parallele VACUUM auf einer Multi-GB-DB scheitern unter SQLite-Ein-Schreiber mit
+„database is locked“; der zweite Aufruf geht deshalb nicht an, sondern kommt mit klarer Meldung zurück, die die
+Route als 409 meldet. Sperrfehler aus SQLite werden ebenfalls als ``DatabaseMaintenanceError`` gemeldet statt
+als nackter 500.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Any
@@ -18,6 +24,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 logger = logging.getLogger(__name__)
 
 ACTIONS = ("check", "vacuum")
+
+# Eine Wartungsrunde nach der anderen; siehe Modul-Doc (T8f-12).
+_run_lock = asyncio.Lock()
+
+_BUSY_HINT = (
+    "Die Datenbank ist gerade nicht frei („database is locked“): Ein anderes Vorhaben schreibt. "
+    "Bitte kurz später erneut versuchen."
+)
 
 
 class DatabaseMaintenanceError(RuntimeError):
@@ -72,19 +86,35 @@ async def run(action: str, engine: AsyncEngine | None = None) -> dict[str, Any]:
             "Datenbank-Wartung gibt es nur für die lokale SQLite-Datenbank; bei PostgreSQL übernimmt das die "
             "Datenbankverwaltung."
         )
-    before = _size(path)
-    if action == "check":
-        async with eng.connect() as conn:
-            rows = [str(row[0]) for row in await conn.execute(text("PRAGMA quick_check"))]
-        ok = rows == ["ok"]
-        logger.info("Datenbankprüfung: %s", "in Ordnung" if ok else rows[:3])
-        return {"ok": ok, "action": action, "detail": rows[:5], "size_bytes": before, "saved_bytes": 0}
+    # Ausführungs-Sperre (T8f-12): während eine Wartung läuft, wird die nächste abgewiesen statt
+    # unter SQLite-Ein-Schreiber mit rohem „database is locked“ zu scheitern.
+    if _run_lock.locked():
+        raise DatabaseMaintenanceError("Eine Datenbank-Wartung läuft bereits. Bitte kurz später erneut versuchen.")
+    async with _run_lock:
+        before = _size(path)
+        try:
+            if action == "check":
+                async with eng.connect() as conn:
+                    rows = [str(row[0]) for row in await conn.execute(text("PRAGMA quick_check"))]
+                ok = rows == ["ok"]
+                logger.info("Datenbankprüfung: %s", "in Ordnung" if ok else rows[:3])
+                return {"ok": ok, "action": action, "detail": rows[:5], "size_bytes": before, "saved_bytes": 0}
 
-    # VACUUM verweigert eine laufende Transaktion; deshalb eine Verbindung im AUTOCOMMIT-Modus.
-    async with eng.connect() as conn:
-        await conn.execution_options(isolation_level="AUTOCOMMIT")
-        await conn.execute(text("VACUUM"))
-    after = _size(path)
-    saved = max(0, (before or 0) - (after or 0))
-    logger.info("Datenbank komprimiert: %s → %s Bytes (%s frei)", before, after, saved)
-    return {"ok": True, "action": action, "detail": [], "size_bytes": after, "saved_bytes": saved}
+            # VACUUM verweigert eine laufende Transaktion; deshalb eine Verbindung im AUTOCOMMIT-Modus.
+            async with eng.connect() as conn:
+                await conn.execution_options(isolation_level="AUTOCOMMIT")
+                await conn.execute(text("VACUUM"))
+        except DatabaseMaintenanceError:
+            raise
+        except Exception as exc:
+            if "locked" in str(exc).lower():
+                logger.warning("Datenbank-Wartung ist an einer Sperre gescheitert: %s", exc)
+                raise DatabaseMaintenanceError(_BUSY_HINT) from exc
+            logger.error("Datenbank-Wartung fehlgeschlagen: %s", exc, exc_info=True)
+            raise DatabaseMaintenanceError(
+                f"Die Datenbank-Wartung ist fehlgeschlagen: {type(exc).__name__}. Einzelheiten im Protokoll."
+            ) from exc
+        after = _size(path)
+        saved = max(0, (before or 0) - (after or 0))
+        logger.info("Datenbank komprimiert: %s → %s Bytes (%s frei)", before, after, saved)
+        return {"ok": True, "action": action, "detail": [], "size_bytes": after, "saved_bytes": saved}
