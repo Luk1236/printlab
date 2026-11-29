@@ -47,6 +47,21 @@ Positionen sind unten einzeln belegt.
 
 ## 1. Offene Punkte (vorgesehen für die T9-Vertiefung)
 
+## In-Browser-Slicing (three-slicer, 29.11.2026) — erledigt und offene Folgerunde
+
+**Umgesetzt** (alle Workflows grün, Branch `8140d4835`): Die Engine-Auswahl „Im Browser" ist benutzbar —
+OrcaSlicer-abgeleiteter WASM-Kern (`three-slicer` 0.4.4, AGPL) im Worker, PrintLab verpackt das Ergebnis
+(`utils/gcode_container.py` → `.gcode.3mf` mit Firmware-md5) und filed es wie ein Sidecar-Ergebnis. Verträge
+und Grenzen: `lib/browserSlice.ts` (Kopfkommentar), `docs/analyse/T11-gesamtbericht.md`-Nachtrag folgt beim Release.
+
+**Folgerunde (dokumentiert, nicht still):**
+- [ ] Multi-Platten-3MF und Archiv-Wiederslicen im Browser (plate-aware loader / Intake fürs Archive)
+- [ ] Multithread-Kern aktivieren (COOP/COEP-Header am PrintLab-Server — Camera/Assets-Auswirkung prüfen)
+- [ ] Vorschau im SliceModal aus `result.layers` (rollen-erhaltend, statt G-Code-Rücklesen mit Wand-Kollaps)
+- [ ] Slicervorschau-Regler (Vorschau-Renderer aus demselben Paket, wie beim G-Code-Weg)
+
+## Sonstige offene Punkte
+
 - [ ] i18n-Maskier-Paritäts-Check: `scripts/check-i18n-parity.mjs` prüft Schlüsselgleichheit — ergänzen: keine
       Sprachdatei darf einen Maskier-Literal (`***`) als Beispielwert oder in Beispielen festschreiben.
 - [ ] Fokus-Management in Modals prüfen (Esc schließt, Tab-Loop) und je Modal festnageln.

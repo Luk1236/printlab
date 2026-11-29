@@ -203,10 +203,16 @@ dieser Reihenfolge, mit Erwartungen, Abbruchkriterien und Protokoll.
 - [x] **T10-Befunde verifiziert und Restpunkt behoben** — 29.11.2026: T10-03 (Servo-Clamp) und T10-08
       (Wechsel-Sperre) sind bereits im Code abgedeckt (Belege im T10-Dokument); T10-04 (Waagen-Kalibrierung)
       jetzt behoben: Persistenz in `data/hx711_scale.json` (atomar), Lade beim Import, 3 neue Tests.
-- [x] **T9‑04 (Prüfpunkt Provider‑Formular) erledigt** — 28.11.2026, v2.0.59: `PATCH /notifications/{id}` löst
-      maskierte Geheimnisse (`***`) vor dem Speichern auf (`_resolve_masked_secrets`), das Provider‑Formular testet
-      bei verbliebenem Maskieren die gespeicherte Konfiguration per ID statt des Formular‑Zustands; 3 Backend‑ und
-      2 Frontend‑Tests, static/ neu gebaut.
+- [x] **T9-04 (Prüfpunkt Provider-Formular) erledigt** — 28.11.2026, v2.0.59: `PATCH /notifications/{id}` löst
+      maskierte Geheimnisse (`***`) vor dem Speichern auf (`_resolve_masked_secrets`), das Provider-Formular testet
+      bei verbliebenem Maskieren die gespeicherte Konfiguration per ID statt des Formular-Zustands; 3 Backend- und
+      2 Frontend-Tests, static/ neu gebaut.
+- [x] **In-Browser-Slicer (three-slicer WASM-Kern, 0.4.4) — Maschinerie + Dialog-Weg erledigt** — 29.11.2026,
+      nach CI-Grün: Einstellungen können die Slice-Engine auf „Im Browser" stellen; der Kern (OrcaSlicer-abgeleitet,
+      AGPL, kompatibel) slicet im Worker, PrintLab verpackt das Ergebnis in den `.gcode.3mf`-Container
+      (`utils/gcode_container.py`, md5-Seitenrate inklusive) und filed es wie ein Sidecar-Ergebnis. Erste Runde:
+      Bibliotheksquellen, eine Platte pro Lauf; Mehrfach-/Archiv-Slicing und der Multithread-Kern (COOP/COEP-Header)
+      sind dokumentierte Folgerunde. 16 neue Tests (Container 6, Intake 2, Wrapper 8) + 91 Modals/Suite.
 - [ ] **Analyse fortführen:** T11 (Querschnitt und Gesamtbericht) — Übersicht in `docs/analyse/README.md`.
 - [ ] **T11‑Gesamtbericht planen** – abschätzenden Gesamtbericht konzipieren, der T7‑, T8‑, T9‑ und T10‑Befunde zusammenfasst und visualisiert.
 - [ ] **T11‑Gesamtdokument erstellen** – `docs/analyse/T11-gesamtbericht.md` als Abschlussdokument der Tranchen T1‑T10 führen.
