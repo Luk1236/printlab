@@ -37,6 +37,7 @@ from backend.app.api.routes.library_helpers import (
     to_relative_path,
 )
 from backend.app.core.auth import (
+    RequirePermissionIfAuthEnabled,
     require_media_token_ownership,
     require_ownership_permission,
     require_permission_if_auth_enabled,
@@ -53,6 +54,7 @@ from backend.app.models.project import Project
 from backend.app.models.user import User
 from backend.app.schemas.slicer import (
     BrowserSliceIntakeRequest,
+    SliceArchiveResponse,
     SliceRequest,
     SliceResponse,
 )
@@ -1578,4 +1580,63 @@ async def print_library_file(
     raise HTTPException(
         status_code=410,
         detail="Direct library-file print has been removed. Create a print queue item with POST /queue/.",
+    )
+
+
+async def persist_browser_slice_archive(
+    db: AsyncSession,
+    *,
+    archive_id: int,
+    intake: BrowserSliceIntakeRequest,
+    current_user,
+) -> SliceArchiveResponse:
+    """In-Browser-Kern fuer eine Archiv-Quelle: verpacken und eintragen.
+
+    Der Browser hat geslicet; hier wird der Container gebaut und wie ein
+    Wiederslice eingetragen (Drucker/Projekt aus der Quelle geerbt).
+    Synchron - die rechenlastige Arbeit ist erledigt. Ausgelagert aus
+    archives.py, damit die Groessenbudget-Grenze der Route-Datei haelt.
+    """
+    from backend.app.api.routes.archives import _ensure_archive_visible
+    from backend.app.utils.gcode_container import build_gcode_3mf
+
+    archive = await db.get(PrintArchive, archive_id)
+    can_read_all = current_user is None or current_user.has_permission(Permission.ARCHIVES_READ_ALL.value)
+    archive = _ensure_archive_visible(archive, current_user, can_read_all)
+
+    if not (archive.source_3mf_path or archive.file_path):
+        raise HTTPException(status_code=400, detail="Archive has no source file to slice")
+    src_lower = (archive.filename or "").lower()
+    if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
+        raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
+
+    container_bytes = build_gcode_3mf(
+        intake.gcode,
+        plate_number=intake.plate,
+        print_time_seconds=intake.print_time_seconds,
+        filament_used_g=[entry.model_dump() for entry in intake.filament_breakdown],
+        bed_type=intake.bed_type,
+    )
+    slice_result = SliceResult(
+        content=container_bytes,
+        print_time_seconds=intake.print_time_seconds or 0,
+        filament_used_g=float(intake.filament_used_g),
+        filament_used_mm=float(intake.filament_used_mm),
+    )
+
+    raw_filename = archive.filename or "sliced"
+    src_print_name = archive.print_name or ""
+    base_name = (intake.output_name or src_print_name.strip() or raw_filename).rsplit(".", 1)[0]
+    model_filename = f"{base_name}{Path(raw_filename).suffix.lower() or '.3mf'}"
+
+    return await slice_and_persist_as_archive(
+        db,
+        model_bytes=b"",
+        model_filename=model_filename,
+        request=None,
+        source_archive=archive,
+        current_user_id=(current_user.id if current_user else None),
+        prefetched_result=slice_result,
+        prefetched_plate=intake.plate,
+        extra_metadata={"sliced_in_browser": True, "sliced_for_plate": intake.plate},
     )

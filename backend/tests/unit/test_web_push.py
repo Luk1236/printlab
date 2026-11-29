@@ -120,10 +120,7 @@ async def test_ensure_keys_stores_encrypted_and_migrates_plain(db_session):
     private, public = await web_push.ensure_keys(db_session)
     assert private == "plain-legacy-key"  # Signatur-Weg bleibt unmaskiert
 
-    rows = {
-        row.key: row.value
-        for row in (await db_session.execute(select(Settings))).scalars().all()
-    }
+    rows = {row.key: row.value for row in (await db_session.execute(select(Settings))).scalars().all()}
     stored = rows[web_push.PRIVATE_KEY_SETTING]
     # Der Bestand wandert verschlüsselt zurück.
     assert stored.startswith("enc:")
