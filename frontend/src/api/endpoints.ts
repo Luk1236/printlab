@@ -3866,6 +3866,15 @@ export const api = {
   // job_id; poll /slice-jobs/{id} until status is `completed` or `failed`.
   getQueueTimeline: (windowHours: number) =>
     request<QueueTimelineResponse>(`/queue/timeline?window_hours=${windowHours}`),
+  /** Staggered start: item_ids in queue order get base + index × stagger_seconds. */
+  staggerQueue: (data: { item_ids: number[]; stagger_seconds: number; start_at?: string | null }) =>
+    request<{ scheduled_count: number; skipped: number; items: Array<{ id: number; scheduled_time: string }> }>(
+      '/queue/bulk-stagger',
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      },
+    ),
   sliceLibraryFile: (fileId: number, body: SliceRequest) =>
     request<SliceJobEnqueueResponse>(`/library/files/${fileId}/slice`, {
       method: 'POST',

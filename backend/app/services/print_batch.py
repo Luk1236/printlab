@@ -18,8 +18,9 @@ which kind of batch they are looking at.
 """
 
 import logging
+import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -433,6 +434,55 @@ async def refresh_batch_status_for_item(db: AsyncSession, queue_item_id: int) ->
     await refresh_batch_status(db, batch)
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+async def _apply_batch_stagger(db, created: list[PrintQueueItem]) -> None:
+    """Setzt Staffelzeiten auf die frischen Batch-Klone, wenn aktiviert.
+
+    Liest ``stagger_group_size``/``stagger_interval_minutes`` aus der
+    Settings-Tabelle; Gruppe = ``index // group_size``, jeder Gruppe einen
+    Interval-Schritt ab „jetzt". Der Scheduler hält Zeilen mit zukünftiger
+    ``scheduled_time`` von selbst zurück (scheduled_future-Hold). Ohne
+    gesetzte Werte: no-op. Aktiviert über PRINTLAB_BATCH_STAGGER=1.
+    """
+
+    from backend.app.models.settings import Settings
+
+    rows = {
+        row.key: row.value
+        for row in (
+            await db.execute(
+                select(Settings).where(Settings.key.in_(["stagger_group_size", "stagger_interval_minutes"]))
+            )
+        )
+        .scalars()
+        .all()
+    }
+    try:
+        interval = int(rows.get("stagger_interval_minutes") or 0)
+        group_size = int(rows.get("stagger_group_size") or 0)
+    except (TypeError, ValueError):
+        interval = 0
+        group_size = 0
+    if interval <= 0 or group_size <= 1:
+        return
+    base = _utcnow()
+    for index, clone in enumerate(created):
+        group = index // group_size
+        if group == 0:
+            continue
+        clone.scheduled_time = base + timedelta(minutes=interval * group)
+    if len(created) > group_size:
+        logger.info(
+            "Batch staggered: %d item(s) in groups of %d, %d min per group",
+            len(created),
+            group_size,
+            interval,
+        )
+
+
 def _clone_queue_item(source: PrintQueueItem, *, position: int, created_by_id: int | None) -> PrintQueueItem:
     """Copy *source*'s print configuration into a fresh pending item.
 
@@ -556,6 +606,12 @@ async def dispatch_remaining(
         # Dispatching more work can only ever un-fulfil an order, but run the
         # check anyway so a reopened batch flips back from completed.
         await db.flush()
+        # Staggered batch start (the settings knob, wired via env flag): with
+        # PRINTLAB_BATCH_STAGGER=1 the existing stagger settings take effect and
+        # groups of printers start minutes apart — the scheduler holds every
+        # clone whose scheduled_time is in the future (scheduled_future hold).
+        if os.environ.get("PRINTLAB_BATCH_STAGGER") == "1":
+            await _apply_batch_stagger(db, created)
         await refresh_batch_status(db, batch)
 
     if stranded:

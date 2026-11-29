@@ -86,6 +86,7 @@ import { compareQueueOrder } from '../utils/queueOrder';
 import { QueueItemFlags, QueuePriorityFilter } from '../components/QueuePriority';
 import { QueueForecastPanel } from '../components/QueueForecastPanel';
 import QueueTimelineGantt from '../components/QueueTimelineGantt';
+import { QueueStaggerButton } from '../components/QueueStaggerButton';
 import { BulkEditModal } from '../components/QueueBulkEditModal';
 import { BatchOrdersView } from '../components/BatchOrdersView';
 import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentMapping';
@@ -1498,6 +1499,7 @@ export function QueuePage() {
     mutationFn: (data: PrintQueueBulkUpdate) => api.bulkUpdateQueue(data),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['queue'] });
+      queryClient.invalidateQueries({ queryKey: ['queue-timeline'] });
       setSelectedItems([]);
       setShowBulkEditModal(false);
       showToast(result.message);
@@ -2509,6 +2511,12 @@ export function QueuePage() {
                       <Pencil className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       <span className="hidden sm:inline">{t('queue.bulkEdit.editSelected')}</span>
                     </Button>
+                    {canGroupSelected && (
+                      <QueueStaggerButton
+                        selectedItems={selectedItems}
+                        disabled={!hasAnyPermission('queue:update_own', 'queue:update_all')}
+                      />
+                    )}
                     <Button
                       variant="ghost"
                       size="sm"

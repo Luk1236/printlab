@@ -389,6 +389,15 @@ class PrintQueueBulkUpdateResponse(BaseModel):
     message: str
 
 
+class PrintQueueStagger(BaseModel):
+    """Staffelt Startzeiten der Warteschlangen-Zeilen („Staggered Start")."""
+
+    item_ids: list[int]
+    stagger_seconds: int = Field(..., ge=1, le=86_400)
+    # Basis (Standard: jetzt, UTC); der Scheduler hält die Zeilen bis dahin.
+    start_at: datetime | None = None
+
+
 class PrintBatchPlateTarget(BaseModel):
     """How many runs of one plate an order wants (#342).
 

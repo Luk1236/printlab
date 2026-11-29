@@ -89,3 +89,57 @@ async def test_timeline_reports_blockers_not_bars(async_client: AsyncClient, db_
     lane = next(r for r in response.json()["printers"] if r["printer_id"] == printer.id)
     assert lane["bars"] == []
     assert lane["blockers"] == ["Kein passendes AMS-Slot-Set (Test)"]
+
+
+class TestQueueBulkStagger:
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_stagger_follows_queue_order(self, async_client: AsyncClient, db_session, printer_factory):
+        """Staffelung nach Queue-Reihenfolge: base + Index × Schritt; eine
+        nicht-pending Zeile ist übersprungen (skipped)."""
+        printer = await printer_factory()
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        rows = []
+        for index in range(4):
+            item = PrintQueueItem(
+                printer_id=printer.id,
+                status="cancelled" if index == 2 else "pending",
+                position=index,
+            )
+            db_session.add(item)
+            rows.append(item)
+        await db_session.commit()
+        for row in rows:
+            await db_session.refresh(row)
+
+        response = await async_client.post(
+            "/api/v1/queue/bulk-stagger",
+            json={"item_ids": [r.id for r in rows], "stagger_seconds": 300},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["scheduled_count"] == 3
+        assert body["skipped"] == 1
+
+        # Staffelung folgt der Warteschlangenposition, nicht der ID-Reihenfolge.
+        for expected_index, row in enumerate([rows[0], rows[1], rows[3]]):
+            await db_session.refresh(row)
+            sched = row.scheduled_time
+            if sched.tzinfo is None:
+                sched = sched.replace(tzinfo=timezone.utc)
+            assert sched == pytest.approx(
+                now + timedelta(seconds=300 * expected_index),
+                abs=timedelta(seconds=25),
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_stagger_without_valid_items_is_empty(self, async_client: AsyncClient, db_session):
+        response = await async_client.post(
+            "/api/v1/queue/bulk-stagger",
+            json={"item_ids": [999999], "stagger_seconds": 60},
+        )
+        assert response.status_code == 200
+        assert response.json()["scheduled_count"] == 0

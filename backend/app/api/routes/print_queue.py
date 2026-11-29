@@ -39,6 +39,7 @@ from backend.app.schemas.print_queue import (
     PrintQueueItemResponse,
     PrintQueueItemUpdate,
     PrintQueueReorder,
+    PrintQueueStagger,
     QueueTimelineResponse,
     QueueVariantCreate,
     QueueVariantSummary,
@@ -2175,6 +2176,59 @@ async def reorder_queue(
     await db.commit()
     logger.info("Reordered %s queue items", len(data.items))
     return {"message": f"Reordered {len(data.items)} items"}
+
+
+def _iso(moment) -> str | None:
+    if moment is None:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone().isoformat(timespec="seconds")
+
+
+@router.post("/bulk-stagger")
+async def bulk_stagger_queue(
+    data: PrintQueueStagger,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_UPDATE_ALL),
+):
+    """Startzeiten staffeln (SimplyPrint „Staggered Start"-Idee): die
+    übergebenen Aufträge werden in **Queue-Reihenfolge** zeitversetzt
+    angesetzt — `start_at` (Standard: jetzt) plus Index ×
+    `stagger_seconds`. So startet eine Ladung Aufträge nicht alle auf
+    einmal (Stromspitzen, Bedienung an mehreren Kammerfenstern), sondern
+    gestaffelt; der Scheduler hält jeden Auftrag bis zu seiner Zeit
+    (``scheduled_future``-Hold) automatisch zurück. Aufträge ohne passende
+    Zeile bleiben unangetastet.
+    """
+    from datetime import timedelta
+
+    base = data.start_at or datetime.now(timezone.utc)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=timezone.utc)
+
+    scheduled: list[dict] = []
+    skipped = 0
+    for index in data.item_ids:
+        result = await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == index))
+        item = result.scalar_one_or_none()
+        if item is None or item.status != "pending":
+            skipped += 1
+            continue
+        item.scheduled_time = base + timedelta(seconds=data.stagger_seconds * len(scheduled))
+        scheduled.append(
+            {"id": item.id, "scheduled_time": (_iso(item.scheduled_time) or item.scheduled_time.isoformat())}
+        )
+
+    await db.commit()
+    logger.info(
+        "Staggered %s queue items by %ss (base %s, skipped %s)",
+        len(scheduled),
+        data.stagger_seconds,
+        base.isoformat(),
+        skipped,
+    )
+    return {"scheduled_count": len(scheduled), "skipped": skipped, "items": scheduled}
 
 
 @router.post("/printer/{printer_id}/resume")
