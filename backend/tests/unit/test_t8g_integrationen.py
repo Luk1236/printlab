@@ -81,8 +81,14 @@ def test_mesh_nodes_decay_to_stale_and_stay_cleanable():
         remove_peer_node("NODE-T8G-STALE")
 
 
-def test_mesh_heartbeat_does_not_auto_register():
-    """T8g-10: der tote Auto-Register-Zweig ist weg."""
+def test_mesh_heartbeat_does_not_auto_register(monkeypatch):
+    """T8g-10: der tote Auto-Register-Zweig ist weg.
+
+    Der Peers-Speicher ist ein Modul-Dict und lebt über die Tests im
+    Prozess weiter (in der CI-Reihenfolge registerieren andere Mesh-Tests
+    Knoten wie NODE-BERLIN); der Test isoliert es deshalb bewusst.
+    """
+    monkeypatch.setattr(farm_mesh_relay, "_mesh_nodes", {})
     result = farm_mesh_relay.record_node_heartbeat("NODE-T8G-FREMD")
     assert result["success"] is False
     assert farm_mesh_relay.list_peer_nodes() == []
@@ -277,11 +283,16 @@ async def test_disable_follows_the_auth_convention(monkeypatch):
         await ra_route.disable(db=MagicMock())
     assert excinfo.value.status_code == 403
 
-    # Mit eingeschalteter Anmeldung läuft die Route durch den Guard und
-    # führt den Vorgang aus (unter Windows nicht unterstützt — status-Info).
+    # Mit eingeschalteter Anmeldung läuft die Route durch den Guard. Der
+    # Serviceweg wird gstubbt: ob das Fernzugriffsprofil "supported" meldet,
+    # hängt vom Betriebssystem ab (Windows nein, Linux/CI ja) — das prüft
+    # dieser Test nicht, nur die Auth-Konvention.
     monkeypatch.setattr(ra_route, "is_auth_enabled", AsyncMock(return_value=True))
+    stub = AsyncMock(return_value={"supported": False, "message": "stub"})
+    monkeypatch.setattr(ra_route.remote_access, "disable", stub)
     result = await ra_route.disable(db=MagicMock())
     assert result["supported"] is False
+    stub.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
