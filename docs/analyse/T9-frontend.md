@@ -54,18 +54,27 @@ OrcaSlicer-abgeleiteter WASM-Kern (`three-slicer` 0.4.4, AGPL) im Worker, PrintL
 (`utils/gcode_container.py` → `.gcode.3mf` mit Firmware-md5) und filed es wie ein Sidecar-Ergebnis. Verträge
 und Grenzen: `lib/browserSlice.ts` (Kopfkommentar), `docs/analyse/T11-gesamtbericht.md`-Nachtrag folgt beim Release.
 
-**Folgerunde (dokumentiert, nicht still):**
-- [ ] Multi-Platten-3MF und Archiv-Wiederslicen im Browser (plate-aware loader / Intake fürs Archive)
-- [ ] Multithread-Kern aktivieren (COOP/COEP-Header am PrintLab-Server — Camera/Assets-Auswirkung prüfen)
+**Folgerunde 1a/1b + 2 (29.11.2026, nachgereicht):**
+- [x] **Archiv-Wiederslicen im Browser** — `POST /archives/{id}/slice-browser-result`: verpackt und filed wie ein
+      Wiederslice (Drucker/Projekt aus der Quelle geerbt, `sliced_in_browser`-Marker, Thumbnail-Weg unverändert);
+      `slice_and_persist_as_archive` nimmt `prefetched_result` + `prefetched_plate` + `extra_metadata`. Der
+      SliceModal-Fluss wählt Bytes/Intake je Quelle, die „nur Bibliothek"-Meldung entfällt (2 Intake-Tests).
+- [x] **Multithread-Kern aktivierbar** — COOP/COEP per `PRINTLAB_CROSS_ORIGIN_ISOLATION=1`, bewusst opt-in
+      (require-corp bricht Cross-Origin-Bilder; ohne Header fällt der Worker automatisch auf den st-Kern).
+- [x] **Digest-Verifizierung konstant-zeitlich** — SpoolBuddy-Geräte-Secret-Vergleich über `hmac.compare_digest`
+      (T7d-03-Follow-up); Suite 113/113 unverändert grün.
+- [x] **VAPID-Hauptschlüssel verschlüsselt** — `secret_codec`-Layout (Klartext-Bestand migriert beim Lesen,
+      Migrationstest in der Web-Push-Suite).
+- [x] i18n-Parität läuft bereits in der CI (`test:run` → `check:i18n`) — nichts zu tun.
+- [ ] Multi-Platten-3MF im Browser (plate-aware loader; die Platte steht im Intake bereit)
 - [ ] Vorschau im SliceModal aus `result.layers` (rollen-erhaltend, statt G-Code-Rücklesen mit Wand-Kollaps)
-- [ ] Slicervorschau-Regler (Vorschau-Renderer aus demselben Paket, wie beim G-Code-Weg)
+- [ ] Fokus-Management in Modals (Esc + Tab-Schleife als Hook, je Modal festnageln)
 
 ## Sonstige offene Punkte
 
-- [ ] i18n-Maskier-Paritäts-Check: `scripts/check-i18n-parity.mjs` prüft Schlüsselgleichheit — ergänzen: keine
-      Sprachdatei darf einen Maskier-Literal (`***`) als Beispielwert oder in Beispielen festschreiben.
 - [ ] Fokus-Management in Modals prüfen (Esc schließt, Tab-Loop) und je Modal festnageln.
-- [ ] `SettingsPage.tsx` (811 kB Chunk) splitten — Chunkliste beim Build auswerten.
+- [x] `SettingsPage.tsx` (811 kB Chunk) gesplittet (29.11.2026): die acht schwergewichtigsten Karten laden
+      per React.lazy nach — Einstiegs-Chunk 811,8 → 621,8 kB (gzip 144,0 → 113,0 kB, −23 %).
 - [x] ProviderCard-Testversand bestätigt: nutzt bereits die ID-Route
       (`NotificationProviderCard.tsx:51`, `api.testNotificationProvider(provider.id)`) und berührt maskierte
       Formularzustände nie — kein Folgeauftrag. 28.11.2026 geprüft.
