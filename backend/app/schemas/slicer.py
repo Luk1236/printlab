@@ -275,6 +275,36 @@ class SliceResponse(BaseModel):
     external_write_fallback: str | None = None
 
 
+class BrowserFilamentEntry(BaseModel):
+    """One extruder's contribution to a finished in-browser slice."""
+
+    tool: int = Field(0, ge=0, le=15, description="0-based extruder index (kernel's stats)")
+    used_g: float = Field(..., ge=0)
+    type: str = Field("", max_length=32)
+    color: str = Field("#", max_length=9)
+
+
+class BrowserSliceIntakeRequest(BaseModel):
+    """A finished in-browser slice, handed in for persistence.
+
+    `POST /library/files/{file_id}/slice-browser-result`: the browser kernel
+    (`three-slicer`) did the work client-side; PrintLab packs the G-code into
+    the `.gcode.3mf` container (utils/gcode_container) and files it exactly
+    like a sidecar slice. The engine field in `slice_engine` selects the
+    frontend path, not this endpoint's existence.
+    """
+
+    gcode: str = Field(..., min_length=1, max_length=256 * 1024 * 1024)
+    plate: int = Field(1, ge=1, le=8)
+    print_time_seconds: int | None = Field(None, ge=0)
+    filament_used_mm: float = Field(0.0, ge=0)
+    filament_used_g: float = Field(0.0, ge=0)
+    filament_breakdown: list[BrowserFilamentEntry] = Field(default_factory=list)
+    bed_type: str | None = Field(None, max_length=32)
+    # The file name to slice out as (falls back to derived from the source).
+    output_name: str | None = Field(None, max_length=200)
+
+
 class SliceArchiveResponse(BaseModel):
     """Response from `POST /archives/{archive_id}/slice`. The result lands
     in the user's archives as a new ``PrintArchive`` row, inheriting

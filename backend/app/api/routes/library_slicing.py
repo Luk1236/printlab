@@ -51,7 +51,11 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.project import Project
 from backend.app.models.user import User
-from backend.app.schemas.slicer import SliceRequest, SliceResponse
+from backend.app.schemas.slicer import (
+    BrowserSliceIntakeRequest,
+    SliceRequest,
+    SliceResponse,
+)
 from backend.app.services.archive import ThreeMFParser
 from backend.app.services.design_settings import (
     DesignOverride,
@@ -71,6 +75,7 @@ from backend.app.services.slice_output_check import (
     unresolved_filament_message,
     unresolved_filament_slots,
 )
+from backend.app.services.slicer_api import SliceResult
 from backend.app.utils.filename import (
     MAX_FILENAME_BYTES,
     InvalidFilenameError,
@@ -987,9 +992,14 @@ async def slice_and_persist(
     model_filename: str,
     folder_id: int | None,
     extra_metadata: dict | None,
-    request: SliceRequest,
+    request: SliceRequest | None,
     current_user_id: int | None,
     job_id: int | None = None,
+    # T10-Follow-up, in-Browser-Kern: ein vom Aufrufer vorgefertigtes Ergebnis
+    # (Container bereits gebaut), statt über den Slice-Service zu laufen. Der
+    # Persistenzteil ab hier ist für beide Wege identisch; ``request`` bleibt
+    # dann ungenutzt (der Intake ruft ohne Presets an).
+    prefetched_result: SliceResult | None = None,
 ) -> SliceResponse:
     """Slice a model and save the result as a new ``LibraryFile`` in
     ``folder_id`` (same folder as the source by convention).
@@ -1000,16 +1010,21 @@ async def slice_and_persist(
     """
     from backend.app.services.archive import ThreeMFParser
 
-    library_request = request.model_copy(update={"export_3mf": True})
-
-    result, used_embedded_settings = await _lib()._run_slicer_with_fallback(
-        db,
-        model_bytes=model_bytes,
-        model_filename=model_filename,
-        request=library_request,
-        current_user_id=current_user_id,
-        job_id=job_id,
-    )
+    if prefetched_result is not None:
+        result = prefetched_result
+        used_embedded_settings = False
+    else:
+        if request is None:
+            raise HTTPException(400, detail="slice request required unless a prefetched result is supplied")
+        library_request = request.model_copy(update={"export_3mf": True})
+        result, used_embedded_settings = await _lib()._run_slicer_with_fallback(
+            db,
+            model_bytes=model_bytes,
+            model_filename=model_filename,
+            request=library_request,
+            current_user_id=current_user_id,
+            job_id=job_id,
+        )
 
     # Same reduction as the archive sink: ``model_filename`` may be built from
     # the source's embedded ``print_name``, which is free text (#2832). Managed
@@ -1446,6 +1461,80 @@ async def slice_library_file(
         "status": job.status,
         "status_url": f"/api/v1/slice-jobs/{job.id}",
     }
+
+
+@router.post("/files/{file_id}/slice-browser-result")
+async def slice_library_file_browser_result(
+    file_id: int,
+    intake: BrowserSliceIntakeRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
+):
+    """Nimmt ein fertiges In-Browser-Slice entgegen, verpackt und filed es.
+
+    Der Browser-Kern (`three-slicer`) hat den Arbeitsvorgang bereits
+    abgeschlossen; hier geht es nur um das, was der Sidecar-Pfad nach dem
+    Slicing tut: G-Code in den `.gcode.3mf`-Container packen (mit der
+    md5-Seitenrate, die die Firmware validiert), den Thumbnail-Weg durchlaufen
+    und die Datei in die Bibliothek einordnen — der Druck-/Warteschlangen-Weg
+    danach ist unverändert. Synchron statt 202: die rechenlastige Arbeit ist
+    erledigt, kein Job-Progress zu holen.
+    """
+    from backend.app.utils.gcode_container import build_gcode_3mf
+
+    result_file = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
+    lib_file = result_file.scalar_one_or_none()
+    can_read_all = current_user is None or current_user.has_permission(Permission.LIBRARY_READ_ALL.value)
+    lib_file = _ensure_library_file_visible(lib_file, current_user, can_read_all)
+
+    src_lower = (lib_file.filename or "").lower()
+    if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
+        # Der Kern-SDK-Grenze entspricht: er nimmt Binär-STL; 3MF-Quellen wandelt
+        # die Vorschau beim Import — hier zählt die Quellenform für den Namen.
+        raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
+
+    container_bytes = build_gcode_3mf(
+        intake.gcode,
+        plate_number=intake.plate,
+        print_time_seconds=intake.print_time_seconds,
+        filament_used_g=[entry.model_dump() for entry in intake.filament_breakdown],
+        bed_type=intake.bed_type,
+    )
+    # Parse-Statistik-Spiegel: die Kernel-Stats sind beim Klienten; der Intake
+    # trägt sie als SliceResult so, wie die Persistenz sie aus dem Sidecar liest.
+    slice_result = SliceResult(
+        content=container_bytes,
+        print_time_seconds=intake.print_time_seconds or 0,
+        filament_used_g=float(intake.filament_used_g),
+        filament_used_mm=float(intake.filament_used_mm),
+    )
+
+    # Der Ausgabename: vom Aufrufer (Anzeigename des Dialogs) oder aus der
+    # Quelle abgeleitet — gleiches Muster wie der Sidecar-Pfad.
+    src_print_name = None
+    if lib_file.file_metadata:
+        candidate = lib_file.file_metadata.get("print_name")
+        if isinstance(candidate, str) and candidate.strip():
+            src_print_name = candidate.strip()
+    base_name = (intake.output_name or src_print_name or lib_file.filename or "sliced").rsplit(".", 1)[0]
+    safe_base = safe_path_component(base_name, fallback="sliced", max_bytes=MAX_FILENAME_BYTES - len(b".gcode.3mf"))
+    model_filename = f"{safe_base}.stl"
+
+    response = await slice_and_persist(
+        db,
+        model_bytes=b"",  # kein Modellbyte mehr nötig — der Container steht
+        model_filename=model_filename,
+        folder_id=lib_file.folder_id,
+        extra_metadata={
+            "sliced_from_library_file_id": lib_file.id,
+            "sliced_in_browser": True,
+            "sliced_for_plate": intake.plate,
+        },
+        request=None,
+        current_user_id=(current_user.id if current_user else None),
+        prefetched_result=slice_result,
+    )
+    return response
 
 
 @router.post("/files/{file_id}/print")

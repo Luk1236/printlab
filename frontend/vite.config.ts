@@ -60,6 +60,15 @@ export default defineConfig({
   // audience uses NPM + Cloudflare Tunnel at a real domain per the
   // documented workaround, which doesn't depend on this setting.
   plugins: [react(), pdfjsRuntimeAssets()],
+  // In-browser slicing (three-slicer, 0.4.4): the kernel runs in an ES-module
+  // worker and chunks it dynamically imports must survive the build — the
+  // classic `new Worker(new URL('./slicer.worker.js', import.meta.url))`
+  // pattern, which both Vite and rolldown recognize. Without `format: 'es'`
+  // the emitted worker chunk re-imports an unhashed sibling and 404s on its
+  // WASM fetch (upstream's "Bundler Notes").
+  worker: {
+    format: 'es',
+  },
   build: {
     outDir: '../static',
     emptyOutDir: true,

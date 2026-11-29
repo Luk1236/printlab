@@ -698,6 +698,30 @@ export interface SliceJobEnqueueResponse {
   status: SliceJobStatus;
   status_url: string;
 }
+/** POST /library/files/{id}/slice-browser-result — der In-Browser-Kern liefert
+ * fertig geslicten G-Code; PrintLab verpackt ihn (`.gcode.3mf`-Container) und
+ * filed die Datei in der Bibliothek. Synchron; die Antwortform ist die des
+ * Sidecar-Ergebnisses (`SliceResponse` im Backend). */
+export interface BrowserSliceIntakeBody {
+  gcode: string;
+  plate: number;
+  print_time_seconds: number | null;
+  filament_used_mm: number;
+  filament_used_g: number;
+  /** ein Eintrib pro Extruder, 0-basiert `tool` (Kernel-Stats). */
+  filament_breakdown?: Array<{ tool: number; used_g: number; type: string; color: string }>;
+  bed_type?: string | null;
+  output_name?: string | null;
+}
+export interface SliceResultResponse {
+  library_file_id: number;
+  name: string;
+  print_time_seconds: number;
+  filament_used_g: number;
+  filament_used_mm: number;
+  used_embedded_settings?: boolean;
+  external_write_fallback?: string | null;
+}
 export interface SliceJobProgress {
   /** Stage label emitted by the slicer ("Generating G-code", "Slicing finished"). */
   stage: string;
