@@ -19,7 +19,6 @@ import { describeHASensorReading, iconForHASensor } from '../utils/haSensorDispl
 import { PreheatFilamentTargetsEditor } from '../components/PreheatFilamentTargetsEditor';
 import type { APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, LocationHASensor, LocationHASensorReading, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, GitHubBackupStatus, CloudAuthStatus, UserCreate, UserUpdate, UserResponse, CalibrationMode } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
-import { SlicerPipelinesPanel } from '../components/SlicerPipelinesPanel';
 import { SlicerConnectionCheck } from '../components/SlicerConnectionCheck';
 import { CameraTokensSection } from './CameraTokensPage';
 import { ConnectedAppsSection } from '../components/ConnectedAppsSection';
@@ -27,7 +26,6 @@ import { StreamOverlayBuilder } from '../components/StreamOverlayBuilder';
 import { Collapsible } from '../components/Collapsible';
 import { Button } from '../components/Button';
 import { SmartPlugCard } from '../components/SmartPlugCard';
-import { AddSmartPlugModal } from '../components/AddSmartPlugModal';
 import { HASensorModal } from '../components/HASensorModal';
 import { LocationHASensorModal } from '../components/LocationHASensorModal';
 import { LocationSensorOptionsModal } from '../components/LocationSensorOptionsModal';
@@ -41,24 +39,18 @@ import { ApiKeyQRCodeModal } from '../components/ApiKeyQRCodeModal';
 import { CreateUserAdvancedAuthModal } from '../components/CreateUserAdvancedAuthModal';
 import { SettingsUserModals } from '../components/SettingsUserModals';
 import { LdapUserPicker } from '../components/LdapUserPicker';
-import { SpoolmanSettings } from '../components/SpoolmanSettings';
-import { SpoolCatalogSettings } from '../components/SpoolCatalogSettings';
-import { ColorCatalogSettings } from '../components/ColorCatalogSettings';
 import { VirtualPrinterList } from '../components/VirtualPrinterList';
 import { SpoolBuddySettings } from '../components/SpoolBuddySettings';
-import { GitHubBackupSettings } from '../components/GitHubBackupSettings';
 import { AiChecksCard } from '../components/AiChecksCard';
 import { FailureDetectionSettings } from '../components/FailureDetectionSettings';
 import { EmailSettings } from '../components/EmailSettings';
 import { LDAPSettings } from '../components/LDAPSettings';
 import { TwoFactorSettings } from '../components/TwoFactorSettings';
-import { OIDCProviderSettings } from '../components/OIDCProviderSettings';
 import { SecurityStatusCard } from '../components/SecurityStatusCard';
-import { APIBrowser } from '../components/APIBrowser';
 import { virtualPrinterApi, spoolbuddyApi } from '../api/client';
 import { availableLanguages } from '../i18n';
 import { useToast } from '../contexts/ToastContext';
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Gauge, Link2 } from 'lucide-react';
 import { registerCoreSettingsSearchEntries, getSettingsSearchEntries } from '../lib/settingsSearch';
 import type { UsersSubTab } from '../lib/settingsSearch';
@@ -69,6 +61,38 @@ import { SetupSettingsSection } from '../components/settings/SetupSettingsSectio
 import { SystemSettingsSection } from '../components/settings/SystemSettingsSection';
 import { UpdatesSettingsSection } from '../components/settings/UpdatesSettingsSection';
 import { GeneralSettingsSection, type GeneralSubTab } from '../components/settings/GeneralSettingsSection';
+
+// T9-Vertiefung: Kartendielen, die nur in ihrem Reiter sichtbar sind, laden
+// nach (React.lazy) — der Einstiegs-Chunk der Einstellungen bleibt schlank und
+// die Tailscale-Ladegrenze wird geschrumpft. Das Muster wie in App.tsx.
+const LazyGitHubBackupSettings = lazy(() =>
+  import('../components/GitHubBackupSettings').then((m) => ({ default: m.GitHubBackupSettings }))
+);
+const LazySpoolmanSettings = lazy(() =>
+  import('../components/SpoolmanSettings').then((m) => ({ default: m.SpoolmanSettings }))
+);
+const LazySpoolCatalogSettings = lazy(() =>
+  import('../components/SpoolCatalogSettings').then((m) => ({ default: m.SpoolCatalogSettings }))
+);
+const LazyColorCatalogSettings = lazy(() =>
+  import('../components/ColorCatalogSettings').then((m) => ({ default: m.ColorCatalogSettings }))
+);
+const LazySlicerPipelinesPanel = lazy(() =>
+  import('../components/SlicerPipelinesPanel').then((m) => ({ default: m.SlicerPipelinesPanel }))
+);
+const LazyOIDCProviderSettings = lazy(() =>
+  import('../components/OIDCProviderSettings').then((m) => ({ default: m.OIDCProviderSettings }))
+);
+const LazyAPIBrowser = lazy(() => import('../components/APIBrowser').then((m) => ({ default: m.APIBrowser })));
+const LazyAddSmartPlugModal = lazy(() =>
+  import('../components/AddSmartPlugModal').then((m) => ({ default: m.AddSmartPlugModal }))
+);
+
+const SECTION_FALLBACK = (
+  <div className="flex justify-center py-6">
+    <Loader2 className="w-6 h-6 text-bambu-green animate-spin" />
+  </div>
+);
 
 const validTabs = [
   'general',
@@ -3194,7 +3218,9 @@ export function SettingsPage() {
               </CardContent>
             </Card>
 
-            <APIBrowser apiKey={testApiKey} />
+            <Suspense fallback={SECTION_FALLBACK}>
+              <LazyAPIBrowser apiKey={testApiKey} />
+            </Suspense>
           </div>}
         </div>
       )}
@@ -3243,7 +3269,11 @@ export function SettingsPage() {
             </button>
           </div>
 
-          {queueSubTab === 'pipelines' && <SlicerPipelinesPanel />}
+          {queueSubTab === 'pipelines' && (
+            <Suspense fallback={SECTION_FALLBACK}>
+              <LazySlicerPipelinesPanel />
+            </Suspense>
+          )}
           {queueSubTab === 'dispatch' && localSettings && (
         <div className="flex flex-col lg:flex-row gap-4 lg:gap-6">
           {/* Left Column */}
@@ -4384,7 +4414,9 @@ export function SettingsPage() {
         <div className="flex flex-col lg:flex-row gap-4 lg:gap-6">
           {/* Left Column (1/3) - Mode Selector + AMS Thresholds */}
           <div className="lg:w-1/3 space-y-3">
-            <SpoolmanSettings />
+            <Suspense fallback={SECTION_FALLBACK}>
+              <LazySpoolmanSettings />
+            </Suspense>
 
             <Card id="card-filamentchecks">
               <CardHeader>
@@ -4648,8 +4680,12 @@ export function SettingsPage() {
 
           {/* Right Column (2/3) - Spool Catalog + Color Catalog */}
           <div className="lg:w-2/3 space-y-3">
-            <SpoolCatalogSettings />
-            <ColorCatalogSettings />
+            <Suspense fallback={SECTION_FALLBACK}>
+              <LazySpoolCatalogSettings />
+            </Suspense>
+            <Suspense fallback={SECTION_FALLBACK}>
+              <LazyColorCatalogSettings />
+            </Suspense>
           </div>
         </div>
         </>
@@ -4672,13 +4708,15 @@ export function SettingsPage() {
 
       {/* Smart Plug Modal */}
       {showPlugModal && (
-        <AddSmartPlugModal
-          plug={editingPlug}
-          onClose={() => {
-            setShowPlugModal(false);
-            setEditingPlug(null);
-          }}
-        />
+        <Suspense fallback={SECTION_FALLBACK}>
+          <LazyAddSmartPlugModal
+            plug={editingPlug}
+            onClose={() => {
+              setShowPlugModal(false);
+              setEditingPlug(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Home Assistant Sensor Modal (#1148) */}
@@ -5365,7 +5403,9 @@ export function SettingsPage() {
                   </label>
                 </CardContent>
               </Card>
-              <OIDCProviderSettings />
+              <Suspense fallback={SECTION_FALLBACK}>
+                <LazyOIDCProviderSettings />
+              </Suspense>
             </div>
           )}
 
@@ -5654,7 +5694,9 @@ export function SettingsPage() {
             <Shield className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" size={16} />
             <p className="text-sm text-amber-700 dark:text-amber-400">{t('backup.includesEncryptionKey')}</p>
           </div>
-          <GitHubBackupSettings />
+          <Suspense fallback={SECTION_FALLBACK}>
+            <LazyGitHubBackupSettings />
+          </Suspense>
         </div>
       )}
 
