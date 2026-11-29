@@ -215,13 +215,32 @@ async def create_quote_from_model(
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
+    # Schritt-2: echte Kern-Zahlen, wenn der Headless-Kern erreichbar ist und
+    # die Quelle binäres STL ist (der Kern nimmt an der SDK-Grenze STL-only;
+    # 3MF bleibt bei der Volumen-Schätzung, ehrlich markiert).
+    measured: dict[str, Any] | None = None
+    if str(file.filename).lower().endswith(".stl"):
+        from backend.app.services.slicer_kernel_client import estimate_stl
+
+        measured = await estimate_stl(
+            content,
+            filament_type=filament_type,
+            layer_height=layer_height,
+            infill_percent=infill_percent,
+        )
+
     quote = calculate_instant_quote(
         volume_cm3=analysis.volume_cm3,
         filament_type=filament_type,
         infill_percent=infill_percent,
         layer_height=layer_height,
         quantity=quantity,
+        measured_print_hours=(measured["time_seconds"] / 3600.0) if measured else None,
+        measured_weight_grams=measured["filament_grams"] if measured else None,
     )
+    if measured:
+        quote["kernel_layers"] = measured["layers"]
+        quote["kernel_warnings"] = measured["warnings"]
     quote["filename"] = file.filename
     quote["customer_name"] = customer_name.strip()
     quote["customer_address"] = customer_address.strip()

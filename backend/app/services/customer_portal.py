@@ -68,12 +68,20 @@ def calculate_instant_quote(
     infill_percent: int = 15,
     layer_height: float = 0.20,
     quantity: int = 1,
+    measured_print_hours: float | None = None,
+    measured_weight_grams: float | None = None,
 ) -> dict[str, Any]:
     """Berechnet ein verbindliches Sofort-Angebot für ein 3D-Modell.
 
     Reine Funktion: registriert die Kalkulation nicht selbst — die aufrufende
     Route entscheidet (über ``portal_quote_store.store_quote``), was checkout-
     fähig wird.
+
+    ``measured_print_hours``/``measured_weight_grams`` verfeinern die Schätzung
+    mit echten Kern-Slicing-Zahlen (``services/slicer_kernel_client``, wenn der
+    Kernel-Service erreichbar ist): Material-/Maschinenanteil rechnen dann mit
+    den echten Werten, ``volume_cm3`` bleibt als Kontext im Ergebnis und das
+    Dict trägt ``estimate_source: "sliced"``, sonst ``"mesh-volumes"``.
     """
     vol = max(0.5, float(volume_cm3))
     qty = max(1, int(quantity))
@@ -81,15 +89,23 @@ def calculate_instant_quote(
     fil_key = filament_type.upper() if filament_type.upper() in MATERIAL_PROFILES else "PLA"
     mat = MATERIAL_PROFILES[fil_key]
 
+    sourced = (
+        measured_print_hours is not None
+        and measured_print_hours > 0
+        and measured_weight_grams is not None
+        and measured_weight_grams > 0
+    )
+
     # Gewichtsberechnung: Shell (ca. 25% des Volumens) + Infill-Anteil
     effective_vol = vol * (0.28 + (0.72 * (infill / 100.0)))
     weight_grams_single = effective_vol * mat["density"]
-    total_weight_grams = weight_grams_single * qty
+    total_weight_grams = measured_weight_grams * qty if sourced else weight_grams_single * qty
 
-    # Zeitschätzung basierend auf Schichthöhe und Volumen (cm³/h Extrusionsrate)
+    # Zeitschätzung basierend auf Schichthöhe und Volumen (cm³/h Extrusionsrate);
+    # mit echten Kern-Zahlen wird je Stück die gemessene Dauer benutzt.
     base_rate_cm3_per_hour = 18.0 * (layer_height / 0.20)
     print_hours_single = (effective_vol / max(5.0, base_rate_cm3_per_hour)) + 0.15  # +9m Kalibrier-/Aufheizzeit
-    total_print_hours = print_hours_single * qty
+    total_print_hours = measured_print_hours * qty if sourced else print_hours_single * qty
 
     # Kostenberechnung
     material_cost = (total_weight_grams / 1000.0) * mat["cost_per_kg"]
@@ -122,9 +138,10 @@ def calculate_instant_quote(
         "volume_cm3": round(vol, 2),
         "infill_percent": infill,
         "layer_height_mm": layer_height,
-        "single_weight_grams": round(weight_grams_single, 1),
+        "single_weight_grams": round(total_weight_grams / qty, 1) if sourced else round(weight_grams_single, 1),
         "total_weight_grams": round(total_weight_grams, 1),
         "total_print_hours": round(total_print_hours, 2),
+        "estimate_source": "sliced" if sourced else "mesh-volumes",
         "pricing": {
             "material_cost_eur": round(material_cost, 2),
             "machine_cost_eur": round(machine_cost, 2),

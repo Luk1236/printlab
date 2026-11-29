@@ -1,0 +1,10 @@
+{
+  "name": "printlab-slicer-kernel",
+  "private": true,
+  "description": "Headless three-slicer (OrcaSlicer-derived WASM kernel) estimate service for PrintLab's instant quote. AGPL-3.0-or-later; see NOTICE.",
+  "type": "module",
+  "main": "server.mjs",
+  "dependencies": {
+    "three-slicer": "^0.4.4"
+  }
+}
