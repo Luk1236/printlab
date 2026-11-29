@@ -68,23 +68,46 @@ def _unb64(text: str) -> bytes:
 
 
 async def ensure_keys(db) -> tuple[str, str]:
-    """VAPID-Schlüssel lesen oder einmalig erzeugen; gibt ``(private, public)`` base64url zurück."""
+    """VAPID-Schlüssel lesen oder einmalig erzeugen; gibt ``(private, public)`` base64url zurück.
+
+    T8e-18-Follow-up: der private Schlüssel liegt verschlüsselt
+    (``secret_codec``, ``enc:``-Präfix). Ein Klartext-Bestand wandert beim
+    ersten Lesen verschlüsselt zurück (gleiche Migration beim Lesen wie die
+    Orca-/Obico-Tokens, T8g-04); die Signatur bekommt weiterhin den Klartext.
+    """
+    from backend.app.services.secret_codec import decrypt_secret, encrypt_secret
+
     rows = await db.execute(select(Settings).where(Settings.key.in_([PRIVATE_KEY_SETTING, PUBLIC_KEY_SETTING])))
     stored = {row.key: row.value for row in rows.scalars().all()}
     private = stored.get(PRIVATE_KEY_SETTING)
     public = stored.get(PUBLIC_KEY_SETTING)
     if private and public:
-        return private, public
+        private_plain = decrypt_secret(private)
+        if not private.startswith("enc:"):
+            try:
+                setting = (
+                    await db.execute(select(Settings).where(Settings.key == PRIVATE_KEY_SETTING))
+                ).scalar_one_or_none()
+                if setting is not None:
+                    setting.value = encrypt_secret(private_plain)
+                    await db.commit()
+                    logger.info("VAPID-Hauptschlüssel verschlüsselt abgelegt (Bestand beim Lesen migriert).")
+            except Exception:
+                logger.warning(
+                    "VAPID-Hauptschlüssel: Verschlüsselung fehlgeschlagen, Bestand bleibt unangetastet.", exc_info=True
+                )
+                await db.rollback()
+        return private_plain, public
 
     key = ec.generate_private_key(ec.SECP256R1())
-    private = _b64(key.private_numbers().private_value.to_bytes(32, "big"))
+    private_plain = _b64(key.private_numbers().private_value.to_bytes(32, "big"))
     public = _b64(key.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint))
     if PRIVATE_KEY_SETTING not in stored:
-        db.add(Settings(key=PRIVATE_KEY_SETTING, value=private))
+        db.add(Settings(key=PRIVATE_KEY_SETTING, value=encrypt_secret(private_plain)))
     if PUBLIC_KEY_SETTING not in stored:
         db.add(Settings(key=PUBLIC_KEY_SETTING, value=public))
     await db.commit()
-    return private, public
+    return private_plain, public
 
 
 def vapid_headers(endpoint: str, private_b64: str, public_b64: str) -> dict[str, str]:

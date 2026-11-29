@@ -146,7 +146,12 @@ async def _authenticate_device(
             ),
         )
 
-    if not presented_secret or _hash_device_secret(presented_secret) != device.device_secret_hash:
+    # Digest-Verifizierung konstant-zeitlich (T7d-03-Follow-up): ein
+    # Byte-für-Byte-Timing-Kanal auf dem Hash-Vergleich wird verschlossen.
+    import hmac as _hmac
+
+    presented_digest = _hash_device_secret(presented_secret or "")
+    if not presented_secret or not _hmac.compare_digest(presented_digest, device.device_secret_hash):
         logger.warning("SpoolBuddy device %s presented an invalid device secret.", device_id)
         raise HTTPException(status_code=401, detail="Invalid device secret")
 

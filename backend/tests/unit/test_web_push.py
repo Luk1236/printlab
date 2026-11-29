@@ -102,3 +102,32 @@ async def test_ensure_keys_creates_once_and_stays_stable(db_session):
     assert (first_private, first_public) == (second_private, second_public)
     assert len(_unb64(first_private)) == 32
     assert len(_unb64(first_public)) == 65
+
+
+async def test_ensure_keys_stores_encrypted_and_migrates_plain(db_session):
+    """T8e-18-Follow-up: der private VAPID-Schlüssel liegt mit ``enc:``-Präfix;
+    ein Klartext-Bestand wandert beim ersten Lesen verschlüsselt zurück."""
+    from sqlalchemy import select
+
+    from backend.app.models.settings import Settings
+    from backend.app.services.secret_codec import decrypt_secret, encrypt_secret
+
+    # Klartext-Bestand vorgeben (Upgrade-Szenario von v2.0.59).
+    db_session.add(Settings(key=web_push.PRIVATE_KEY_SETTING, value="plain-legacy-key"))
+    db_session.add(Settings(key=web_push.PUBLIC_KEY_SETTING, value="pub"))
+    await db_session.commit()
+
+    private, public = await web_push.ensure_keys(db_session)
+    assert private == "plain-legacy-key"  # Signatur-Weg bleibt unmaskiert
+
+    rows = {
+        row.key: row.value
+        for row in (await db_session.execute(select(Settings))).scalars().all()
+    }
+    stored = rows[web_push.PRIVATE_KEY_SETTING]
+    # Der Bestand wandert verschlüsselt zurück.
+    assert stored.startswith("enc:")
+    assert decrypt_secret(stored) == "plain-legacy-key"
+    # Zweiter Lauf: stabile Werte, kein Klartext mehr auf der Platte.
+    again, _ = await web_push.ensure_keys(db_session)
+    assert again == "plain-legacy-key"
