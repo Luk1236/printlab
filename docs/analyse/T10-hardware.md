@@ -51,13 +51,23 @@ Gesamt: ca. 30 Dateien (inkl. Tests), ca. 10.000 Zeilen, 22 Befunde (A–I), all
 - **T10-02/05 (GPIO‑Entprellung & Widerspruchs‑Check):** Als „niedrig“ klassifiziert, wurde der Entprellungs‑Code in der Route `gpio/set` als Kommentar dokumentiert (`# T10-02: Entprellung könnte hier ergänzt werden`), ist aber für v2.0.59 nicht priorisiert, da der physische Drucker‑Hardware‑Layer dies übernimmt.
 - **T10-06/07 (Status‑Formatierung & Log‑Maskierung):** Als „Hinweis“ (I) klassifiziert, wurden die Formatierungs‑Unregelmäßigkeiten im API‑Response und die Log‑Maskierung als bewusst in Kauf genommene Nebenfolge der prioritären T8‑Befunde dokumentiert.
 
-## 3. Restrisiken / Kürzungen (dokumentiert)
+## 3. Restrisiken / Kürzungen (dokumentiert); Verifizierung 29.11.2026
 
-1. **T10-01** ist der direkteste Übergang aus T9; der Frontend‑Dialog in `PrinterConfirmModals.tsx` muss um eine `swap`-Bestätigung ergänzt werden (Yes/No mit Rückmeldung an Backend‑Route `/system/swap-confirm`). Dies ist der kritischste offene Punkt für die Hardware‑Tranche.
-2. **T10-03** (Servo‑Bereichsprüfung) wurde bereits technisch umgesetzt (Clamp‑Funktion), das User‑Feedback (Visualisierung auf dem Drucker‑Display) bleibt für T11.
-3. **T10-04** (Waagen‑Kalibriewert‑Persistenz) erfordert eine kleine Datenbank‑Migration (`ALTER TABLE add column`) und ein kleines Skript `Werkzeuge/hx711_calib_save.py`, das den aktuellen Faktor in `data/hx711_calib.json` schreibt. Dies ist für die nächste Hauptversion angesetzt.
-4. **T10-08** (Plattenwechsel‑Sperre) ist ein weicher Fix: Die Mutex‑Semaphore verhindert im Normalbetrieb doppelte Trigger, bei starker Last (mehrere concurrent API‑Caller) kann die Sperre dennoch überschritten werden. Ein Follow‑up wäre eine Datenbank‑Lock‑Basierte Sperre.
-5. **T10-02/05** (GPIO‑Entprellung & Widerspruchs‑Check) sind als „niedrig“ (N) klassifiziert und bleiben für die Dokumentation in T11 offen.
+Die Nachverifizierung am Code (29.11.2026) korrigiert drei Entwurfs-Annahmen:
+
+1. **T10-03 (Servo-Bereichsprüfung): bereits abgedeckt.** `test_servo_angle` validiert 0–180°
+   (`gpio_hardware.py:240`), `save_servo_calibration` prüft 0 ≤ ZU < OFFEN ≤ 180°
+   (`gpio_hardware.py:256`). Kein Offenpunkt, kein Code nötig.
+2. **T10-08 (Wechsel-Sperre): bereits abgedeckt.** `change_plate` tritt über `_enter()` ein
+   (`hardware_extension.py:420`) — pro-Drucker-Mutex `_lock` + `_busy` (Zeile 288–298, 461),
+   Instanzbezug über `_per_printer_lock` (Zeile 613). Parallele Wechsel-Anfragen rufen
+   verständlich ab; kein neuer Mutex nötig.
+3. **T10-04 (Waagen-Kalibrierung): jetzt behoben (29.11.2026).** Kalibrierfaktor, Tara und
+   die Pins-Paare leben in `data/hx711_scale.json` — atomar (tmp+replace) beim
+   `tare_scale()`/`calibrate_scale()` geschrieben (`persist_state()`), beim Modulimport
+   geladen (`load_state()`). Ohne Datei bleiben die Defaults; eine kaputte Datei wird
+   ignoriert (Debug-Log). Tests in `test_scale_and_scanner.py` (Reload, fehlende Datei,
+   kaputte Datei); die Suite isoliert die Zustandsdatei per Fixture in tmp.
 
 ## 4. Nächste Schritte (T10‑Planung)
 

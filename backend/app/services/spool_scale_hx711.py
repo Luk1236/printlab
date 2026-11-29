@@ -7,11 +7,20 @@ und Preflight-Prüfungen vor dem Druckstart gegen Filament-Fehlmengen.
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).resolve().parent.parent.parent / "data")
+# T10-04: Kalibrierfaktor und Tara überlebten Neustarts nicht — der Modulzustand
+# der Wägezelle wird atomar (tmp+replace) in eine JSON-Datei geschrieben und beim
+# Import wieder geladen. Ohne Datei gelten die Standardwerte.
+STATE_FILE = DATA_DIR / "hx711_scale.json"
 
 # Standard-Leergewichte für gängige Spulenkörper in Gramm
 EMPTY_SPOOL_TARE_GRAMS: dict[str, float] = {
@@ -37,6 +46,44 @@ _state = {
     "sck_pin": DEFAULT_SCK_PIN,
     "is_hardware_available": False,
 }
+
+_PERSISTED_KEYS = ("tare_offset", "calibration_factor", "simulated_gross_grams", "dt_pin", "sck_pin")
+
+
+def persist_state() -> None:
+    """Schreibt den Waagen-Zustand atomar (tmp+replace) nach data/hx711_scale.json (T10-04)."""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        payload = {key: _state[key] for key in _PERSISTED_KEYS}
+        tmp = STATE_FILE.with_name(f".{STATE_FILE.name}.tmp")
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        tmp.replace(STATE_FILE)
+    except OSError as exc:
+        logger.warning("[HX711] Konnte Waagen-Zustand nicht persistieren: %s", exc)
+
+
+def load_state() -> None:
+    """Lädt einen gespeicherten Waagen-Zustand; ohne/lesbare Datei bleiben Defaults."""
+    try:
+        if not STATE_FILE.is_file():
+            return
+        stored = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.debug("[HX711] Kein gespeicherter Waagen-Zustand geladen: %s", exc)
+        return
+    if not isinstance(stored, dict):
+        return
+    for key in _PERSISTED_KEYS:
+        if key in stored:
+            _state[key] = stored[key]
+    logger.info(
+        "[HX711] Waagen-Zustand geladen (Faktor=%.3f, Tara=%.1f).",
+        _state["calibration_factor"],
+        _state["tare_offset"],
+    )
+
+
+load_state()
 
 
 def get_empty_spool_tare(spool_type: str = "bambu_reusable", custom_tare: float | None = None) -> float:
@@ -65,6 +112,7 @@ def tare_scale() -> dict[str, Any]:
     """Nullt die Wägezelle mit aufliegendem Wiegeteller (Tara)."""
     # In Simulation setzen wir den aktuellen Offset
     _state["tare_offset"] = 42000.0
+    persist_state()
     logger.info("[HX711] Waage erfolgreich tariert (Offset=%.1f).", _state["tare_offset"])
     return {
         "success": True,
@@ -81,6 +129,7 @@ def calibrate_scale(known_weight_grams: float, raw_reading: float | None = None)
     reading = raw_reading if raw_reading is not None else (_state["calibration_factor"] * known_weight_grams)
     new_factor = reading / known_weight_grams
     _state["calibration_factor"] = round(new_factor, 3)
+    persist_state()
 
     logger.info("[HX711] Waage kalibriert: Faktor=%.3f bei Referenz=%.1fg", new_factor, known_weight_grams)
     return {

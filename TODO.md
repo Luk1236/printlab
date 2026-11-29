@@ -199,7 +199,10 @@ dieser Reihenfolge, mit Erwartungen, Abbruchkriterien und Protokoll.
 - [x] **T10-01 (Plattenwechsel-Bestätigung) erledigt** — 29.11.2026, v2.0.59: Der Button „Platte wechseln" in
       `MaintenanceProgramsCard.tsx` verlangt jetzt eine Bestätigung, bevor die Mechanik verfährt (Tür/Platte/Magazin);
       i18n-Schlüssel `confirmPlateSwap` in allen 15 Sprachen (Parität grün), abgelehnter Dialog = keine Bewegung;
-      2 Frontend-Tests. Offen bleiben: T10-03 (Servo-Clamp), T10-04 (Waagen-Kalibrierung), T10-08 (Sperre).
+      2 Frontend-Tests.
+- [x] **T10-Befunde verifiziert und Restpunkt behoben** — 29.11.2026: T10-03 (Servo-Clamp) und T10-08
+      (Wechsel-Sperre) sind bereits im Code abgedeckt (Belege im T10-Dokument); T10-04 (Waagen-Kalibrierung)
+      jetzt behoben: Persistenz in `data/hx711_scale.json` (atomar), Lade beim Import, 3 neue Tests.
 - [x] **T9‑04 (Prüfpunkt Provider‑Formular) erledigt** — 28.11.2026, v2.0.59: `PATCH /notifications/{id}` löst
       maskierte Geheimnisse (`***`) vor dem Speichern auf (`_resolve_masked_secrets`), das Provider‑Formular testet
       bei verbliebenem Maskieren die gespeicherte Konfiguration per ID statt des Formular‑Zustands; 3 Backend‑ und

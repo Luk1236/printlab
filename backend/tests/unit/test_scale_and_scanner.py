@@ -12,6 +12,7 @@ True.
 import pytest
 from httpx import AsyncClient
 
+from backend.app.services import spool_scale_hx711 as scale
 from backend.app.services.handheld_scanner import (
     assign_spool_to_printer_slot,
     process_barcode_input,
@@ -24,6 +25,15 @@ from backend.app.services.spool_scale_hx711 import (
     tare_scale,
     verify_job_filament_preflight,
 )
+
+
+@pytest.fixture(autouse=True)
+def scale_state_in_tmp(tmp_path, monkeypatch):
+    """T10-04: Kalibrierung/Tara persistieren nach data/hx711_scale.json —
+    die Tests lenken die Datei in ein tmp-Verzeichnis, damit der Arbeitsbaum
+    unberührt bleibt."""
+    monkeypatch.setattr(scale, "STATE_FILE", tmp_path / "hx711_scale.json")
+    monkeypatch.setattr(scale, "DATA_DIR", tmp_path)
 
 
 def test_spool_tare_weights() -> None:
@@ -80,6 +90,43 @@ def test_spool_preflight_is_never_safe_without_real_hardware() -> None:
     )
     assert fail_res["can_safely_print"] is False
     assert "Keine echte Wägezelle" in fail_res["warning"]
+
+
+def test_calibration_survives_a_reload(tmp_path) -> None:
+    """T10-04: Faktor und Tara überleben einen Neustart (Persistenz + Lade)."""
+    calib = calibrate_scale(known_weight_grams=500.0, raw_reading=210000.0)
+    tare = tare_scale()
+    assert (tmp_path / "hx711_scale.json").is_file()
+
+    # "Neustart": Zustand auf die Import-Defaults zurück, dann laden.
+    scale._state.update(calibration_factor=420.0, tare_offset=42000.0, simulated_gross_grams=980.0)
+    scale.load_state()
+    assert scale._state["calibration_factor"] == calib["calibration_factor"] == 420.0
+    assert scale._state["tare_offset"] == tare["tare_offset"]
+
+
+def test_load_state_without_a_file_keeps_the_current_values(tmp_path, monkeypatch) -> None:
+    """Ohne Datei (frische Installation) ändert load_state nichts."""
+    monkeypatch.setattr(scale, "STATE_FILE", tmp_path / "does_not_exist.json")
+    scale._state["calibration_factor"] = 555.0
+    try:
+        scale.load_state()
+        assert scale._state["calibration_factor"] == 555.0
+    finally:
+        scale._state["calibration_factor"] = 420.0
+
+
+def test_load_state_survives_a_corrupted_state_file(tmp_path, monkeypatch) -> None:
+    """Eine unlesbare (kaputte) Datei wird ignoriert, Defaults bleiben."""
+    state_file = tmp_path / "hx711_scale.json"
+    state_file.write_text("{ nicht-json", encoding="utf-8")
+    monkeypatch.setattr(scale, "STATE_FILE", state_file)
+    scale._state["calibration_factor"] = 777.0
+    try:
+        scale.load_state()
+        assert scale._state["calibration_factor"] == 777.0
+    finally:
+        scale._state["calibration_factor"] = 420.0
 
 
 def test_handheld_scanner_classifies_without_fabricated_inventory() -> None:
