@@ -115,6 +115,57 @@ die T1 (Sicherheit) und v2.0.55 (Webhook-Härtung) bereits abdeckt, werden nicht
 - Backup-ZIP: Abbruch hinterlässt keine „gültig“ scheinende Datei in der Retention.
 - Energie-Retention: ältere als X Tage werden gelöscht, Tabelle wächst nicht unbeschränkt.
 
+## Umsetzung (2026-11-28, v2.0.59)
+
+Alle 74 Befunde umgesetzt (T8e-01…18, T8f-01…19, T8g-01…21, T8h-01…16); rund 130 neue und angepasste Tests,
+`notification_dispatch.py` (neu) und `update_runner.py` (neu) als Auszüge. Die wichtigsten Entscheidungen und
+Kompromisse:
+
+- **Zustell-Maschinerie** (`notification_dispatch.py`): 45-s-Budget je Kanal, ein Retry mit Backoff nur bei
+  5xx/429/Netz, Dead-Letter (5 Fehlsendungen in Folge → Anbieter deaktiviert), Digest-Queue bleibt bis zur
+  bestätigten Zustellung bestehen (T8e-01), `force_immediate` wirkt wieder (T8e-02).
+- **Telegram**: leere Freigabeliste weist jeden Befehl/Klick ab (T8e-07); Update-Offsets atomar auf der Platte
+  (T8e-08); Token nie in `last_error` (T8e-10).
+- **Eingehende Webhooks** (`webhook.py`): optionales HMAC-Secret (Bootstrap `GET /webhook/signature-secret`,
+  Setzen macht es zur Pflicht, ±5-min-Fenster, konstant-zeitiger Vergleich), Payload-Deckel 64 KB,
+  `last_used`-Commit nur an POST-Routen (T8e-13).
+- **Betrieb**: Backup-ZIPs mit Staged-Bereich + Integritätsprobe (Krüppel-ZIPs zählen nicht als Sicherung),
+  SQLite-Backup-API statt roher DB-Kopie (wal/shm nie mit), Werkseinstellungen/Restore fahren Planer und
+  Drucker-Verbindungen wieder an, Update-Doppellauf → 409, Downgrade → 409 (bestätigbar via
+  `allow_downgrade=true`), git/pip/npm mit 600-s-Timeout (`update_runner.py`), GitHub-PAT nur noch im JSON-Body
+  (Frontend umgestellt), Restore verweigert Sicherungen aus neueren Versionen.
+- **Externe Systeme**: Mesh-Overview filtert über `_public_view` (kein `auth_token`), Prometheus-Labels maskiert
+  und namensgeprüft, LAN-Guard erkennt Oktal-/Kurz-IPv4, Orca-/Obico-Tokens verschlüsselt via `secret_codec`
+  (Klartext-Bestand beim Lesen migriert), E-Commerce-Konfiguration persistiert (`persisted`-Feld),
+  Webhook-Dead-Letter reaktivierbar, Obico parallel (Semaphore 3) mit 90-s-Budget, Mesh-Heartbeat-Verfall
+  (30 min → `STALE`), rtsps-Userinfo korrekt re-encodiert, USB-Kamerassuche entblockt, `/remote-access/disable`
+  authentifiziert, Discovery nur aus lokalen Netzen mit Dauerdeckel, DB-Metriken als `gauge`.
+- **Energie/Support**: `SmartPlugResponse` trägt keine Zugangsdaten mehr (leere Werte im PATCH = unverändert),
+  MQTT-TLS prüft Zertifikate (`CERT_REQUIRED`, Opt-out bewusst via `mqtt_tls_insecure`), Plug-URLs
+  logmaskiert (`mask_url`) und Support-Bundle mit Query-Credential-Maskierung, Energie-Retention (180 Tage,
+  Stunden-Lauf), Scheduler auf Tagesminuten mit Wrap- und Catch-up-Cap (Feuert je Schaltzeitpunkt einmal **je
+  Tag** — der alte Key feuerte überhaupt nur einmal), Auto-Off ohne eingefrorene Credentials (nur Plug-ID),
+  Rate-Limit (10/min je Plug) + idempotentes REST-Toggle, Wildcard-MQTT-Topics abgewiesen, Payload-Deckel 64 KiB,
+  Tasmota-Scan mit wirksamem IP-Filter und CONTROL-Permission.
+- **Migrationen**: `users.orca_cloud_refresh_token` auf PostgreSQL bedingungsweise auf VARCHAR(512) geweitet
+  (verschüsselte Tokens sind länger als 128), Unique-Index `uq_printer_ha_sensor_entity` auf
+  `(printer_id, entity_id)` mit Duplikat-Räumer (`printer_ha_sensors`).
+- **Frontend**: `testGitHubConnection` sendet PAT/Repo/Provider im JSON-Body; Frontend-Tests prüfen den Body;
+  `static/` neu gebaut.
+
+## Bewusste Kürzungen (dokumentiert)
+
+- Kanalversand bleibt am Aufrufer-Kontext (Queue-Due/Rechnungen erwarten das Ergebnis); Budget begrenzt die
+  Wartezeit, eine Worker-Queue bleibt offen.
+- `/push/test` läuft awaitend (aiosqlite-Verbindungen sind Loop-gebunden); Schutz durch die je-Anrufer-Limite.
+- API-Key-Digest-Verifizierung (Follow-up aus T7) und VAPID-Verschlüsselung bleiben dokumentierte Restpunkte.
+- Obico-`ml_token`-Schreibseite liegt in `settings.py` und schreibt weiter Klartext; die Leseseite migriert beim
+  ersten Lesen.
+- Provider-Formular im Frontend erhält maskierte Geheimnisse — ein ohne Berührung gespeichertes Formular darf
+  `***` nicht zurückschreiben. **Erledigt (T9-04, 28.11.2026):** `PATCH /notifications/{id}` löst maskierte
+  Geheimnisse auf den gespeicherten Klartext auf (`_resolve_masked_secrets`); der Formular-Testversand nutzt bei
+  verbliebenem Maskieren die gespeicherte Konfiguration per ID.
+
 ## Teil E. Meldungen und Alarme
 
 ### A. Abdeckung

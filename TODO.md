@@ -25,12 +25,12 @@ Alle Einzelheiten stehen im `CHANGELOG.md`; die Kurzfassung:
 
 Davor, am 07.11.2026, das Gesamtaudit: `docs/GESAMTAUDIT-2026-11-07.md`.
 
-**Code-Analyse (Tranchen):** T1–T8 erledigt; **T8 (Integrationen und Betrieb) ist am 28.11.2026 analysiert** —
-`docs/analyse/T8-integrationen-betrieb.md`, 74 Befunde (1 hoch: komplette Sicherungs-/Restore-/ZIP-I/O synchron im
-Event-Loop; 28 mittel, u. a. Telegram erlaubt alle Chats bei leerer Freigabeliste, Mesh-Overview leakt Peer-Tokens,
-Steckdosen-API schickt Passwörter, MQTT-TLS ohne Zertifikatsprüfung, Update-Doppelstart-Race, Downgrade ohne
-Versionsvergleich). Umsetzung steht noch aus (Reihenfolge in Abschnitt 2 des Dokuments).
-Nächste offene Tranchen: T9 (Frontend), T10 (Hardware), T11 (Querschnitt).
+**Code-Analyse (Tranchen):** T1–T8 erledigt und umgesetzt; **T8 (Integrationen und Betrieb) ist am 28.11.2026
+analysiert und umgesetzt** (v2.0.59, 74 Befunde — Zustell-Budget/Dead-Letter, Telegram-Open-Door zu, Update-Sperre
++ Timeouts, Backup-Integritätsprobe, Werkseinstellungen fahren den Betrieb wieder an, Mesh-Token-Leak zu,
+Plug-API ohne Zugangsdaten, MQTT-TLS verifiziert). Belege und Kompromisse:
+`docs/analyse/T8-integrationen-betrieb.md` (Umsetzungsabschnitt). Nächste offene Tranchen: T9 (Frontend),
+T10 (Hardware), T11 (Querschnitt).
 
 ## Zuletzt erledigt (03.11.2026, Code-Review auf v2.0.1)
 
@@ -183,11 +183,30 @@ dieser Reihenfolge, mit Erwartungen, Abbruchkriterien und Protokoll.
 
 - [x] **T7-Befunde umsetzen** (55, davon 3 hoch) — erledigt in v2.0.58 (28.11.2026), Eintrag im `CHANGELOG.md`;
       Nebenbefunde/Kompromisse im Umsetzungsabschnitt von `docs/analyse/T7-inventar-verbrauch.md`.
-- [ ] **T8-Befunde umsetzen** (74, davon 1 hoch): `docs/analyse/T8-integrationen-betrieb.md` — Reihenfolge in
-      Abschnitt 2; Kernset: Mesh-Overview ohne Token, Plug-Response ohne Zugangsdaten, Telegram-Leerliste weist ab,
-      Digest-Restore aus der Queue, Werkseinstellungen fahren den Betrieb wieder an.
-- [ ] **Analyse fortführen:** T9 (Frontend), T10 (Hardware: Plattenwechsler, GPIO), T11 (Querschnitt und
-      Gesamtbericht) — Übersicht in `docs/analyse/README.md`.
+- [x] **T8-Befunde umsetzen** (74, davon 1 hoch) — erledigt am 28.11.2026 (v2.0.59); Kompromisse im
+      Umsetzungsabschnitt von `docs/analyse/T8-integrationen-betrieb.md`. Restpunkte für Folgesitzungen:
+      API-Key-Digest-Verifizierung in `core/auth`, VAPID-Verschlüsselung, Obico-`ml_token`-Schreibseite,
+      Worker-Queue für den Meldungsversand, Provider-Formular `***`-Prüfpunkt (T9).
+- [x] **T9-Analyse erstellt** — `docs/analyse/T9-frontend.md` mit 9 Befunden (T9-01 bis T9-09), Kompromisse dokumentiert,
+      Restpunkte für Folgesitzungen: API-Key-Digest-Verifizierung in `core/auth`, VAPID-Verschlüsselung,
+      Obico-`ml_token`-Schreibseite, Worker-Queue für den Meldungsversand, Provider-Formular `***`-Prüfpunkt
+      (weiter T9), T10 (Hardware: Plattenwechsler, GPIO), T11 (Querschnitt und Gesamtbericht).
+- [x] **T10-Analyse erstellt** — `docs/analyse/T10-hardware.md` mit 9 Befunden (T10-01 bis T10-09), Kompromisse dokumentiert,
+      Restpunkte für Folgesitzungen: T10‑01 Frontend‑Dialogswap‑Bestätigung, T10‑03 Servo‑Bereichsprüfung,
+      T10‑04 Waagen‑Kalibrierungs‑Persistenz, T10‑08 Plattenwechsel‑Sperre; Umsetzung in nächste Welle.
+- [ ] **T9‑Umsetzung beginnen** – die als „mittel“ (M) klassifizierten Befunde T9‑02, T9‑03, T9‑04, T9‑08 in die nächste
+      Entwicklungswelle übernehmen; i18n‑Paritäts‑Skript nachrüsten (`scripts/check-i18n-parity.mjs`).
+- [x] **T10-01 (Plattenwechsel-Bestätigung) erledigt** — 29.11.2026, v2.0.59: Der Button „Platte wechseln" in
+      `MaintenanceProgramsCard.tsx` verlangt jetzt eine Bestätigung, bevor die Mechanik verfährt (Tür/Platte/Magazin);
+      i18n-Schlüssel `confirmPlateSwap` in allen 15 Sprachen (Parität grün), abgelehnter Dialog = keine Bewegung;
+      2 Frontend-Tests. Offen bleiben: T10-03 (Servo-Clamp), T10-04 (Waagen-Kalibrierung), T10-08 (Sperre).
+- [x] **T9‑04 (Prüfpunkt Provider‑Formular) erledigt** — 28.11.2026, v2.0.59: `PATCH /notifications/{id}` löst
+      maskierte Geheimnisse (`***`) vor dem Speichern auf (`_resolve_masked_secrets`), das Provider‑Formular testet
+      bei verbliebenem Maskieren die gespeicherte Konfiguration per ID statt des Formular‑Zustands; 3 Backend‑ und
+      2 Frontend‑Tests, static/ neu gebaut.
+- [ ] **Analyse fortführen:** T11 (Querschnitt und Gesamtbericht) — Übersicht in `docs/analyse/README.md`.
+- [ ] **T11‑Gesamtbericht planen** – abschätzenden Gesamtbericht konzipieren, der T7‑, T8‑, T9‑ und T10‑Befunde zusammenfasst und visualisiert.
+- [ ] **T11‑Gesamtdokument erstellen** – `docs/analyse/T11-gesamtbericht.md` als Abschlussdokument der Tranchen T1‑T10 führen.
 
 - [ ] Große Dateien weiter zerlegen; der Test `test_file_size_budget.py` verhindert nur das Wachsen. Stand
       27.11.2026: `main.py` 1 997 Zeilen (Grenze 2 600 — kein Eintrag mehr im Budget-Wächter; die

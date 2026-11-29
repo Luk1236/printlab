@@ -3,6 +3,54 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.59 (28.11.2026) — Meldungen, Betrieb und Integrationen: Zustell-Budget, Update-Sperre, kein Geheimnis in Antworten
+
+Umsetzung der Code-Analyse T8 „Integrationen und Betrieb" (`docs/analyse/T8-integrationen-betrieb.md`,
+74 Befunde: 1 hoch, 28 mittel, 32 niedrig, 13 Hinweise — alle umgesetzt).
+
+- **Meldungen** (`notification_dispatch.py`): Kanalversand mit 45-s-Budget, Retry nur bei 5xx/Netz, Dead-Letter
+  nach 5 Fehlsendungen in Folge; der Digest leert seine Queue erst nach bestätigter Zustellung (kein Verlust mehr
+  bei Netzfehler); `force_immediate` wirkt. Telegram weist bei leerer Chat-Freigabe **alle** Befehle ab (bisher:
+  alle Chats autorisiert) und hält seine Update-Offsets dauerhaft auf der Platte.
+- **E-Mail/Push/Audit**: SMTP im Arbeitsthread, Web-Push-Endpoints gegen den SSRF-Guard geprüft, `/push/test`
+  mit je-Anrufer-Limite, Audit-Log per Thread, Geheimnisse in Provider-Antworten maskiert.
+- **Eingehende Webhooks**: optionales HMAC-Secret (sobald gesetzt: Pflicht, ±5-min-Fenster, konstant-zeitiger
+  Vergleich), Payload-Deckel 64 KB, keine Interna in Fehltexten, `last_used` nur an Zustellrouten.
+- **Sicherung/Werkseinstellungen**: Backup-ZIPs werden in einem Staged-Bereich gebaut, per Integritätsprobe
+  (`testzip`, Pflichteinträge, Mindestgröße) geprüft und erst dann in die Retention übernommen — Krüppel-ZIPs
+  gelten nicht mehr als "gültige Sicherung". Das Werkseinstellungs-Backup kopiert die Datenbank über die
+  SQLite-Backup-API (wal/shm nie mit), und Werkseinstellungen/Restore fahren Planer und Drucker-Verbindungen
+  anschließend wieder an. pi_health erkennt reguläre Sicherungen (Fehlalarm "keine Sicherung" weg).
+- **Updates**: Doppellauf → 409, Downgrade → 409 (bestätigbar mit `allow_downgrade=true`), git/pip/npm mit
+  600 s Timeout und klarem Fehlerzustand (kein Dauer-"installing"), Status/Reset ohne Git-Interna. Der
+  Verbindungstest des GitHub-Backups nimmt das PAT nur noch im JSON-Body — die alte Query-Form antwortet 422.
+  Restore verweigert Sicherungen aus neueren Versionen. Bei unterbrochenem Update zeigt der Status
+  "unterbrochen" aus dem Marker.
+- **Externe Systeme**: Farm-Mesh-Overview filtert Geheimnisse (`_public_view`); die Prometheus-Labels maskiert
+  und gegen ungültige Namen geprüft; der LAN-Sicherheitsschutz erkennt Oktal- und Kurzform-IPv4; Orca-/Obico-Token
+  verschüsselt abgelegt (Klartext-Bestand beim Lesen migriert); E-Commerce-Konfiguration überlebt Neustarts;
+  ausgehende Webhooks mit Dead-Letter-Reaktivierung; Obico prüft Drucker parallel (Semaphore 3, 90 s-Budget);
+  Mesh-Knoten ohne Heartbeat verfallen (`STALE`, 30 min); rtsps-Userinfo mit `@`/`:` funktioniert wieder;
+  USB-Kamerasuche blockiert nicht mehr den Event-Loop; `/remote-access/disable` authentifiziert; Discovery
+  nur aus lokalen Netzen, Dauer begrenzt; DB-Metriken als `gauge` statt `counter`.
+- **Energie/Steckdosen**: `SmartPlugResponse` enthält keine Zugangsdaten (leer im PATCH = unverändert);
+  MQTT-TLS prüft Zertifikate (`CERT_REQUIRED`, Ausnahme nur bewusst via `mqtt_tls_insecure`); Plug-URLs im Log
+  maskiert, Support-Bundle säubert Zugangsdaten auch in URLs; Energie-Snapshots mit Retention (180 Tage,
+  Stundenlauf); der Schaltplaner rechnet in Tagesminuten (Wrap- und Stall-Cap) und feuert je Schaltzeitpunkt
+  einmal **je Tag** (bisher: überhaupt nur einmal); Auto-Off schreibt keine Plug-Credentials in die Warteschlange
+  mehr; Schalten mit Limit (10/min je Plug) und idempotentem REST-Toggle; Wildcard-MQTT-Topics werden abgewiesen
+  und Payloads auf 64 KiB begrenzt; der Tasmota-Scan wendet seinen IP-Filter an und benötigt CONTROLL-Rechte.
+- **Migrationen**: Orca-Refresh-Token-Spalte auf PostgreSQL bedingungsweise auf VARCHAR(512) geweitet; Unique-Index
+  `uq_printer_ha_sensor_entity` auf `(printer_id, entity_id)` in `printer_ha_sensors` (mit Duplikat-Räumer).
+- **Provider-Formular und Maskierung zusammen (T9-04)**: `PATCH /notifications/{id}` interpretiert ein maskiertes
+  Geheimnis (`***` aus T8e-18) als "unverändert" und stellt den gespeicherten Klartext wieder her — ein Provider-Formular,
+  das ohne Neu-Eingabe des Tokens gespeichert wird, zerschießt den Kanal nicht mehr. Der Testversand im Formular nutzt
+  bei verbliebenem Maskieren die gespeicherte Konfiguration (per ID). 5 neue Tests.
+- **Plattenwechsel mit Bestätigung (T10-01)**: Der Button „Platte wechseln" in der Wartung startet die Mechanik
+  (Tür, Platte, Magazin) nicht mehr aus einem versehentlichen Klick — ein Bestätigungsdialog (`confirmPlateSwap`,
+  alle 15 Sprachen, Parität grün) geht voraus; abgelehnt = keine Bewegung. 2 neue Frontend-Tests.
+- Dazu: Frontend-Verbindungstest mit JSON-Body, `static/` neu gebaut; rund 130 neue/angepasste Tests.
+
 ## v2.0.58 (28.11.2026) — Inventar/Verbrauch: verlorene Buchungen verhindert, Spoolman-Outbox, ehrliche Hardware-Stubs
 
 Umsetzung der Code-Analyse T7 „Inventar und Verbrauch" (`docs/analyse/T7-inventar-verbrauch.md`, 55 Befunde:
