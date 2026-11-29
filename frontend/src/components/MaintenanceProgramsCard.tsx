@@ -432,7 +432,12 @@ export function MaintenanceProgramsCard({ canControl }: MaintenanceProgramsCardP
             <Button
               size="sm"
               disabled={hardwareDisabled}
-              onClick={() => hardwareMutation.mutate('plate')}
+              onClick={() => {
+                // T10-01: Der Wechsel verfährt echte Mechanik (Tür, Magazin).
+                // Er startet nicht aus einem versehentlichen Klick.
+                if (!window.confirm(t('maintenance.programs.confirmPlateSwap'))) return;
+                hardwareMutation.mutate('plate');
+              }}
             >
               <ArrowLeftRight className="w-4 h-4" />
               {t('maintenance.programs.plateChange')}

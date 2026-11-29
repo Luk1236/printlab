@@ -107,7 +107,16 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
 
   // Test configuration mutation
   const testMutation = useMutation({
-    mutationFn: () => api.testNotificationConfig({ provider_type: providerType, config, attach_photo: attachPhoto }),
+    // T9-04: beim Bearbeiten eines vorhandenen Anbieters kommen die Geheimnisse
+    // maskiert ("***") aus der Liste — ein Formular-Testversand würde "***" als
+    // Token benutzen und fehlschlagen. Bleibt ein Geheimnisfeld maskiert,
+    // testet der Server die gespeicherte (unmaskierte) Konfiguration über die ID.
+    mutationFn: () => {
+      if (provider && Object.values(config).some((v) => v === '***')) {
+        return api.testNotificationProvider(provider.id);
+      }
+      return api.testNotificationConfig({ provider_type: providerType, config, attach_photo: attachPhoto });
+    },
     onSuccess: (result) => {
       setTestResult(result);
       setError(null);

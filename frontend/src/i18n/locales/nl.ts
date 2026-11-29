@@ -2346,6 +2346,7 @@ export default {
       autoPlateChangeOff: 'Automatiek uitschakelen',
       layerAlert: 'Laagstop (pauze bij laag)',
       confirmPlate: 'Is de plaat leeg? Het programma doet een Home en beweegt het bed.',
+      confirmPlateSwap: 'De wisselaar opent de deur, verwisselt de plaat en beweegt het magazine. Houd de handen uit de kamer. Doorgaan?',
       partWatcher: 'Onderdeelbewaking (cameravergelijking)',
       emergencyStop: 'Noodstop',
       estopActive: 'Noodstop actief — hef de vergrendeling op om door te gaan.',

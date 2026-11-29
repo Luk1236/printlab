@@ -713,3 +713,68 @@ describe('AddNotificationModal — Telegram forum topic (#1518)', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('AddNotificationModal — masked secrets (T9-04)', () => {
+  it('tests the stored config by ID when a secret field still holds the mask', async () => {
+    let testedById = false;
+    let testedWithForm = false;
+    server.use(
+      http.post('*/api/v1/notifications/1/test', () => {
+        testedById = true;
+        return HttpResponse.json({ success: true, message: 'ok' });
+      }),
+      http.post('*/api/v1/notifications/test-config', () => {
+        testedWithForm = true;
+        return HttpResponse.json({ success: true, message: 'ok' });
+      }),
+    );
+
+    const user = userEvent.setup();
+    // Die Liste liefert das Secret maskiert (T8e-18) — genau dieser Zustand
+    // landet im Formular und darf den Formular-Testversand nicht benutzen.
+    render(
+      <AddNotificationModal
+        provider={buildProvider({
+          provider_type: 'telegram',
+          config: { bot_token: '***', chat_id: '42' },
+        })}
+        onClose={() => undefined}
+      />,
+    );
+
+    await screen.findByText(/bot token/i);
+    await user.click(screen.getByRole('button', { name: /^test configuration$/i }));
+
+    await waitFor(() => expect(testedById).toBe(true));
+    expect(testedWithForm).toBe(false);
+  });
+
+  it('tests the form config directly when no secret is masked', async () => {
+    let testedById = false;
+    let testedWithForm = false;
+    server.use(
+      http.post('*/api/v1/notifications/1/test', () => {
+        testedById = true;
+        return HttpResponse.json({ success: true, message: 'ok' });
+      }),
+      http.post('*/api/v1/notifications/test-config', () => {
+        testedWithForm = true;
+        return HttpResponse.json({ success: true, message: 'ok' });
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <AddNotificationModal
+        provider={buildProvider({ provider_type: 'ntfy', config: { server: 'https://ntfy.sh', topic: 'bambuddy' } })}
+        onClose={() => undefined}
+      />,
+    );
+
+    await screen.findByDisplayValue('My ntfy');
+    await user.click(screen.getByRole('button', { name: /^test configuration$/i }));
+
+    await waitFor(() => expect(testedWithForm).toBe(true));
+    expect(testedById).toBe(false);
+  });
+});

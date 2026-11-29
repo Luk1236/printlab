@@ -2327,6 +2327,7 @@ export default {
       autoPlateChangeOff: '自動化を無効化',
       layerAlert: 'レイヤー停止（指定レイヤーで一時停止）',
       confirmPlate: 'プレートは空ですか？プログラムはホームし、ベッドを動かします。',
+      confirmPlateSwap: 'チェンジャーがドアを開けてプレートを交換し、マガジンを移動させます。チャンバーに手を入れないでください。実行しますか？',
       partWatcher: 'パーツ監視（カメラ比較）',
       emergencyStop: '緊急停止',
       estopActive: '緊急停止中です。続行するにはロックを解除してください。',

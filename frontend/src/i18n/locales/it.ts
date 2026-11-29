@@ -2327,6 +2327,7 @@ export default {
       autoPlateChangeOff: 'Disattiva automazione',
       layerAlert: 'Stop dello strato (pausa allo strato)',
       confirmPlate: 'Il piano è libero? Il programma esegue l’Home e muove il piatto.',
+      confirmPlateSwap: 'Il cambiapiastra aprirà lo sportello, sostituirà la piastra e muoverà il caricatore. Tenere le mani fuori dalla camera. Procedere?',
       partWatcher: 'Controllo del pezzo (confronto fotocamera)',
       emergencyStop: 'Arresto di emergenza',
       estopActive: 'Arresto di emergenza attivo: rimuovi il blocco per continuare.',

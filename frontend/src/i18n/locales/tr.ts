@@ -2329,6 +2329,7 @@ export default {
       autoPlateChangeOff: 'Otomatiklemeyi kapat',
       layerAlert: 'Katman durdurma (katmanda duraklat)',
       confirmPlate: 'Plaka boş mu? Program Home yapar ve tablayı hareket ettirir.',
+      confirmPlateSwap: 'Değiştirici kapıyı açacak, plakayı değiştirecek ve magazanı hareket ettirecektir. Elleri kameradan uzak tutun. Devam edilsin mi?',
       partWatcher: 'Parça denetimi (kamera karşılaştırması)',
       emergencyStop: 'Acil durdurma',
       estopActive: 'Acil durdurma etkin — devam etmek için kilidi kaldırın.',

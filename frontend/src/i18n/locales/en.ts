@@ -2346,6 +2346,7 @@ export default {
       autoPlateChangeOff: 'Disable automation',
       layerAlert: 'Layer stop (pause at layer)',
       confirmPlate: 'Is the build plate clear? The program homes the printer and moves the bed.',
+      confirmPlateSwap: 'The changer will open the door, swap the plate, and move the magazine. Keep hands out of the chamber. Proceed?',
       partWatcher: 'Part watcher (camera comparison)',
       emergencyStop: 'Emergency stop',
       estopActive: 'Emergency stop active — lift the lock to continue.',

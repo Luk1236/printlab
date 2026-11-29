@@ -2254,6 +2254,7 @@ export default {
       autoPlateChangeOff: '자동화 끄기',
       layerAlert: '레이어 정지 (해당 레이어에서 일시정지)',
       confirmPlate: '플레이트가 비어 있습니까? 프로그램이 홈으로 이동하고 베드를 움직입니다.',
+      confirmPlateSwap: '체인저가 문을 열고 플레이트를 교체하며 매거진을 이동합니다. 챔버에 손을 넣지 마십시오. 진행하시겠습니까?',
       partWatcher: '부품 감시 (카메라 비교)',
       emergencyStop: '비상 정지',
       estopActive: '비상 정지 중입니다. 계속하려면 잠금을 해제하세요.',

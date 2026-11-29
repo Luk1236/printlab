@@ -221,3 +221,36 @@ describe('MaintenanceProgramsCard safety states and automation controls', () => 
     await waitFor(() => expect(calls).toContain('clear'));
   });
 });
+
+describe('MaintenanceProgramsCard plate change confirmation (T10-01)', () => {
+  function plateChangeMock(calls: string[]) {
+    return http.post('/api/v1/printers/:id/hardware/plate/change', () => {
+      calls.push('plate');
+      return HttpResponse.json({ success: true, message: 'Wechsel angestoßen', ...hardware() });
+    });
+  }
+
+  it('starts the physical swap only after confirming', async () => {
+    const calls: string[] = [];
+    useHardware(hardware(), calls);
+    server.use(plateChangeMock(calls));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<MaintenanceProgramsCard canControl />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change plate' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/changer|plate/i));
+    await waitFor(() => expect(calls).toContain('plate'));
+    confirm.mockRestore();
+  });
+
+  it('does not move the mechanics when the confirmation is dismissed', async () => {
+    const calls: string[] = [];
+    useHardware(hardware(), calls);
+    server.use(plateChangeMock(calls));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<MaintenanceProgramsCard canControl />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change plate' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(calls).not.toContain('plate');
+    confirm.mockRestore();
+  });
+});

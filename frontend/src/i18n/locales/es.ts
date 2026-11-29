@@ -2329,6 +2329,7 @@ export default {
       autoPlateChangeOff: 'Desactivar automatización',
       layerAlert: 'Parada de capa (pausa en la capa)',
       confirmPlate: '¿Está vacía la placa? El programa hace Home y mueve la cama.',
+      confirmPlateSwap: 'El intercambiador abrirá la puerta, cambiará la placa y moverá el cargador. Mantén las manos fuera de la cámara. ¿Continuar?',
       partWatcher: 'Vigilante de pieza (comparación de cámara)',
       emergencyStop: 'Parada de emergencia',
       estopActive: 'Parada de emergencia activa: levante el bloqueo para continuar.',

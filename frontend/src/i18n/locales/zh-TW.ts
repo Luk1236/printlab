@@ -2327,6 +2327,7 @@ export default {
       autoPlateChangeOff: '關閉自動化',
       layerAlert: '層暫停（在指定層暫停）',
       confirmPlate: '列印板是空的嗎？程式會回原點並移動熱床。',
+      confirmPlateSwap: '換板器將開啟門、更換列印板並移動料匣。請勿將手伸入腔體。是否繼續？',
       partWatcher: '零件監測（攝影機比對）',
       emergencyStop: '緊急停止',
       estopActive: '急停已啟動——解除鎖定後才能繼續。',

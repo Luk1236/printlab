@@ -2327,6 +2327,7 @@ export default {
       autoPlateChangeOff: 'Desativar automação',
       layerAlert: 'Parada de camada (pausa na camada)',
       confirmPlate: 'A mesa está vazia? O programa faz o Home e move a mesa.',
+      confirmPlateSwap: 'O trocador abrirá a porta, trocará a placa e moverá o carregador. Mantenha as mãos fora da câmara. Continuar?',
       partWatcher: 'Vigia da peça (comparação por câmera)',
       emergencyStop: 'Parada de emergência',
       estopActive: 'Parada de emergência ativa — remova o bloqueio para continuar.',

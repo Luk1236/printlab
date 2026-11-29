@@ -2328,6 +2328,7 @@ export default {
       autoPlateChangeOff: 'Automatik ausschalten',
       layerAlert: 'Schicht-Stopp (Pause bei Schicht)',
       confirmPlate: 'Ist die Druckplatte leer? Das Programm fährt Home und bewegt das Bett.',
+      confirmPlateSwap: 'Die Mechanik öffnet die Tür, tauscht die Platte und verfährt das Magazin. Nichts in die Kammer legen. Auslösen?',
       partWatcher: 'Bauteil-Wächter (Kamera-Vergleich)',
       emergencyStop: 'Not-Halt',
       estopActive: 'Not-Halt aktiv — Sperre aufheben, um fortzufahren.',

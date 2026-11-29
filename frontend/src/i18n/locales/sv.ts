@@ -2345,6 +2345,7 @@ export default {
       autoPlateChangeOff: 'Inaktivera automation',
       layerAlert: 'Lagerstopp (paus vid lager)',
       confirmPlate: 'Är plattan tom? Programmet kör Home och flyttar bädden.',
+      confirmPlateSwap: 'Bytaren öppnar dörren, byter plattan och flyttar magasinet. Håll händerna utanför kammaren. Fortsätta?',
       partWatcher: 'Delbevakning (kamerajämförelse)',
       emergencyStop: 'Nödstopp',
       estopActive: 'Nödstopp aktivt — häv spärren för att fortsätta.',

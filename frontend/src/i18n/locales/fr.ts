@@ -2327,6 +2327,7 @@ export default {
       autoPlateChangeOff: 'Désactiver l\'automatisation',
       layerAlert: 'Arrêt de couche (pause à la couche)',
       confirmPlate: 'La plaque est-elle vide ? Le programme fait un Home et déplace le plateau.',
+      confirmPlateSwap: "L'échangeur ouvrira la porte, remplacera la plaque et déplacera le chargeur. Tenez les mains hors de la chambre. Continuer ?",
       partWatcher: 'Surveillance de la pièce (comparaison caméra)',
       emergencyStop: 'Arrêt d’urgence',
       estopActive: 'Arrêt d\'urgence actif : levez le verrou pour continuer.',
