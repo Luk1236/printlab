@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Portal-Route-Tests: Instant-Quote auf echtem Slicing (Kernel-Klient).
 Der HTTP-Weg wird per MockTransport ersetzt (wie die anderen Sidecar-Tests).
 Die Kern-Logik-Tests: tests/unit/services/test_quote_kernel.py."""

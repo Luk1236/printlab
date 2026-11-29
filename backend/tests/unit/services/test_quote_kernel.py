@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Instant-Quote auf echtem Slicing: Kernel-Klient + Verfeinerung der reinen Funktion.
 
 Der Headless-Kern (werkzeuge/slicer_kernel/server.mjs) liefert echte
@@ -22,8 +21,10 @@ def _mini_stl() -> bytes:
     """Ein 10x10x10-Wuerfel als Binaer-STL."""
     tris = []
     tris += [
-        (0, 0, 0, 10, 0, 0, 10, 10, 0), (0, 0, 0, 10, 10, 0, 0, 10, 0),
-        (0, 0, 10, 0, 10, 10, 10, 10, 10), (0, 0, 10, 10, 10, 10, 10, 0, 10),
+        (0, 0, 0, 10, 0, 0, 10, 10, 0),
+        (0, 0, 0, 10, 10, 0, 0, 10, 0),
+        (0, 0, 10, 0, 10, 10, 10, 10, 10),
+        (0, 0, 10, 10, 10, 10, 10, 0, 10),
     ]
     quads = [
         [(0, 0, 0), (10, 0, 0), (10, 0, 10), (0, 0, 10)],
@@ -48,7 +49,14 @@ async def test_reachable_kernel_returns_stats():
     transport = httpx.MockTransport(
         lambda request: httpx.Response(
             200,
-            json={"ok": True, "time_seconds": 1741, "filament_mm": 1246.1, "filament_grams": 3.7, "layers": 200, "warnings": []},
+            json={
+                "ok": True,
+                "time_seconds": 1741,
+                "filament_mm": 1246.1,
+                "filament_grams": 3.7,
+                "layers": 200,
+                "warnings": [],
+            },
         )
     )
     client = httpx.AsyncClient(transport=transport)
@@ -63,12 +71,10 @@ async def test_reachable_kernel_returns_stats():
 
 
 async def test_unreachable_kernel_returns_none():
-    with httpx.MockTransport(
-        lambda request: (_ for _ in ()).throw(httpx.ConnectError("kernel down"))
-    ) as _:
-        client = httpx.AsyncClient(transport=httpx.MockTransport(
-            lambda request: (_ for _ in ()).throw(httpx.ConnectError("kernel down"))
-        ))
+    with httpx.MockTransport(lambda request: (_ for _ in ()).throw(httpx.ConnectError("kernel down"))) as _:
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda request: (_ for _ in ()).throw(httpx.ConnectError("kernel down")))
+        )
         slicer_kernel_client.set_shared_http_client(client)
         try:
             result = await slicer_kernel_client.estimate_stl(_mini_stl(), filament_type="PLA")

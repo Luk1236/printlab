@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Integrationstests: GET /queue/timeline — die Gantt-Lane pro Drucker.
 
 Erfasst den Log-Rückblick (done/failed), die laufende Zeile mit geschätztem
