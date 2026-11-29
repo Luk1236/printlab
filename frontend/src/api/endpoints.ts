@@ -7,6 +7,7 @@
 import { createForkApi } from './forkApi';
 import { hardwareEndpoints } from './hardware_endpoints';
 import { portalEndpoints } from './portal_endpoints';
+import { browserEndpoints } from './browser_endpoints';
 import type { ArchivePlatesResponse, LibraryFilePlatesResponse } from '../types/plates';
 import { API_BASE, authToken, buildSlicerUrlFilename, parseContentDispositionFilename, postForBlob, request, uploadSpoolsCsv, withMediaToken, withStreamToken } from './core';
 import type {
@@ -231,9 +232,7 @@ import type {
   ShoppingListItem,
   ShoppingListItemCreate,
   SimilarArchive,
-  BrowserSliceIntakeBody,
   SliceJobEnqueueResponse,
-  SliceResultResponse,
   SliceJobProgress,
   SliceJobState,
   SlicerStatus,
@@ -2848,6 +2847,7 @@ export const api = {
     request<HardwareActionResponse>(`/printers/${printerId}/hardware/emergency-stop/reset`, { method: 'POST' }),
 
   ...hardwareEndpoints,
+  ...browserEndpoints,
   ...portalEndpoints,
   resolveIncompleteChange: (printerId: number) =>
     request<HardwareActionResponse>(`/printers/${printerId}/hardware/incomplete/resolve`, { method: 'POST' }),
@@ -3868,26 +3868,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  // In-browser kernel intake (three-slicer): the browser sliced, the server
-  // packs the container and files it — synchronous, returns SliceResponse.
-  sliceLibraryFileBrowserResult: (fileId: number, body: BrowserSliceIntakeBody) =>
-    request<SliceResultResponse>(`/library/files/${fileId}/slice-browser-result`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  /** Raw model bytes for the in-browser kernel (STL/OBJ/3MF/AMF/PLY). */
-  getLibraryFileBytes: async (fileId: number): Promise<ArrayBuffer> => {
-    const headers: Record<string, string> = {};
-    if (authToken) {
-      headers['Authorization'] = `Bearer ${authToken}`;
-    }
-    const response = await fetch(`${API_BASE}/library/files/${fileId}/download`, { headers });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || `HTTP ${response.status}`);
-    }
-    return response.arrayBuffer();
-  },
   sliceArchive: (archiveId: number, body: SliceRequest) =>
     request<SliceJobEnqueueResponse>(`/archives/${archiveId}/slice`, {
       method: 'POST',
