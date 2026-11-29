@@ -722,6 +722,15 @@ export interface SliceResultResponse {
   used_embedded_settings?: boolean;
   external_write_fallback?: string | null;
 }
+/** SliceArchiveResponse — der Archiv-Intake (Browser-Wiederslice). */
+export interface SliceArchiveResultResponse {
+  archive_id: number;
+  name: string;
+  print_time_seconds: number;
+  filament_used_g: number;
+  filament_used_mm: number;
+  used_embedded_settings?: boolean;
+}
 export interface SliceJobProgress {
   /** Stage label emitted by the slicer ("Generating G-code", "Slicing finished"). */
   stage: string;

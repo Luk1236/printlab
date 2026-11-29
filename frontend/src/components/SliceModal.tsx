@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   api,
+  type BrowserSliceIntakeBody,
   type PresetRef,
   type PresetSource,
   type SliceJobProgress,
@@ -681,19 +682,17 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // In-Browser-Kern: der Worker rechnet, der Server verpackt. Der Fluss
   // (lib/browserSlice.ts) lädt die drei Preset-Maps, konvertiert das Modell
   // (Zentrum auf den Ursprung, auf das Bett) und slicet mit Fortschritt.
-  // Erste Runde: Bibliotheks-Quellen, eine Platte pro Lauf — Multi-Platten-3MF
-  // und Archiv-Wiederslicen gehören zur Sidecar-Engine.
+  // Bibliothek UND Archiv-Quellen: der Archiv-Intake erbt Drucker/Projekt
+  // aus dem Quell-Archiv. Nur die Alles-Platten-Platte (Sentinel "0")
+  // bleibt Sidecar (Multi-Platten-3MF, Wiederslicen aller Platten).
   const [browserProgress, setBrowserProgress] = useState<number | null>(null);
   const browserSliceMutation = useMutation({
     mutationFn: async (plate: number | null) => {
-      if (source.kind !== 'libraryFile') {
-        throw new Error(t('slice.browserLibraryOnly'));
+      if (plate == null || plate === 0) {
+        throw new Error(t('slice.browserSingleLayoutOnly'));
       }
       if (!printerPreset || !processPreset || !filamentPresets[0]) {
         throw new Error(t('slice.allPresetsRequired'));
-      }
-      if (plate == null || plate === 0) {
-        throw new Error(t('slice.browserSingleLayoutOnly'));
       }
       const { prepareInput, buildKernelParams, sliceInBrowser } = await import('../lib/browserSlice');
       const values = await Promise.all(
@@ -702,7 +701,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
           return (res.values ?? {}) as Record<string, unknown>;
         }),
       );
-      const bytes = await api.getLibraryFileBytes(source.id);
+      const isLibrary = source.kind === 'libraryFile';
+      const bytes = isLibrary ? await api.getLibraryFileBytes(source.id) : await api.getArchiveFileBytes(source.id);
       const stl = await prepareInput(source.filename, bytes);
       const params = await buildKernelParams({
         orcaSettingsMaps: values,
@@ -714,7 +714,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       if (outcome.warnings.length > 0) {
         showToast(t('slice.browserWarning', { warnings: outcome.warnings.join('; ') }), 'warning');
       }
-      return api.sliceLibraryFileBrowserResult(source.id, {
+      const intake: BrowserSliceIntakeBody = {
         gcode: outcome.gcode,
         plate,
         print_time_seconds: outcome.printTimeSeconds,
@@ -722,10 +722,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
         filament_used_g: outcome.filamentUsedG,
         filament_breakdown: outcome.breakdown,
         bed_type: bedType ?? undefined,
-      });
+      };
+      return isLibrary
+        ? await api.sliceLibraryFileBrowserResult(source.id, intake)
+        : { name: (await api.sliceArchiveBrowserResult(source.id, intake)).name };
     },
     onSuccess: (row) => {
       queryClient.invalidateQueries({ queryKey: ['library-files'] });
+      queryClient.invalidateQueries({ queryKey: ['archives'] });
       showToast(t('slice.browserFinished', { name: row.name }), 'success');
       onClose();
     },

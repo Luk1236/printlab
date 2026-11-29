@@ -35,7 +35,7 @@ from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.models.user import User
 from backend.app.schemas.archive import ArchiveResponse, ArchiveSlim, ArchiveStats, ArchiveUpdate
 from backend.app.schemas.print_log import PrintLogResponse
-from backend.app.schemas.slicer import SliceRequest
+from backend.app.schemas.slicer import BrowserSliceIntakeRequest, SliceRequest
 from backend.app.services.archive import ArchiveService
 from backend.app.services.bambu_ftp import ftps_handshake_blocked, list_files_result_async
 from backend.app.services.design_settings import overrides_from_config
@@ -4929,6 +4929,67 @@ async def slice_archive(
         "status": job.status,
         "status_url": f"/api/v1/slice-jobs/{job.id}",
     }
+
+
+@router.post("/{archive_id}/slice-browser-result")
+async def slice_archive_browser_result(
+    archive_id: int,
+    intake: BrowserSliceIntakeRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.LIBRARY_UPLOAD),
+):
+    """In-Browser-Kern für ein Archiv-Quelle: der Browser hat geslicet; hier
+    wird verpackt und wie ein Wiederslice eingetragen (Erbschaften aus dem
+    Quell-Archiv bleiben). Synchron — die rechenlastige Arbeit ist erledigt.
+    """
+    from backend.app.api.routes.library import slice_and_persist_as_archive
+    from backend.app.services.slicer_api import SliceResult
+    from backend.app.utils.gcode_container import build_gcode_3mf
+
+    archive = await db.get(PrintArchive, archive_id)
+    can_read_all = current_user is None or current_user.has_permission(Permission.ARCHIVES_READ_ALL.value)
+    archive = _ensure_archive_visible(archive, current_user, can_read_all)
+
+    src_relative = archive.source_3mf_path or archive.file_path
+    if not src_relative:
+        raise HTTPException(status_code=400, detail="Archive has no source file to slice")
+    src_lower = (archive.filename or "").lower()
+    if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
+        raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
+
+    container_bytes = build_gcode_3mf(
+        intake.gcode,
+        plate_number=intake.plate,
+        print_time_seconds=intake.print_time_seconds,
+        filament_used_g=[entry.model_dump() for entry in intake.filament_breakdown],
+        bed_type=intake.bed_type,
+    )
+    slice_result = SliceResult(
+        content=container_bytes,
+        print_time_seconds=intake.print_time_seconds or 0,
+        filament_used_g=float(intake.filament_used_g),
+        filament_used_mm=float(intake.filament_used_mm),
+    )
+
+    # Der Ausgabename folgt dem Sidecar-Muster: von `print_name` abgeleitet,
+    # damit die neue Karte neben der Quelle steht.
+    raw_filename = archive.filename or "sliced"
+    src_print_name = archive.print_name or ""
+    base_name = (intake.output_name or src_print_name.strip() or raw_filename).rsplit(".", 1)[0]
+    model_filename = f"{base_name}{Path(raw_filename).suffix.lower() or '.3mf'}"
+
+    response = await slice_and_persist_as_archive(
+        db,
+        model_bytes=b"",
+        model_filename=model_filename,
+        request=None,
+        source_archive=archive,
+        current_user_id=(current_user.id if current_user else None),
+        prefetched_result=slice_result,
+        prefetched_plate=intake.plate,
+        extra_metadata={"sliced_in_browser": True, "sliced_for_plate": intake.plate},
+    )
+    return response
 
 
 @router.post("/{archive_id}/reprint")

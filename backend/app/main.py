@@ -1718,6 +1718,24 @@ async def security_headers_middleware(request, call_next):
     return response
 
 
+# In-Browser-Slicing, Multithread-Kern (three-slicer): der MT-WASM-Kern braucht
+# Cross-Origin Isolation — COOP same-origin + COEP. Bewusst Opt-in über
+# PRINTLAB_CROSS_ORIGIN_ISOLATION=1: COEP ändert, welche Cross-Origin-Ressourcen
+# die Oberfläche laden kann (require-corp bricht Bilder/Fonts ohne
+# CORP-Freigabe — z. B. MakerWorld-Deckblätter), deshalb bleibt der
+# Single-Thread-Kern der Standard und der MT-Kern ist eine bewusste
+# Umstellung. Ohne die Header fällt der Worker automatisch auf den st-Kern
+# zurück (three-slicer "Multithreaded WASM").
+if os.environ.get("PRINTLAB_CROSS_ORIGIN_ISOLATION") == "1":
+
+    @app.middleware("http")
+    async def cross_origin_isolation_middleware(request, call_next):
+        response = await call_next(request)
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+        return response
+
+
 @app.middleware("http")
 async def auth_middleware(request, call_next):
     """Enforce authentication on all API routes when auth is enabled.

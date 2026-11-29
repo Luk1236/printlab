@@ -2457,3 +2457,64 @@ class TestBrowserSliceIntake:
             json={"gcode": "G21\n"},
         )
         assert response.status_code == 404
+
+
+class TestArchiveBrowserSliceIntake:
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_persists_an_archive_row_with_inheritance(
+        self, async_client: AsyncClient, db_session, printer_factory, archive_factory, slice_test_setup, monkeypatch
+    ):
+        from backend.app.models.archive import PrintArchive
+
+        tmp_path = slice_test_setup["tmp_path"]
+        monkeypatch.setattr(app_settings, "archive_dir", tmp_path / "archive")
+
+        src_printer = await printer_factory()
+        src = await archive_factory(
+            src_printer.id,
+            filename="cat.3mf",
+            # Der Intake liest die Quell-Datei nicht (der Browser ließ die
+            # Bytes bereits); der Pfad darf also auf eine nicht vorhandene
+            # Datei zeigen.
+            file_path="archives/missing/cat.3mf",
+            sliced_for_model="X1C",
+            with_run=False,
+        )
+        src_id = src.id
+        printer_id = src_printer.id
+
+        response = await async_client.post(
+            f"/api/v1/archives/{src_id}/slice-browser-result",
+            json={
+                "gcode": GCODE_FROM_BROWSER,
+                "plate": 1,
+                "print_time_seconds": 4242,
+                "filament_used_g": 7.77,
+                "filament_used_mm": 2.5,
+                "filament_breakdown": [{"tool": 0, "used_g": 7.77, "type": "PLA", "color": "#ff00aa"}],
+            },
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["archive_id"] != src_id
+        assert body["print_time_seconds"] == 4242
+
+        row = await db_session.get(PrintArchive, body["archive_id"])
+        assert row is not None
+        assert row.file_path and row.file_path.endswith(".gcode.3mf")
+        out = app_settings.base_dir / row.file_path
+        assert out.is_file()
+
+        extra = row.extra_data or {}
+        assert extra.get("sliced_in_browser") is True
+        assert row.printer_id == printer_id  # gleicher Drucker geerbt
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unknown_archive_returns_404(self, async_client: AsyncClient, slice_test_setup):
+        response = await async_client.post(
+            "/api/v1/archives/999999/slice-browser-result",
+            json={"gcode": "G21\n"},
+        )
+        assert response.status_code == 404

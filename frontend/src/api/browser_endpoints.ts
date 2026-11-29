@@ -9,7 +9,7 @@
  */
 
 import { API_BASE, authToken, request } from './core';
-import type { BrowserSliceIntakeBody, SliceResultResponse } from './types_slicer';
+import type { BrowserSliceIntakeBody, SliceArchiveResultResponse, SliceResultResponse } from './types_slicer';
 
 export const browserEndpoints = {
   /** Raw model bytes for the in-browser kernel (STL/OBJ/3MF/AMF/PLY). */
@@ -26,10 +26,32 @@ export const browserEndpoints = {
     return response.arrayBuffer();
   },
 
+  /** Same as above for a print-archive source. */
+  getArchiveFileBytes: async (archiveId: number): Promise<ArrayBuffer> => {
+    const headers: Record<string, string> = {};
+    if (authToken) {
+      headers['Authorization'] = `Bearer ${authToken}`;
+    }
+    const response = await fetch(`${API_BASE}/archives/${archiveId}/download`, { headers });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || `HTTP ${response.status}`);
+    }
+    return response.arrayBuffer();
+  },
+
   /** POST /library/files/{id}/slice-browser-result — the browser sliced, the
    * server packs the container and files it; synchronous, SliceResponse. */
   sliceLibraryFileBrowserResult: (fileId: number, body: BrowserSliceIntakeBody) =>
     request<SliceResultResponse>(`/library/files/${fileId}/slice-browser-result`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  /** Same path for a print-archive source: the re-slice lands in the archive
+   * tree, printer/project metadata inherited from the source. */
+  sliceArchiveBrowserResult: (archiveId: number, body: BrowserSliceIntakeBody) =>
+    request<SliceArchiveResultResponse>(`/archives/${archiveId}/slice-browser-result`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),

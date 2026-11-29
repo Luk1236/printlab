@@ -1148,10 +1148,17 @@ async def slice_and_persist_as_archive(
     *,
     model_bytes: bytes,
     model_filename: str,
-    request: SliceRequest,
+    request: SliceRequest | None,
     source_archive,  # PrintArchive — hint kept loose to avoid cyclic import
     current_user_id: int | None,
     job_id: int | None = None,
+    # T9/T10-Vertiefung, in-Browser-Kern: vom Aufrufer vorgefertigtes Ergebnis
+    # (Container gebaut) statt dem Sidecar laufen lassen.
+    prefetched_result: SliceResult | None = None,
+    # Platte für die Thumbnail-/Metadaten-Adressierung beim prefetched Weg.
+    prefetched_plate: int | None = None,
+    # Marker/Quellen-Hinweise des Browser-Intakes (z. B. sliced_in_browser).
+    extra_metadata: dict | None = None,
 ):
     """Slice a model and save the result as a new ``PrintArchive`` row,
     inheriting printer / project / makerworld metadata from the source
@@ -1163,18 +1170,26 @@ async def slice_and_persist_as_archive(
     from backend.app.schemas.slicer import SliceArchiveResponse
     from backend.app.services.archive import ThreeMFParser
 
-    # Archive sinks always want a 3MF. The library route still respects the
-    # caller's `export_3mf` flag; here we override.
-    archive_request = request.model_copy(update={"export_3mf": True})
+    if prefetched_result is not None:
+        result = prefetched_result
+        used_embedded_settings = False
+        # request ist beim prefetched Weg ungenutzt (Intake ohne Presets).
+        _ = request
+    else:
+        if request is None:
+            raise HTTPException(400, detail="slice request required unless a prefetched result is supplied")
+        # Archive sinks always want a 3MF. The library route still respects the
+        # caller's `export_3mf` flag; here we override.
+        archive_request = request.model_copy(update={"export_3mf": True})
 
-    result, used_embedded_settings = await _lib()._run_slicer_with_fallback(
-        db,
-        model_bytes=model_bytes,
-        model_filename=model_filename,
-        request=archive_request,
-        job_id=job_id,
-        current_user_id=current_user_id,
-    )
+        result, used_embedded_settings = await _lib()._run_slicer_with_fallback(
+            db,
+            model_bytes=model_bytes,
+            model_filename=model_filename,
+            request=archive_request,
+            job_id=job_id,
+            current_user_id=current_user_id,
+        )
 
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     printer_folder = str(source_archive.printer_id) if source_archive.printer_id is not None else "unassigned"
@@ -1226,7 +1241,9 @@ async def slice_and_persist_as_archive(
     # MakerWorld-style cover art — visually unrelated to what the user
     # picked, see #1493 follow-up. Failures don't fail the slice — the
     # archive row is still useful without a thumbnail.
-    plate_num = request.plate or 1
+    # Der Browser-Intake übergibt die Platte als prefetched_plate (request
+    # ist dann None).
+    plate_num = prefetched_plate or (request.plate or 1 if request else 1)
     thumbnail_path: str | None = None
     parsed_metadata: dict = {}
 
@@ -1268,6 +1285,10 @@ async def slice_and_persist_as_archive(
     )
     if used_embedded_settings:
         metadata["used_embedded_settings"] = True
+    # Der Browser-Intake trägt seinen Marker (sliced_in_browser) hier ein;
+    # der Sidecar-Weg läuft ohne.
+    if extra_metadata:
+        metadata.update(extra_metadata)
 
     # Prefer the actually-used filament list from the sliced output's
     # slice_info.config (parsed_metadata.filament_* — only entries with
