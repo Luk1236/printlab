@@ -934,6 +934,41 @@ class NotificationService:
                 data["unfurl_media"] = False
             if image_url:
                 data["attachments"] = [{"fallback": title, "image_url": image_url}]
+        elif payload_format == "teams":
+            # Microsoft Teams (Workflows/Connector): Adaptive Card mit Titel +
+            # Text. Byte-Fotos passen nicht in den JSON-Körper — ein
+            # {finish_photo_url} in der Nachricht verlinkt wie bei Slack.
+            import html as _html
+
+            text_html = _html.escape(message).replace("\n", "<br>")
+            data = {
+                "type": "message",
+                "attachments": [
+                    {
+                        "contentType": "application/vnd.microsoft.card.adaptive",
+                        "content": {
+                            "type": "AdaptiveCard",
+                            "version": "1.4",
+                            "body": [
+                                {
+                                    "type": "TextBlock",
+                                    "text": title,
+                                    "weight": "Bolder",
+                                    "size": "Medium",
+                                    "wrap": True,
+                                },
+                                {"type": "TextBlock", "text": text_html, "wrap": True},
+                                *(
+                                    [{"type": "TextBlock", "text": image_url, "isSubtle": True, "wrap": True}]
+                                    if image_url
+                                    else []
+                                ),
+                            ],
+                            "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                        },
+                    }
+                ],
+            }
         else:
             # Generic format with custom field names
             custom_field_title = config.get("field_title", "title").strip() or "title"
