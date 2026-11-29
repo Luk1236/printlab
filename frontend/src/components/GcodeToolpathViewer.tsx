@@ -276,6 +276,18 @@ export function GcodeToolpathViewer({
     controls.dampingFactor = 0.05;
     controlsRef.current = controls;
 
+    // The bed plate. A bare GridHelper reads as a set of diagonal lines at a
+    // grazing camera angle — the tinted plate (same shape as the ModelViewer's
+    // build-plate indicator) makes the floor recognisable as the build surface.
+    // Unlit MeshBasic: the toolpath shader lights itself and the scene has no
+    // lights, so anything lit would render black.
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(volume.x, volume.y),
+      new THREE.MeshBasicMaterial({ color: 0x00ae42, transparent: true, opacity: 0.12, side: THREE.DoubleSide }),
+    );
+    plate.rotation.x = -Math.PI / 2;
+    plate.position.set(volume.x / 2, 0, -volume.y / 2);
+    scene.add(plate);
     // The bed. The toolpath shader lights itself (libvgcode carries its own
     // light directions), so the scene needs no lights at all.
     const grid = new THREE.GridHelper(
@@ -317,6 +329,8 @@ export function GcodeToolpathViewer({
       controls.dispose();
       grid.geometry.dispose();
       (grid.material as THREE.Material).dispose();
+      plate.geometry.dispose();
+      (plate.material as THREE.Material).dispose();
       renderer.dispose();
       container.removeChild(renderer.domElement);
       sceneRef.current = null;
