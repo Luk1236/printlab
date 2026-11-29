@@ -2398,3 +2398,62 @@ class TestFilamentRequirementsFullSlots:
         assert with_flag.status_code == 200 and without.status_code == 200
         assert with_flag.json()["filaments"] == without.json()["filaments"]
         assert [f["slot_id"] for f in with_flag.json()["filaments"]] == [1, 2]
+
+
+# ---------------------------------------------------------------------------
+# In-browser kernel intake (three-slicer): raw G-code → container → library
+# ---------------------------------------------------------------------------
+
+
+GCODE_FROM_BROWSER = (
+    "; header start\n; total filament used [g] : 12.34\n"
+    "; estimated printing time (normal mode) = 1h 2m 3s\n"
+    "G21\nG28 ; home\n;LAYER_CHANGE\n;Z:0.2\nM106 S255\nG1 X1 Y1 Z0.2 F300\n"
+)
+
+
+class TestBrowserSliceIntake:
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_persists_a_gcode_3mf_in_the_library(self, async_client: AsyncClient, db_session, slice_test_setup):
+        from backend.app.utils.threemf_tools import (
+            carries_gcode,
+            extract_plate_metadata_from_3mf,
+        )
+
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/slice-browser-result",
+            json={
+                "gcode": GCODE_FROM_BROWSER,
+                "plate": 1,
+                "print_time_seconds": 3723,
+                "filament_used_g": 12.34,
+                "filament_used_mm": 4.1,
+                "filament_breakdown": [{"tool": 0, "used_g": 12.34, "type": "PLA", "color": "#00ae42"}],
+                "bed_type": "textured_plate",
+            },
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["library_file_id"] != slice_test_setup["src_file_id"]
+        assert body["print_time_seconds"] == 3723
+
+        row = await db_session.get(LibraryFile, body["library_file_id"])
+        assert row.file_type == "gcode.3mf"
+        assert row.file_metadata.get("sliced_in_browser") is True
+
+        out_path = app_settings.base_dir / row.file_path
+        assert out_path.is_file()
+        assert carries_gcode(out_path) is True
+        meta = extract_plate_metadata_from_3mf(out_path, plate_id=1)
+        assert meta.print_time_seconds == 3723
+        assert meta.filament_used_grams == pytest.approx(12.34, rel=1e-3)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unknown_file_id_returns_404(self, async_client: AsyncClient, slice_test_setup):
+        response = await async_client.post(
+            "/api/v1/library/files/999999/slice-browser-result",
+            json={"gcode": "G21\n"},
+        )
+        assert response.status_code == 404
