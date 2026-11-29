@@ -25,13 +25,10 @@ import {
   Trash2,
   Play,
   X,
-  CheckCircle,
-  XCircle,
   AlertCircle,
   Calendar,
   Printer,
   GripVertical,
-  SkipForward,
   ExternalLink,
   Power,
   StopCircle,
@@ -47,7 +44,6 @@ import {
   CheckSquare,
   Square,
   User,
-  Pause,
   Weight,
   ChevronDown,
   ChevronRight,
@@ -67,10 +63,7 @@ import { api, ApiError } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
 import { type TimeFormat, formatETA, formatDuration, formatRelativeTime, parseUTCDate } from '../utils/date';
 import { getBedTypeInfo } from '../utils/bedType';
-import { getColorName } from '../utils/colors';
-import type { PrintQueueItem, PrintQueueBulkUpdate, Permission, PrinterStatus, SlotSpoolIdentity } from '../api/client';
-import { formatSlotLabel, getEmptySlotKind } from '../utils/amsHelpers';
-import type { PlateMetadata } from '../types/plates';
+import type { PrintQueueItem, PrintQueueBulkUpdate, Permission, SlotSpoolIdentity } from '../api/client';
 import { Card } from '../components/Card';
 import { FilamentSwatch } from '../components/FilamentSwatch';
 import { Button } from '../components/Button';
@@ -89,199 +82,13 @@ import QueueTimelineGantt from '../components/QueueTimelineGantt';
 import { QueueStaggerButton } from '../components/QueueStaggerButton';
 import { BulkEditModal } from '../components/QueueBulkEditModal';
 import { BatchOrdersView } from '../components/BatchOrdersView';
-import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentMapping';
-
-type QueueFilamentDisplay = {
-  slotId: number;
-  type: string;
-  color: string;
-  colorName: string;
-  slotLabel?: string;
-  spoolName?: string;
-  extraColors?: string;
-  effectType?: string;
-  subtype?: string;
-  /** The stored mapping names a slot the printer reports as empty. */
-  emptySlot?: boolean;
-};
-
-/**
- * Slot label for a mapped tray the printer positively reports as empty.
- *
- * The scheduler dispatches a stored mapping as-is, so a spool unloaded after
- * queueing leaves the job pointed at an empty slot. Returns undefined when the
- * status doesn't describe that slot (offline, still loading, unit removed) or
- * when the slot may still hold an unconfigured spool (a non-RFID spool has no
- * tray_type either, #2527), so the card only warns on a positive finding.
- */
-function emptyMappedSlotLabel(status: PrinterStatus | undefined, trayId: number): string | undefined {
-  // The external holder reports no presence signal (the status route sends
-  // vt_tray without state / exists), so its emptiness can't be confirmed.
-  if (!status?.connected || trayId >= 254) return undefined;
-  const isHt = trayId >= 128;
-  const amsId = isHt ? trayId : Math.floor(trayId / 4);
-  const slot = isHt ? 0 : trayId % 4;
-  const unit = status.ams?.find((ams) => ams.id === amsId);
-  const tray = isHt ? unit?.tray[0] : unit?.tray.find((candidate) => candidate.id === slot);
-  if (getEmptySlotKind(tray) !== 'physical') return undefined;
-  return formatSlotLabel(amsId, slot, isHt, false);
-}
-
-function queueFilamentLabel(filament: QueueFilamentDisplay): string {
-  return filament.slotLabel
-    ? [
-        filament.slotLabel,
-        filament.spoolName || filament.type,
-        filament.colorName,
-      ].filter(Boolean).join(' · ')
-    : filament.colorName;
-}
-
-/**
- * Resolve the filament colours a queued job is actually configured to use.
- *
- * Plate metadata is the source of truth for which 3MF slots the selected plate
- * consumes. A queue-level override replaces only its matching slot, so a
- * multi-colour job can mix original 3MF colours and user-selected overrides
- * without losing either (#3132).
- */
-function resolveQueueFilaments(
-  item: PrintQueueItem,
-  plates: PlateMetadata[],
-  loadedFilaments: LoadedFilament[] = [],
-  status?: PrinterStatus,
-  emptyLabel = 'Empty',
-): QueueFilamentDisplay[] {
-  // A stored AMS mapping names the physical tray that will actually feed a 3MF
-  // slot. Once its live tray data is available, that is more specific than
-  // either the queue override or the original slice. When the printer reports
-  // that tray as empty, keep the intended colour but say the slot is empty.
-  const resolveSlot = (planned: QueueFilamentDisplay): QueueFilamentDisplay => {
-    const slotId = planned.slotId;
-    const mappedTrayId = slotId > 0 ? item.ams_mapping?.[slotId - 1] : undefined;
-    if (mappedTrayId == null || mappedTrayId < 0) return planned;
-    const loaded = loadedFilaments.find((filament) => filament.globalTrayId === mappedTrayId);
-    if (loaded) {
-      return {
-        slotId,
-        type: loaded.type,
-        color: loaded.color,
-        colorName: loaded.colorName,
-        slotLabel: loaded.label,
-        spoolName: loaded.spoolName,
-        extraColors: loaded.extraColors,
-        effectType: loaded.effectType,
-        subtype: loaded.spoolSubtype,
-      };
-    }
-    const emptySlotLabel = emptyMappedSlotLabel(status, mappedTrayId);
-    if (emptySlotLabel) {
-      return { ...planned, slotLabel: emptySlotLabel, spoolName: emptyLabel, emptySlot: true };
-    }
-    return planned;
-  };
-
-  const selectedPlate =
-    item.plate_id != null
-      ? plates.find((plate) => plate.index === item.plate_id)
-      : plates[0];
-
-  if (selectedPlate) {
-    const overrides = new Map(
-      (item.filament_overrides ?? []).map((override) => [override.slot_id, override]),
-    );
-
-    return selectedPlate.filaments
-      .filter((filament) => filament.used_in_plate !== false && filament.used_grams > 0)
-      .map((filament) => {
-        const override = overrides.get(filament.slot_id);
-        const color = override?.color ?? filament.color;
-        const type = override?.type ?? filament.type;
-
-        return resolveSlot({
-          slotId: filament.slot_id,
-          type,
-          color,
-          colorName: override?.color_name?.trim() || getColorName(color, type),
-        });
-      });
-  }
-
-  // The queue row can render before plate metadata arrives (or an old source
-  // may no longer expose it). Prefer a resolved physical tray when possible,
-  // then explicit queue overrides because they describe the user's intention.
-  if (item.filament_overrides?.length) {
-    return item.filament_overrides.map((override) =>
-      resolveSlot({
-        slotId: override.slot_id,
-        type: override.type,
-        color: override.color,
-        colorName:
-          override.color_name?.trim() ||
-          getColorName(override.color, override.type),
-      }),
-    );
-  }
-
-  // Last-resort compatibility fallback for older/simpler queue responses.
-  if (item.filament_color) {
-    return [
-      resolveSlot({
-        slotId: 1,
-        type: item.filament_type ?? '',
-        color: item.filament_color,
-        colorName: getColorName(item.filament_color, item.filament_type),
-      }),
-    ];
-  }
-
-  return [];
-}
-
-function formatWeight(g: number, useKg = false): string {
-  if (useKg && g >= 1000) return `${(g / 1000).toFixed(1)}kg`;
-  return `${Math.round(g)}g`;
-}
-
-function StatusBadge({ status, waitingReason, printerState, t }: { status: PrintQueueItem['status']; waitingReason?: string | null; printerState?: string | null; t: (key: string) => string }) {
-  // Special case: pending with waiting_reason shows as "Waiting"
-  if (status === 'pending' && waitingReason) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-400/10 border-purple-200 dark:border-purple-400/20">
-        <Clock className="w-3.5 h-3.5" />
-        {t('queue.status.waiting')}
-      </span>
-    );
-  }
-
-  // Special case: printing but printer is paused
-  if (status === 'printing' && printerState === 'PAUSE') {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border text-yellow-700 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-400/10 border-yellow-200 dark:border-yellow-400/20">
-        <Pause className="w-3.5 h-3.5" />
-        {t('queue.status.paused')}
-      </span>
-    );
-  }
-
-  const config = {
-    pending: { icon: Clock, color: 'text-status-warning bg-status-warning/10 border-status-warning/20', label: t('queue.status.pending') },
-    printing: { icon: Play, color: 'text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-400/10 border-blue-200 dark:border-blue-400/20', label: t('queue.status.printing') },
-    completed: { icon: CheckCircle, color: 'text-status-ok bg-status-ok/10 border-status-ok/20', label: t('queue.status.completed') },
-    failed: { icon: XCircle, color: 'text-status-error bg-status-error/10 border-status-error/20', label: t('queue.status.failed') },
-    skipped: { icon: SkipForward, color: 'text-orange-700 dark:text-orange-400 bg-orange-50 dark:bg-orange-400/10 border-orange-200 dark:border-orange-400/20', label: t('queue.status.skipped') },
-    cancelled: { icon: X, color: 'text-gray-400 bg-gray-400/10 border-gray-400/20', label: t('queue.status.cancelled') },
-  };
-
-  const { icon: Icon, color, label } = config[status];
-
-  return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${color}`}>
-      <Icon className="w-3.5 h-3.5" />
-      {label}
-    </span>
-  );
-}
+import { buildLoadedFilaments } from '../hooks/useFilamentMapping';
+import {
+  queueFilamentLabel,
+  resolveQueueFilaments,
+  formatWeight,
+} from '../utils/queueItemHelpers';
+import { StatusBadge } from '../components/QueueStatusBadge';
 
 // Sortable queue item for drag and drop
 function SortableQueueItem({

@@ -46,6 +46,7 @@ import { Button } from '../Button';
 import { NumberInput } from '../NumberInput';
 import { ConfirmModal } from '../ConfirmModal';
 import { ExternalLinksSettings } from '../ExternalLinksSettings';
+import { WorkspaceProfileSelector } from '../WorkspaceProfileSelector';
 import type { SettingsTabType } from './SettingsNavRail';
 
 export type GeneralSubTab = 'basic' | 'appearance' | 'costs' | 'camera' | 'storage' | 'all';
@@ -677,7 +678,8 @@ export function GeneralSettingsSection({
       </Card>
 
       {/* Sidebar Links & Navigation Customization */}
-      <div id="card-sidebar-links">
+      <div id="card-sidebar-links" className="space-y-4">
+        <WorkspaceProfileSelector />
         <ExternalLinksSettings />
       </div>
     </div>

@@ -37,6 +37,15 @@ from backend.app.schemas.archive import ArchiveResponse, ArchiveSlim, ArchiveSta
 from backend.app.schemas.print_log import PrintLogResponse
 from backend.app.schemas.slicer import BrowserSliceIntakeRequest, SliceRequest
 from backend.app.services.archive import ArchiveService
+from backend.app.services.archive_design_files import (
+    delete_f3d_file,
+    delete_source_3mf_file,
+    resolve_existing_f3d_path,
+    resolve_existing_source_3mf_path,
+    resolve_source_3mf_path,
+    save_f3d_file,
+    save_source_3mf_file,
+)
 from backend.app.services.bambu_ftp import ftps_handshake_blocked, list_files_result_async
 from backend.app.services.design_settings import overrides_from_config
 from backend.app.services.filament_requirements import annotate_rack_groups
@@ -54,7 +63,7 @@ from backend.app.services.print_storage import (
     REASON_NO_EXTERNAL_STORAGE,
 )
 from backend.app.services.printer_media import VIDEO_SUFFIXES, match_ipcam_chunks
-from backend.app.utils.archive_paths import archive_photos_dir, f3d_target, find_archive_photo
+from backend.app.utils.archive_paths import archive_photos_dir, find_archive_photo
 from backend.app.utils.http import build_content_disposition, download_error_response, safe_download_filename
 from backend.app.utils.threemf_tools import (
     default_plate_gcode_name,
@@ -5083,50 +5092,7 @@ async def get_project_image(
 
 
 def _resolve_source_3mf_path(archive: PrintArchive, source_filename: str) -> Path:
-    """Resolve where to write a source 3MF for ``archive``.
-
-    Normal archives nest the source under ``<archive_file_dir>/source/``.
-    "Fallback" archives (created in main.py when MQTT reports a print start
-    but PrintLab never saw the source 3MF — cloud / Handy / pre-existing
-    SD-card prints) carry ``file_path=""``. Joining that with ``base_dir``
-    via the ``/`` operator silently yields ``base_dir`` itself, whose parent
-    is ``base_dir.parent`` — which sent the upload to ``/app/source/`` and
-    raised a 500 on the final ``relative_to`` (#1531). Fallback archives
-    now land under ``<base_dir>/archive/no_source/<archive_id>/`` instead,
-    which stays inside the data volume and remains addressable by every
-    read site that does ``base_dir / archive.source_3mf_path``.
-
-    The resolved directory is asserted to be inside ``base_dir`` even when
-    ``archive.file_path`` is populated, so a row corrupted by an old import
-    or manual SQL edit fails with a clear 500 instead of writing outside
-    the data volume.
-    """
-    if archive.file_path:
-        archive_file = settings.base_dir / archive.file_path
-        source_dir = archive_file.parent / "source"
-    else:
-        source_dir = settings.base_dir / "archive" / "no_source" / str(archive.id)
-
-    # Containment check via resolve() — catches absolute file_path, `..`
-    # traversal, and any other shape that escapes the data volume — but we
-    # return the *literal* source_dir below. Resolving the returned path
-    # would canonicalise away a symlinked DATA_DIR (legitimate on TrueNAS /
-    # QNAP / Synology storage pools, and any `-v /symlink:/app/data`
-    # mount), which would then make the caller's
-    # ``source_path.relative_to(settings.base_dir)`` raise because the
-    # left side is canonical and the right is the symlink path.
-    try:
-        source_dir.resolve().relative_to(settings.base_dir.resolve())
-    except ValueError as exc:
-        raise HTTPException(
-            500,
-            f"Archive {archive.id} resolves to a path outside the data directory; cannot attach source.",
-        ) from exc
-
-    source_dir.mkdir(parents=True, exist_ok=True)
-    return (
-        source_dir / source_filename
-    )  # SEC-PATH-OK: callers pass _safe_filename(...) basename-stripped; source_dir resolve+relative_to checked above
+    return resolve_source_3mf_path(archive, source_filename, settings.base_dir)
 
 
 @router.post("/{archive_id}/source")
@@ -5149,16 +5115,7 @@ async def upload_source_3mf(
     if not file.filename or not file.filename.endswith(".3mf"):
         raise HTTPException(400, "File must be a .3mf file")
 
-    # Save the source 3MF file - preserve original filename, strip directory components
     source_filename = _safe_filename(file.filename)
-    source_path = _resolve_source_3mf_path(archive, source_filename)
-
-    # Delete old source file if exists
-    if archive.source_3mf_path:
-        old_source_path = settings.base_dir / archive.source_3mf_path
-        if old_source_path.exists():
-            old_source_path.unlink()
-
     content = await read_upload_limited(file, max_upload_bytes())
     # #1401: validate zip header on source 3MF uploads too — source files
     # are uploaded for reprint and slicing, so an invalid one breaks the
@@ -5166,10 +5123,7 @@ async def upload_source_3mf(
     from backend.app.api.routes.library import validate_print_file_upload
 
     validate_print_file_upload(file.filename, content)
-    source_path.write_bytes(content)
-
-    # Update archive with source path (relative to base_dir)
-    archive.source_3mf_path = source_path.relative_to(settings.base_dir).as_posix()
+    save_source_3mf_file(archive, source_filename, content, settings.base_dir)
 
     await db.commit()
     await db.refresh(archive)
@@ -5196,20 +5150,11 @@ async def download_source_3mf(
     user, can_read_all = auth_result
     result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
     archive = _ensure_archive_visible(result.scalar_one_or_none(), user, can_read_all)
-
-    if not archive.source_3mf_path:
-        raise HTTPException(404, "No source 3MF attached to this archive")
-
-    source_path = settings.base_dir / archive.source_3mf_path
-    if not source_path.exists():
-        raise HTTPException(404, "Source 3MF file not found on disk")
-
-    # Use the actual filename from the path
-    filename = source_path.name
+    source_path = resolve_existing_source_3mf_path(archive, settings.base_dir)
 
     return FileResponse(
         path=source_path,
-        filename=filename,
+        filename=source_path.name,
         media_type="application/vnd.ms-package.3dmanufacturing-3dmodel+xml",
     )
 
@@ -5230,13 +5175,7 @@ async def download_source_3mf_for_slicer(
     user, can_read_all = auth_result
     result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
     archive = _ensure_archive_visible(result.scalar_one_or_none(), user, can_read_all)
-
-    if not archive.source_3mf_path:
-        raise HTTPException(404, "No source 3MF attached to this archive")
-
-    source_path = settings.base_dir / archive.source_3mf_path
-    if not source_path.exists():
-        raise HTTPException(404, "Source 3MF file not found on disk")
+    source_path = resolve_existing_source_3mf_path(archive, settings.base_dir)
 
     return FileResponse(
         path=source_path,
@@ -5411,17 +5350,7 @@ async def delete_source_3mf(
     user, can_modify_all = auth_result
     result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
     archive = _ensure_archive_visible(result.scalar_one_or_none(), user, can_modify_all)
-
-    if not archive.source_3mf_path:
-        raise HTTPException(404, "No source 3MF attached to this archive")
-
-    # Delete the file
-    source_path = settings.base_dir / archive.source_3mf_path
-    if source_path.exists():
-        source_path.unlink()
-
-    # Clear the path in database
-    archive.source_3mf_path = None
+    delete_source_3mf_file(archive, settings.base_dir)
     await db.commit()
 
     return {"status": "deleted"}
@@ -5452,24 +5381,8 @@ async def upload_f3d(
     if not file.filename or not file.filename.endswith(".f3d"):
         raise HTTPException(400, "File must be a .f3d file")
 
-    # The target lives under the archive's own directory. `archive_dir()` knows archives without a
-    # 3MF (file_path == ""), which `(base_dir / file_path).parent` does not: that wrote one folder
-    # above the data directory (T5-04).
-    f3d_path = f3d_target(archive, _safe_filename(file.filename))
-    content = await read_upload_limited(file, MAX_DESIGN_UPLOAD_BYTES)  # before touching the old file
-    f3d_path.parent.mkdir(parents=True, exist_ok=True)
-
-    # Delete old F3D file if exists
-    if archive.f3d_path:
-        old_f3d_path = settings.base_dir / archive.f3d_path
-        if old_f3d_path.exists():
-            old_f3d_path.unlink()
-
-    f3d_path.write_bytes(content)
-
-    # Update archive with F3D path (relative to base_dir)
-    archive.f3d_path = f3d_path.relative_to(settings.base_dir.resolve()).as_posix()
-
+    content = await read_upload_limited(file, MAX_DESIGN_UPLOAD_BYTES)
+    f3d_path = save_f3d_file(archive, _safe_filename(file.filename), content, settings.base_dir)
     await db.commit()
     await db.refresh(archive)
 
@@ -5495,20 +5408,11 @@ async def download_f3d(
     user, can_read_all = auth_result
     result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
     archive = _ensure_archive_visible(result.scalar_one_or_none(), user, can_read_all)
-
-    if not archive.f3d_path:
-        raise HTTPException(404, "No F3D file attached to this archive")
-
-    f3d_path = settings.base_dir / archive.f3d_path
-    if not f3d_path.exists():
-        raise HTTPException(404, "F3D file not found on disk")
-
-    # Use the actual filename from the path
-    filename = f3d_path.name
+    f3d_path = resolve_existing_f3d_path(archive, settings.base_dir)
 
     return FileResponse(
         path=f3d_path,
-        filename=filename,
+        filename=f3d_path.name,
         media_type="application/octet-stream",
     )
 
@@ -5528,17 +5432,7 @@ async def delete_f3d(
     user, can_modify_all = auth_result
     result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
     archive = _ensure_archive_visible(result.scalar_one_or_none(), user, can_modify_all)
-
-    if not archive.f3d_path:
-        raise HTTPException(404, "No F3D file attached to this archive")
-
-    # Delete the file
-    f3d_path = settings.base_dir / archive.f3d_path
-    if f3d_path.exists():
-        f3d_path.unlink()
-
-    # Clear the path in database
-    archive.f3d_path = None
+    delete_f3d_file(archive, settings.base_dir)
     await db.commit()
 
     return {"status": "deleted"}

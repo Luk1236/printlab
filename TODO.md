@@ -1,6 +1,6 @@
 # TODO — PrintLab
 
-**Stand:** 29.11.2026, Version 2.0.60 · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
+**Stand:** 29.11.2026, Version 2.0.61 (Pi-LLM `qwen2.5:1.5b`, Edge-Vision, Multi-Printer-Backends, Fertigwarenlager, E-Commerce-Brücke, Plugin-/Hook-System, MCP-Entwurfs-Tools, Werkstatt-Profile, Budget-Schnitte & Folgerunde) · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
 
 Was fertig ist, steht mit Datum im `CHANGELOG.md`. Die ausführliche Bewertung (Risiken R1–R16, Verbesserungen, Erweiterungen)
 steht in `docs/ANALYSE-2026-10-28.md`, die Abnahme in `docs/ABNAHME.md`.
@@ -9,6 +9,14 @@ steht in `docs/ANALYSE-2026-10-28.md`, die Abnahme in `docs/ABNAHME.md`.
 
 PrintLab (Pi 5, nativ, systemd-Benutzerdienst), Fernzugriff über Tailscale, Updates aus der Oberfläche, Sicherung vor dem
 Update mit Rückbau, Überwachung mit Meldung, Angebote mit PDF, Kamera-Einmessung, Zustand des Geräts, Anmeldung vorgeschrieben.
+
+- [x] **Software-Erweiterungswelle P1–P5 & E1–E6 (29.11.2026):**
+      - **P1:** Zweistufige Edge-Vision-Pipeline (`edge_vision_pipeline.py` + `/error-help/edge/*`, OpenCV + optionales ONNX → VLM-Eskalation).
+      - **P2:** Nächste Budget-Schnitte (`archives.py` → `archive_design_files.py`, `ArchivesPage.tsx` → `archiveHelpers.ts` + `ArchiveListRow.tsx`).
+      - **P3:** UI-Werkstatt-Profile (`hobby` / `workshop` / `commercial` in `sidebarLayout.ts` + `WorkspaceProfileSelector.tsx`).
+      - **P4/P5:** `/github-backup/test-stored`-Vertrag in `T9-frontend.md` bestätigt; Fork-, Sync- & `static/`-Leitlinien in `docs/FORK-STRATEGIE.md`.
+      - **E1–E6:** Fertigwarenlager + Order-Abgleich (`finished_goods.py`), Multi-Printer-Backends (`printer_backends/` mit Moonraker & PrusaLink), Actionable Web-Push (`web_push.py` + `sw.js`), Etsy-Webhook + DHL-Versandlabel-CSV (`ecommerce_bridge.py`), Plugin-/Hook-System + Vorschlagsablage (`plugin_hooks.py`), MCP-Entwurfs-Tools (`werkzeuge/mcp_server.py` mit `PRINTLAB_MCP_ALLOW_DRAFTS=1`).
+      - *(Rein physische Abnahme am Pi 5 / P2S bleibt unter „Offen, nur mit deiner Hand oder echter Hardware“.)*
 
 ## Zuletzt erledigt (08.11. bis 27.11.2026, v2.0.31 bis v2.0.57)
 
@@ -213,25 +221,29 @@ dieser Reihenfolge, mit Erwartungen, Abbruchkriterien und Protokoll.
       (`utils/gcode_container.py`, md5-Seitenrate inklusive) und filed es wie ein Sidecar-Ergebnis. Erste Runde:
       Bibliotheksquellen, eine Platte pro Lauf; Mehrfach-/Archiv-Slicing und der Multithread-Kern (COOP/COEP-Header)
       sind dokumentierte Folgerunde. 16 neue Tests (Container 6, Intake 2, Wrapper 8) + 91 Modals/Suite.
-- [ ] **Analyse fortführen:** T11 (Querschnitt und Gesamtbericht) — Übersicht in `docs/analyse/README.md`.
-- [ ] **T11‑Gesamtbericht planen** – abschätzenden Gesamtbericht konzipieren, der T7‑, T8‑, T9‑ und T10‑Befunde zusammenfasst und visualisiert.
-- [ ] **T11‑Gesamtdokument erstellen** – `docs/analyse/T11-gesamtbericht.md` als Abschlussdokument der Tranchen T1‑T10 führen.
+- [x] **Analyse fortführen:** T11 (Querschnitt und Gesamtbericht) — Übersicht in `docs/analyse/README.md`.
+- [x] **T11‑Gesamtbericht planen** – Gesamtbericht auf Basis von T1–T10 strukturiert.
+- [x] **T11‑Gesamtdokument erstellen** – `docs/analyse/T11-gesamtbericht.md` erstellt und am 29.11.2026 mit `CHANGELOG.md`/`TODO.md` abgeglichen.
 
 - [ ] Große Dateien weiter zerlegen; der Test `test_file_size_budget.py` verhindert nur das Wachsen. Stand
-      27.11.2026: `main.py` 1 997 Zeilen (Grenze 2 600 — kein Eintrag mehr im Budget-Wächter; die
+      29.11.2026: `main.py` 2 014 Zeilen (Grenze 2 600 — kein Eintrag mehr im Budget-Wächter; die
       Abflüsse liegen in dreizehn Dienstmodulen: timelapse, spool_linkage, history_runtime, background_services,
       expected_prints, mqtt_status_flow, print_start_flow, completion_photo_plate, print_complete_flow,
-      mqtt_print_complete, printer_telemetry_flow, lifespan_flow), `print_scheduler.py` 3 950 Zeilen (**genau auf der Grenze** 3 950;
-      die Verfügbarkeits- und Wecker-Logik liegt in `scheduler/availability.py`), `queue_pass.py` 629 (Vorgabe 2 600, Auswahl in `selection.py`),
-      `PrintersPage.tsx` 1 615 (Grenze 1 650, Leiste in `PrinterToolbar.tsx`),
-      `PrinterCard.tsx` 4 980 (Grenze 5 300, Dialoge in `PrinterCardModals.tsx`, Bausteine in
-      `PrinterCardParts.tsx`), `client.ts` 1 019 (Grenze 1 050),
+      mqtt_print_complete, printer_telemetry_flow, lifespan_flow), `print_scheduler.py` 3 669 Zeilen (Grenze 3 850;
+      Verfügbarkeit/Wecker in `scheduler/availability.py`, Bestandsalarme in `scheduler/stock_alerts.py`),
+      `printers.py` 4 690 Zeilen (Grenze 4 800; druckbare Objekte in `services/printer_objects.py`),
+      `queue_pass.py` 629 (Vorgabe 2 600, Auswahl in `selection.py`),
+      `PrintersPage.tsx` 1 614 (Grenze 1 650, Leiste in `PrinterToolbar.tsx`),
+      `PrinterCard.tsx` 4 979 (Grenze 5 000, Dialoge in `PrinterCardModals.tsx`, Bausteine in
+      `PrinterCardParts.tsx`), `client.ts` 1 018 (Grenze 1 050),
       `types.ts` 20 Zeilen (Grenze 400; die API-Typen liegen nach Bereichen in `types_*.ts`),
-      `endpoints.ts` 4 036 (Grenze 4 050, Puffer schrumpft), `QueuePage.tsx` 2 815 (Grenze 2 825).
-      **Erledigt (Welle 11):** Lifespan-Orchestrierung (`setup_cloud_http_clients`, `run_startup_fixups`, `setup_printer_manager_callbacks`, `setup_mqtt_and_connections`, `start_background_services`, `stop_background_services`) in `lifespan_flow.py` (373 Zeilen) ausgelagert; `main.py` von 2 282 auf 1 985 Zeilen geschrumpft (erstmals unter 2 000 Zeilen).
-      **Erledigt (Frontend):** `QueuePage.tsx` ausgedünnt (3 091 → 2 814 Zeilen, Grenze auf 2 825 gesenkt): `QueueHistorySection.tsx` (242) und `GroupBatchModal.tsx` (64) ausgelagert.
-      **Nächster Schnitt:** `print_scheduler.py` sitzt jetzt auf der Budget-Grenze (3 950/3 950) — der nächste Schnitt
-      dort ist Pflicht; danach `endpoints.ts` (15 Zeilen Puffer) oder `mqtt_print_complete` (1 605 Zeilen).
+      `endpoints.ts` 3 863 (Grenze 3 975; Slicer-/Pipeline-/Preset-Endpunkte in `slicer_endpoints.ts`),
+      `QueuePage.tsx` 2 631 (Grenze 2 750; Filament-/Status-Helfer in `utils/queueItemHelpers.ts` und `components/QueueStatusBadge.tsx`).
+      **Erledigt (29.11.2026):** Alle vier Dateien mit nur 1 Zeile Budget-Puffer entlastet: `StockAlertsMixin`
+      (`scheduler/stock_alerts.py`, 323 Z.), `printer_objects.py` (186 Z.), `slicer_endpoints.ts` (197 Z.) sowie
+      `utils/queueItemHelpers.ts` (153 Z.) + `components/QueueStatusBadge.tsx` (49 Z.); Budget-Grenzen in `test_file_size_budget.py` entsprechend abgesenkt.
+      **Nächster Schnitt:** `archives.py` (5 544 / 5 550) und `ArchivesPage.tsx` (4 750 / 4 760) haben als nächste
+      nur noch 6 bzw. 10 Zeilen Puffer; danach `ProfilesPage.tsx` (3 055 / 3 075) und `PrinterCard.tsx` (4 979 / 5 000).
 - [ ] Volle E2E-Prüfung MakerWorld → PC-Slicer → Warteschlange. Die inneren Glieder sind abgesichert
       (566 Integrationstests zu MakerWorld, Bibliothek und Warteschlange, alle grün); der Slicer-Upload und der
 druckende Drucker brauchen Gerät und Slicer.

@@ -17,7 +17,7 @@ FILE_NAME = "assistant.json"
 DEFAULTS: dict[str, Any] = {
     "enabled": False,
     "base_url": "http://127.0.0.1:11434",
-    "model": "qwen2.5:3b",
+    "model": "qwen2.5:1.5b",
     "timeout_seconds": 180,
     "max_tokens": 500,
     # KI-Fehlererkennung (Fehlerhilfe): eigenes Bildmodell, Freigabe und

@@ -72,6 +72,18 @@ async def _rest(path: str) -> Any:
     return response.json()
 
 
+async def _rest_post(path: str, payload: dict[str, Any]) -> Any:
+    response = await _server.post(f"{BASE_URL}/api/v1{path}", json=payload)
+    if response.status_code in (401, 403):
+        return {"error": _auth_hint()}
+    response.raise_for_status()
+    return response.json()
+
+
+def _drafts_enabled() -> bool:
+    return os.environ.get("PRINTLAB_MCP_ALLOW_DRAFTS", "").strip().lower() in ("1", "true", "yes")
+
+
 # ---------------------------------------------------------------------------
 # Werkzeuge
 # ---------------------------------------------------------------------------
@@ -175,13 +187,105 @@ _TOOL_RUNNERS = {
 }
 
 
+async def _tool_get_finished_goods(_: dict[str, Any]) -> str:
+    payload = await _rest("/finished-goods")
+    items = payload.get("items") if isinstance(payload, dict) else []
+    if not items:
+        return "No finished goods in stock."
+    return "\n".join(
+        f"{item.get('sku')} ({item.get('name')}): qty={item.get('quantity_on_hand')}, "
+        f"min={item.get('min_stock')}, bin={item.get('bin_location') or '-'}"
+        for item in items
+    )
+
+
+async def _tool_get_reorder_proposal(_: dict[str, Any]) -> str:
+    payload = await _rest("/reorder/proposals")
+    items = payload.get("items") if isinstance(payload, dict) else payload
+    if not items:
+        return "No filament reorders recommended right now."
+    return json.dumps(items, ensure_ascii=False)[:3000]
+
+
+async def _tool_list_external_printers(_: dict[str, Any]) -> str:
+    payload = await _rest("/external-printers")
+    printers = payload.get("printers") if isinstance(payload, dict) else []
+    if not printers:
+        return "No external Moonraker/PrusaLink printers configured."
+    return "\n".join(f"{p.get('id')} {p.get('name')} [{p.get('backend_type')}] {p.get('base_url')}" for p in printers)
+
+
+async def _tool_create_draft_proposal(arguments: dict[str, Any]) -> str:
+    body = {
+        "kind": str(arguments.get("kind") or "draft_quote"),
+        "title": str(arguments.get("title") or "").strip(),
+        "details": arguments.get("details") if isinstance(arguments.get("details"), dict) else {},
+        "source": "mcp",
+    }
+    if not body["title"]:
+        return "Error: title is required for create_draft_proposal."
+    res = await _rest_post("/plugins/proposals", body)
+    proposal = res.get("proposal") if isinstance(res, dict) else res
+    if isinstance(proposal, dict) and proposal.get("id"):
+        return f"Draft proposal {proposal['id']} created (pending UI approval): {proposal.get('title')}"
+    return json.dumps(res, ensure_ascii=False)
+
+
+DRAFT_TOOLS = [
+    {
+        "name": "get_finished_goods",
+        "description": "List finished-goods inventory SKUs, stock quantities, and bin locations.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "get_reorder_proposal",
+        "description": "Get filament reorder proposals based on consumption forecast and lead time.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "list_external_printers",
+        "description": "List connected external Moonraker/Klipper and PrusaLink printers.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "create_draft_proposal",
+        "description": "Create an unconfirmed draft proposal (quote, queue reorder, maintenance reminder) for UI approval.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "description": "Proposal type, e.g. draft_quote or queue_reorder"},
+                "title": {"type": "string", "description": "Short summary title"},
+                "details": {"type": "object", "description": "Optional structured details"},
+            },
+            "required": ["kind", "title"],
+        },
+    },
+]
+_DRAFT_TOOL_RUNNERS = {
+    "get_finished_goods": _tool_get_finished_goods,
+    "get_reorder_proposal": _tool_get_reorder_proposal,
+    "list_external_printers": _tool_list_external_printers,
+    "create_draft_proposal": _tool_create_draft_proposal,
+}
+
+
+def _active_tools() -> list[dict[str, Any]]:
+    return TOOLS + DRAFT_TOOLS if _drafts_enabled() else TOOLS
+
+
+def _active_runners() -> dict[str, Any]:
+    if _drafts_enabled():
+        return {**_TOOL_RUNNERS, **_DRAFT_TOOL_RUNNERS}
+    return _TOOL_RUNNERS
+
+
 # ---------------------------------------------------------------------------
 # JSON-RPC (MCP) Routing
 # ---------------------------------------------------------------------------
 
 
 async def _call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    runner = _TOOL_RUNNERS.get(name)
+    runner = _active_runners().get(name)
     if runner is None:
         raise ValueError(f"Unknown tool: {name}")
     try:
@@ -217,7 +321,7 @@ async def handle_message(message: dict[str, Any]) -> dict[str, Any] | None:
     if method == "ping":
         return {"jsonrpc": "2.0", "id": message_id, "result": {}}
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": message_id, "result": {"tools": TOOLS}}
+        return {"jsonrpc": "2.0", "id": message_id, "result": {"tools": _active_tools()}}
     if method == "tools/call":
         params = message.get("params") or {}
         name = params.get("name", "")

@@ -13,6 +13,10 @@ def test_pick_model_prefers_small_fast_models():
     assert assistant_autoconfig.pick_model(models) == "qwen3.5:4b"
 
 
+def test_pick_model_prefers_fast_pi_model_over_larger_ones():
+    assert assistant_autoconfig.pick_model(["qwen3.5:4b", "qwen2.5:3b", "qwen2.5:1.5b"]) == "qwen2.5:1.5b"
+
+
 def test_pick_model_keeps_current_if_present():
     models = ["qwen3.5:4b", "llama3.2:3b", "gemma4:12b"]
     assert assistant_autoconfig.pick_model(models, current="gemma4:12b") == "gemma4:12b"

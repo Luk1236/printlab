@@ -15,12 +15,12 @@ DEFAULT_LIMIT = 2600
 
 # Höchstzahl der Zeilen je Datei (Stand 30.10.2026, aufgerundet auf 25). Beim Verkleinern hier senken.
 LIMITS = {
-    "backend/app/services/print_scheduler.py": 3950,
+    "backend/app/services/print_scheduler.py": 3850,
     "backend/app/services/bambu_mqtt.py": 7700,
     "backend/app/core/database.py": 6350,
     "backend/app/api/routes/library.py": 4200,
-    "backend/app/api/routes/archives.py": 5550,
-    "backend/app/api/routes/printers.py": 4850,
+    "backend/app/api/routes/archives.py": 5525,
+    "backend/app/api/routes/printers.py": 4800,
     "backend/app/api/routes/inventory.py": 3200,
     "backend/app/services/notification_service.py": 3000,
     "frontend/src/pages/PrintersPage.tsx": 1650,
@@ -29,11 +29,11 @@ LIMITS = {
     "frontend/src/pages/PrinterCardParts.tsx": 1150,
     "frontend/src/api/client.ts": 1050,
     "frontend/src/api/types.ts": 400,
-    "frontend/src/api/endpoints.ts": 4050,
+    "frontend/src/api/endpoints.ts": 3975,
     "frontend/src/pages/SettingsPage.tsx": 6000,
-    "frontend/src/pages/ArchivesPage.tsx": 4760,
+    "frontend/src/pages/ArchivesPage.tsx": 3750,
     "frontend/src/pages/FileManagerPage.tsx": 4050,
-    "frontend/src/pages/QueuePage.tsx": 2825,
+    "frontend/src/pages/QueuePage.tsx": 2750,
     "frontend/src/pages/InventoryPage.tsx": 3267,
     "frontend/src/pages/ProfilesPage.tsx": 3075,
 }

@@ -126,3 +126,54 @@ async def test_unknown_tool_reports_invalid_params():
     )
     assert response["error"]["code"] == -32602
     assert "Unknown tool" in response["error"]["message"]
+
+
+async def test_draft_tools_enabled_via_env_and_create_proposal(monkeypatch):
+    monkeypatch.setenv("PRINTLAB_MCP_ALLOW_DRAFTS", "1")
+
+    async def _fake_get(path: str):
+        if path == "/finished-goods":
+            return {
+                "items": [
+                    {"sku": "CLIP-1", "name": "Clip", "quantity_on_hand": 7, "min_stock": 2, "bin_location": "A1"}
+                ]
+            }
+        return {"items": []}
+
+    async def _fake_post(path: str, payload: dict):
+        assert path == "/plugins/proposals"
+        return {"proposal": {"id": "prop-123", **payload}}
+
+    monkeypatch.setattr(mcp_server, "_rest", _fake_get)
+    monkeypatch.setattr(mcp_server, "_rest_post", _fake_post)
+
+    listed = await mcp_server.handle_message({"jsonrpc": "2.0", "id": 11, "method": "tools/list"})
+    names = {tool["name"] for tool in listed["result"]["tools"]}
+    assert {
+        "list_printers",
+        "get_queue",
+        "get_farm_timeline",
+        "get_print_history",
+        "get_finished_goods",
+        "get_reorder_proposal",
+        "list_external_printers",
+        "create_draft_proposal",
+    } == names
+
+    fg = await mcp_server.handle_message(
+        {"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "get_finished_goods"}}
+    )
+    assert "CLIP-1" in fg["result"]["content"][0]["text"]
+
+    draft = await mcp_server.handle_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "tools/call",
+            "params": {
+                "name": "create_draft_proposal",
+                "arguments": {"kind": "draft_quote", "title": "Angebot Clip 20x", "details": {"qty": 20}},
+            },
+        }
+    )
+    assert "prop-123" in draft["result"]["content"][0]["text"]

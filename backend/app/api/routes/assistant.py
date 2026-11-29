@@ -71,11 +71,12 @@ async def auto_setup(_=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE
     """
     result = await assistant_autoconfig.autoconfigure(settings.base_dir)
     config = assistant_config.read(settings.base_dir)
+    default_model = assistant_config.DEFAULTS["model"]
     hints = {
         "ready": f"KI-Assistent ist bereit (Modell {result.get('model')}).",
-        "no_model": "Ollama läuft, aber es ist kein Chat-Modell installiert. Auf dem Pi: ollama pull qwen2.5:3b",
+        "no_model": f"Ollama läuft, aber es ist kein Chat-Modell installiert. Auf dem Pi: ollama pull {default_model}",
         "no_server": "Kein Ollama gefunden. Installieren mit: curl -fsSL https://ollama.com/install.sh | sh "
-        "— danach: ollama pull qwen2.5:3b",
+        f"— danach: ollama pull {default_model}",
     }
     if result["state"] == "ready":
         warmed = await assistant_autoconfig.warmup(config)

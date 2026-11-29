@@ -246,3 +246,69 @@ async def test_webhooks_are_closed_until_a_secret_is_configured(async_client: As
         "/api/v1/integrations/ecommerce/sap-erp/order", json=_SAP_BODY, headers={"Authorization": "Bearer "}
     )
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_etsy_webhook_finished_goods_coupling_and_dhl_csv(
+    async_client: AsyncClient, tmp_path, monkeypatch
+) -> None:
+    from backend.app.services import finished_goods
+
+    monkeypatch.setattr(finished_goods, "_STORAGE_FILE", tmp_path / "finished_goods.json")
+    finished_goods.upsert_item({"sku": "ETSY-CLIP", "name": "Etsy Clip", "quantity_on_hand": 1, "bin_location": "F2"})
+    monkeypatch.setitem(ecommerce_bridge._config, "etsy_webhook_secret", "etsy-secret-123456")
+
+    etsy_payload = {
+        "receipt_id": 778899,
+        "name": "Max Mustermann",
+        "buyer_email": "max@example.com",
+        "currency_code": "EUR",
+        "grandtotal": 19.90,
+        "transactions": [
+            {
+                "transaction_id": 11,
+                "sku": "ETSY-CLIP",
+                "title": "Kabelclip",
+                "quantity": 3,
+                "price": {"amount": 650, "divisor": 100},
+            }
+        ],
+    }
+    raw = json.dumps(etsy_payload).encode("utf-8")
+    sig_hex = hmac.new(b"etsy-secret-123456", raw, hashlib.sha256).hexdigest()
+
+    bad = await async_client.post(
+        "/api/v1/integrations/ecommerce/etsy/webhook",
+        content=raw,
+        headers={"Content-Type": "application/json", "X-Etsy-Signature": "wrong"},
+    )
+    assert bad.status_code == 401
+
+    ok = await async_client.post(
+        "/api/v1/integrations/ecommerce/etsy/webhook",
+        content=raw,
+        headers={"Content-Type": "application/json", "X-Etsy-Signature": sig_hex},
+    )
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["source"] == "etsy"
+    assert data["fulfillment_plan"]["total_from_stock"] == 1
+    assert data["fulfillment_plan"]["total_to_print"] == 2
+
+    csv_resp = await async_client.post(
+        "/api/v1/integrations/ecommerce/shipping-labels/csv",
+        json=[
+            {
+                "recipient": "=SUM(A1:A2)",
+                "street": "Musterweg",
+                "house_number": "4",
+                "postal_code": "10115",
+                "city": "Berlin",
+                "reference": "Etsy #778899",
+                "weight_kg": 0.4,
+            }
+        ],
+    )
+    assert csv_resp.status_code == 200
+    assert csv_resp.text.startswith("\ufeffEmpfaenger;Strasse;")
+    assert "'=SUM(A1:A2)" in csv_resp.text

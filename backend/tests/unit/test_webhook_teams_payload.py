@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Teams-Webhook-Zweig (payload_format "teams"): Adaptive-Card-Körper mit
 Titel/Text, Byte-Fotos NICHT eingebettet (Teams-JSON-Grenze), URL-Hinweis
 stattdessen. Das bestehende "slack"-Format deckt Slack/Mattermost ab."""

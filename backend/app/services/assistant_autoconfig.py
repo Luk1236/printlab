@@ -31,14 +31,17 @@ logger = logging.getLogger(__name__)
 
 CANDIDATE_URLS = ("http://127.0.0.1:11434", "http://localhost:11434")
 
-# Reihenfolge = Vorliebe: klein und schnell genug für einen Raspberry Pi 5, gut auf Deutsch.
+# Reihenfolge = Vorliebe: möglichst schnelle Antwortzeit auf dem Raspberry Pi 5, gutes Deutsch.
 PREFERRED_MODELS = (
-    "qwen3.5:4b",
-    "qwen3:4b",
-    "qwen2.5:3b",
-    "qwen3.5:2b",
+    "qwen2.5:1.5b",
+    "gemma3:1b",
+    "llama3.2:1b",
     "qwen3:1.7b",
+    "qwen3.5:2b",
+    "qwen2.5:3b",
     "llama3.2:3b",
+    "qwen3:4b",
+    "qwen3.5:4b",
     "gemma3:4b",
     "phi4-mini",
     "qwen2.5:7b",

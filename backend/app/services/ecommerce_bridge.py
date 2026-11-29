@@ -17,8 +17,10 @@ am Shop".
 from __future__ import annotations
 
 import base64
+import csv
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
@@ -50,6 +52,7 @@ _config: dict[str, Any] = {
     "enabled": True,
     "shopify_webhook_secret": os.environ.get("PRINTLAB_SHOPIFY_WEBHOOK_SECRET", ""),
     "woocommerce_webhook_secret": os.environ.get("PRINTLAB_WOOCOMMERCE_WEBHOOK_SECRET", ""),
+    "etsy_webhook_secret": os.environ.get("PRINTLAB_ETSY_WEBHOOK_SECRET", ""),
     "sap_erp_api_token": os.environ.get("PRINTLAB_SAP_ERP_API_TOKEN", ""),
     "auto_queue_incoming_orders": True,
     "default_material": "PLA",
@@ -62,12 +65,13 @@ _CONFIG_FILE: Path = settings.base_dir / "ecommerce_bridge.json"
 UPDATE_KEYS = (
     "shopify_webhook_secret",
     "woocommerce_webhook_secret",
+    "etsy_webhook_secret",
     "sap_erp_api_token",
     "auto_queue_incoming_orders",
     "default_material",
 )
 
-_SECRET_KEYS = ("shopify_webhook_secret", "woocommerce_webhook_secret", "sap_erp_api_token")
+_SECRET_KEYS = ("shopify_webhook_secret", "woocommerce_webhook_secret", "etsy_webhook_secret", "sap_erp_api_token")
 
 
 def _decrypt_stored(value: str) -> str:
@@ -191,6 +195,24 @@ def verify_sap_erp_token(provided_token: str) -> bool:
     return hmac.compare_digest(expected, clean_token)
 
 
+def verify_etsy_signature(body_bytes: bytes, signature_header: str, secret: str | None = None) -> bool:
+    """Verifiziert die HMAC-SHA256 Signatur (Hex oder Base64) eines Etsy-Webhooks."""
+    sec = secret or _config["etsy_webhook_secret"]
+    if not sec or not signature_header:
+        return False
+    digest = hmac.new(sec.encode("utf-8"), body_bytes, hashlib.sha256).digest()
+    expected_hex = digest.hex()
+    expected_b64 = base64.b64encode(digest).decode("utf-8")
+    provided = signature_header.strip()
+    return hmac.compare_digest(expected_hex, provided.lower()) or hmac.compare_digest(expected_b64, provided)
+
+
+def _plan_for_items(items: list[dict[str, Any]]) -> dict[str, Any]:
+    from backend.app.services import finished_goods
+
+    return finished_goods.plan_order_fulfillment(items, reserve=False)
+
+
 def process_shopify_order(payload: dict[str, Any]) -> dict[str, Any]:
     """Wandelt einen Shopify-Auftrag ('orders/create') in einen PrintLab Fertigungsauftrag um."""
     order_id = str(payload.get("id", "SHOPIFY-UNKNOWN"))
@@ -231,6 +253,7 @@ def process_shopify_order(payload: dict[str, Any]) -> dict[str, Any]:
         "currency": payload.get("currency", "EUR"),
         "total_amount_eur": float(payload.get("total_price", 0.0)),
         "items": items,
+        "fulfillment_plan": _plan_for_items(items),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -274,6 +297,56 @@ def process_woocommerce_order(payload: dict[str, Any]) -> dict[str, Any]:
         "currency": payload.get("currency", "EUR"),
         "total_amount_eur": float(payload.get("total", 0.0)),
         "items": items,
+        "fulfillment_plan": _plan_for_items(items),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def process_etsy_order(payload: dict[str, Any]) -> dict[str, Any]:
+    """Wandelt einen Etsy-Bestell-Webhook (``receipt``) inkl. Fertigwaren-Abgleich um (E4)."""
+    receipt_id = str(payload.get("receipt_id", payload.get("id", "ETSY-UNKNOWN")))
+    cust_name = str(payload.get("name") or "").strip() or "Etsy Kunde"
+    cust_email = str(payload.get("buyer_email") or "")
+
+    items: list[dict[str, Any]] = []
+    total_parts = 0
+    for tx in payload.get("transactions", []):
+        qty = max(1, int(tx.get("quantity", 1)))
+        total_parts += qty
+        price_raw = tx.get("price")
+        if isinstance(price_raw, dict):
+            divisor = max(1, int(price_raw.get("divisor") or 100))
+            unit_price = float(price_raw.get("amount", 0)) / divisor
+        else:
+            unit_price = float(price_raw or 0.0)
+        items.append(
+            {
+                "line_item_id": str(tx.get("transaction_id", "")),
+                "sku": tx.get("sku", "ETSY-PART"),
+                "title": tx.get("title", "Etsy 3D-Druck Bauteil"),
+                "quantity": qty,
+                "unit_price_eur": round(unit_price, 2),
+                "filament_material": _config["default_material"],
+                "requires_slice": True,
+            }
+        )
+
+    return {
+        "simulated": True,
+        "source": "etsy",
+        "external_order_id": receipt_id,
+        "order_reference": f"Etsy #{receipt_id}",
+        "customer": {
+            "name": cust_name,
+            "email": cust_email,
+        },
+        "total_items_count": len(items),
+        "total_parts_quantity": total_parts,
+        "status": "QUEUED" if _config["auto_queue_incoming_orders"] else "PENDING_APPROVAL",
+        "currency": payload.get("currency_code", "EUR"),
+        "total_amount_eur": float(payload.get("grandtotal", 0.0)),
+        "items": items,
+        "fulfillment_plan": _plan_for_items(items),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -333,6 +406,48 @@ def format_fulfillment_payload(
             "notify_customer": True,
         }
     }
+
+
+def _safe_csv_cell(value: Any) -> str:
+    text = str(value if value is not None else "")
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
+def export_shipping_labels_csv(shipments: list[dict[str, Any]]) -> str:
+    """Erzeugt eine UTF-8-BOM-CSV für den DHL-Geschäftskunden-Versandimport (E4)."""
+    output = io.StringIO()
+    output.write("\ufeff")
+    writer = csv.writer(output, delimiter=";", lineterminator="\n")
+    writer.writerow(
+        [
+            "Empfaenger",
+            "Strasse",
+            "Hausnummer",
+            "PLZ",
+            "Ort",
+            "Land",
+            "Referenz",
+            "Gewicht_kg",
+            "Sendungsnummer",
+        ]
+    )
+    for row in shipments:
+        writer.writerow(
+            [
+                _safe_csv_cell(row.get("recipient", "")),
+                _safe_csv_cell(row.get("street", "")),
+                _safe_csv_cell(row.get("house_number", "")),
+                _safe_csv_cell(row.get("postal_code", "")),
+                _safe_csv_cell(row.get("city", "")),
+                _safe_csv_cell(row.get("country", "DE")),
+                _safe_csv_cell(row.get("reference", "")),
+                _safe_csv_cell(row.get("weight_kg", "0.50")),
+                _safe_csv_cell(row.get("tracking_number", "")),
+            ]
+        )
+    return output.getvalue()
 
 
 # Beim Modul-Import die persistierte Konfiguration zurücklesen (Neustart überlebt

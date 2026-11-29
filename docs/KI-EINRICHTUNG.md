@@ -6,10 +6,10 @@ Zwei Rollen sind zu unterscheiden:
 
 | Rolle | Modell | Kann Bilder? |
 |---|---|---|
-| **Assistent** (Fragen zur Werkstatt, Systemprüfung) | `qwen2.5:3b` | nein, nur Text |
+| **Assistent** (Fragen zur Werkstatt, Systemprüfung) | `qwen2.5:1.5b` | nein, nur Text |
 | **KI-Fehlererkennung** (Fehlerhilfe) | `qwen2.5vl:3b` | **ja** |
 
-> **Wichtig:** `qwen2.5:3b` ist ein Textmodell. Es kann Kamerabilder nicht ansehen. Für die
+> **Wichtig:** `qwen2.5:1.5b` ist ein reines Textmodell. Es kann Kamerabilder nicht ansehen. Für die
 > Fehlerhilfe braucht es ein Vision-Modell, z. B. `qwen2.5vl:3b`.
 
 ## 1. Ollama installieren
@@ -33,12 +33,21 @@ curl -s http://127.0.0.1:11434/api/tags
 ## 2. Modelle laden
 
 ```bash
-# Assistent (Text)
-ollama pull qwen2.5:3b
+# Assistent (Text, schnell auf dem Raspberry Pi)
+ollama pull qwen2.5:1.5b
 
 # Fehlererkennung (Bild/Video-Standbild) – das ist das Modell mit Sehen
 ollama pull qwen2.5vl:3b
 ```
+
+**Auswahl für den Raspberry Pi (Assistent / Text):**
+
+| Modell | Tempo auf dem Pi | Speicher | Eignung |
+|---|---|---|---|
+| `qwen2.5:1.5b` (Standard) | schnell (~10–25 s) | ~1,1 GB | Bester Kompromiss aus Antwortzeit und gutem Deutsch |
+| `gemma3:1b` / `llama3.2:1b` | maximal schnell | ~0,8–1,3 GB | Sehr kurze Antwortzeiten für knappe Statusfragen |
+| `qwen2.5:3b` | spürbar langsamer | ~2,0 GB | Ausführlicher, braucht auf Pi-CPU aber deutlich länger |
+| `qwen3.5:4b` / `qwen3:4b` | sehr träge auf dem Pi | ~2,7 GB | Denkmodelle; für Pi-Chat nicht empfohlen (nur mit `think: false`) |
 
 Alternativen für die Bildprüfung: `llava:7b`, `moondream`, `qwen3.5:4b`. Auf einem Pi 4/5
 ist ein 3B-Vision-Modell die vernünftige Obergrenze; größere Modelle brauchen deutlich
@@ -55,7 +64,7 @@ ollama list
 **Assistent:** Wartung → Assistent
 
 - Adresse: `http://127.0.0.1:11434` (Standard)
-- Modell: `qwen2.5:3b`
+- Modell: `qwen2.5:1.5b`
 - Assistent einschalten, speichern. Unter der Karte erscheint, ob Server und Modell
   gefunden wurden.
 

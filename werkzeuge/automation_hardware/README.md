@@ -3,8 +3,8 @@
 
 > [!IMPORTANT]
 > **Vollständige Fertigungs- & Hardware-Dokumentation**  
-> Alle 6 funktionalen CAD-Modelle wurden als standardisierte, wasserdichte binäre STL-Dateien generiert und liegen einsatzbereit im Repository unter [`werkzeuge/automation_hardware/models_stl/`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl).  
-> Ergänzend steht das interaktive 3D-Simulations-Cockpit unter [`printlab_automation_3d_simulation.html`](file:///C:/Users/lukas/.gemini/antigravity/brain/e9e4f911-96ba-4410-8738-c60f903ba9db/printlab_automation_3d_simulation.html) zur visuellen Zyklusprüfung bereit.
+> Alle 6 funktionalen CAD-Modelle wurden als standardisierte, wasserdichte binäre STL-Dateien generiert und liegen einsatzbereit im Repository unter [`werkzeuge/automation_hardware/models_stl/`](models_stl/).  
+> Ergänzend steht das interaktive 3D-Simulations-Cockpit unter [`printlab_automation_3d_simulation.html`](printlab_automation_3d_simulation.html) zur visuellen Zyklusprüfung bereit.
 
 > [!NOTE]
 > **Plattenwechsler (Baugruppen 1 bis 4):** Alle 28 Druckteile mit Bohrungen, Material und Druckeinstellungen liegen in
@@ -57,12 +57,12 @@ Alle Bauteile wurden im Hinblick auf maximale mechanische Festigkeit, thermische
 
 | Nr. | Bauteil-Dateiname (STL) | Abmessungen | Material | Infill | Wände | Stützstruktur |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1 (entfällt)** | [`bambu_toolhead_sweeper_blade.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/bambu_toolhead_sweeper_blade.stl) | 75 × 30 × 12 mm | **ASA / PETG** | 35% Gyroid | 4 Wände | Keine (flach) |
-| **2 (entfällt)** | [`bambu_bed_ejection_chute.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/bambu_bed_ejection_chute.stl) | 130 × 50 × 22 mm | **PETG** | 20% Grid | 3 Wände | An Klemmnasen |
-| **3** | [`gpio_servo_actuator_mount.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/gpio_servo_actuator_mount.stl) | 45 × 35 × 24 mm | **PETG** | 30% Gyroid | 4 Wände | Keine |
-| **4** | [`hx711_loadcell_base.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/hx711_loadcell_base.stl) | 90 × 40 × 16 mm | **PETG / PLA+** | 45% Gyroid | 5 Wände | Keine |
-| **5** | [`hx711_spool_cradle.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/hx711_spool_cradle.stl) | 100 × 100 × 24 mm | **PETG** | 25% Gyroid | 3 Wände | Keine |
-| **6** | [`barcode_scanner_wall_dock.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/barcode_scanner_wall_dock.stl) | 70 × 75 × 75 mm | **PETG / PLA** | 20% Grid | 3 Wände | Keine |
+| **1 (entfällt)** | [`bambu_toolhead_sweeper_blade.stl`](models_stl/bambu_toolhead_sweeper_blade.stl) | 75 × 30 × 12 mm | **ASA / PETG** | 35% Gyroid | 4 Wände | Keine (flach) |
+| **2 (entfällt)** | [`bambu_bed_ejection_chute.stl`](models_stl/bambu_bed_ejection_chute.stl) | 130 × 50 × 22 mm | **PETG** | 20% Grid | 3 Wände | An Klemmnasen |
+| **3** | [`gpio_servo_actuator_mount.stl`](models_stl/gpio_servo_actuator_mount.stl) | 45 × 35 × 24 mm | **PETG** | 30% Gyroid | 4 Wände | Keine |
+| **4** | [`hx711_loadcell_base.stl`](models_stl/hx711_loadcell_base.stl) | 90 × 40 × 16 mm | **PETG / PLA+** | 45% Gyroid | 5 Wände | Keine |
+| **5** | [`hx711_spool_cradle.stl`](models_stl/hx711_spool_cradle.stl) | 100 × 100 × 24 mm | **PETG** | 25% Gyroid | 3 Wände | Keine |
+| **6** | [`barcode_scanner_wall_dock.stl`](models_stl/barcode_scanner_wall_dock.stl) | 70 × 75 × 75 mm | **PETG / PLA** | 20% Grid | 3 Wände | Keine |
 
 ### Detaillierte Bauteilbeschreibungen
 
@@ -149,19 +149,19 @@ Die Ansteuerung der Hardware erfolgt direkt durch den PrintLab Raspberry Pi Daem
 ## 5. Mechanische Montage- & Justierungsanleitung
 
 ### Schritt 1: Montage der HX711 Spulenwaage
-1. Die beiden M4-Schrauben durch die [`hx711_loadcell_base.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/hx711_loadcell_base.stl) in das feste Ende des Biegebalkens eindrehen (Anzugsmoment 1.8 Nm).
+1. Die beiden M4-Schrauben durch die [`hx711_loadcell_base.stl`](models_stl/hx711_loadcell_base.stl) in das feste Ende des Biegebalkens eindrehen (Anzugsmoment 1.8 Nm).
 2. Den Pfeil auf dem Biegebalken beachten (zeigt nach unten in Belastungsrichtung).
-3. Den Wiegeteller [`hx711_spool_cradle.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/hx711_spool_cradle.stl) mit 2× M4 Senkkopfschrauben auf das freie Ende montieren.
+3. Den Wiegeteller [`hx711_spool_cradle.stl`](models_stl/hx711_spool_cradle.stl) mit 2× M4 Senkkopfschrauben auf das freie Ende montieren.
 4. Messleitungen am HX711-Board anlöten:
    - **E+ (Rot)**, **E- (Schwarz)**, **A+ (Grün)**, **A- (Weiß)**.
 
 ### Schritt 2: Montage des Toolhead Sweeper Blades (entfällt)
 1. Zwei M3-Ruthex Gewindeeinsätze mit dem Lötkolben (ca. 240°C) vorsichtig in die Bohrungen der Montagehalterung am Werkzeugkopf einpressen.
-2. Das gedruckte [`bambu_toolhead_sweeper_blade.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/bambu_toolhead_sweeper_blade.stl) mit zwei M3×12 mm Schrauben fixieren.
+2. Das gedruckte [`bambu_toolhead_sweeper_blade.stl`](models_stl/bambu_toolhead_sweeper_blade.stl) mit zwei M3×12 mm Schrauben fixieren.
 3. Den Spalt zwischen Keilunterkante und Textured PEI-Druckplatte auf exakt **1.5 mm bis 2.0 mm** ausrichten (z.B. mit einer Fühlerlehre oder 2 Kreditkarten).
 
 ### Schritt 3: Installation der Auswurfrutsche (Chute) (entfällt)
-1. Die Klemmnasen der [`bambu_bed_ejection_chute.stl`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/werkzeuge/automation_hardware/models_stl/bambu_bed_ejection_chute.stl) an der Frontseite des Druckergehäuses bzw. des 2020-Alurahmens einrasten.
+1. Die Klemmnasen der [`bambu_bed_ejection_chute.stl`](models_stl/bambu_bed_ejection_chute.stl) an der Frontseite des Druckergehäuses bzw. des 2020-Alurahmens einrasten.
 2. Einen Sammelbehälter oder ein automatisches Förderband direkt unter dem Auswurf platzieren.
 
 ---
@@ -170,7 +170,7 @@ Die Ansteuerung der Hardware erfolgt direkt durch den PrintLab Raspberry Pi Daem
 
 Die physischen Bauteile greifen nahtlos in die PrintLab-Dienste ein:
 
-### 1. Auswurfsteuerung ([`auto_ejector.py`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/backend/app/services/auto_ejector.py))
+### 1. Auswurfsteuerung ([`auto_ejector.py`](../../backend/app/services/auto_ejector.py))
 Sobald ein Druckauftrag abgeschlossen ist, wartet der Daemon auf die Abkühlung des Betts ($T_{\text{bed}} \le 30^\circ\text{C}$). Anschließend wird die Auswurf-Sequenz abgefahren:
 ```gcode
 ; PrintLab Auto-Eject Motion Sequenz
@@ -183,10 +183,10 @@ G1 Y10 F6000          ; Schneller Rückzug
 G1 Z50 F1200          ; Freiraum für optischen KI-Scan
 ```
 
-### 2. Optischer Bett-Clearance-Scan ([`plate_clearance_detector.py`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/backend/app/services/plate_clearance_detector.py))
+### 2. Optischer Bett-Clearance-Scan ([`plate_clearance_detector.py`](../../backend/app/services/plate_clearance_detector.py))
 Die Kamera erfasst ein Standbild des Druckbetts. PrintLab vergleicht dieses gegen die leere Referenzmaske (`baseline_empty_bed.jpg`). Liegt die Abweichung bei $0.00\%$, wird das Bett freigegeben. Werden Fremdkörper oder Reste erkannt, schlägt der Bett-Crash-Guard an und blockiert den Folgestart.
 
-### 3. Spulenwaage & Scan-to-Action ([`spool_scale_hx711.py`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/backend/app/services/spool_scale_hx711.py) & [`handheld_scanner.py`](file:///C:/Users/lukas/OneDrive/Desktop/Bambuddy-Fork/backend/app/services/handheld_scanner.py))
+### 3. Spulenwaage & Scan-to-Action ([`spool_scale_hx711.py`](../../backend/app/services/spool_scale_hx711.py) & [`handheld_scanner.py`](../../backend/app/services/handheld_scanner.py))
 Beim Auflegen einer neuen Spule wird der Barcode per Handscanner erfasst. PrintLab zieht das hinterlegte Taragewicht des Leerspulenkörpers ab und trägt das exakte Nettogewicht in die Spulendatenbank ein. Nach jedem Druckvorgang wird das Restgewicht erneut verifiziert.
 
 ---

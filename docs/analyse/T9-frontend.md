@@ -84,7 +84,8 @@ und Grenzen: `lib/browserSlice.ts` (Kopfkommentar), `docs/analyse/T11-gesamtberi
 - [x] ProviderCard-Testversand bestätigt: nutzt bereits die ID-Route
       (`NotificationProviderCard.tsx:51`, `api.testNotificationProvider(provider.id)`) und berührt maskierte
       Formularzustände nie — kein Folgeauftrag. 28.11.2026 geprüft.
-- [ ] Weitere UI-Verträge aus T7/T8-Migrationsänderungen gegenprüfen (z. B. `/github-backup/test-stored`).
+- [x] **UI-Vertrag `/github-backup/test-stored` geprüft (29.11.2026):** `backend/app/api/routes/github_backup.py:395` (`POST /test-stored`), `frontend/src/api/endpoints.ts:3778` (`testGitHubStoredConnection`) und `GitHubBackupSettings.tsx:592` stimmen exakt überein.
+- [ ] Weitere UI-Verträge aus T7/T8-Migrationsänderungen stichprobenartig gegenprüfen.
 
 ## 2. Belege
 

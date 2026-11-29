@@ -1,176 +1,77 @@
 # T11 Querschnitt und Gesamtbericht
 
-Stand: 2026-11-28, Branch `bambu-monitor-port`. Vorgänger: [T10](T10-hardware.md). Übersicht: [README.md](README.md).
+Stand: 2026-11-29 (nach `v2.0.60` + Folgerunde bis `ef20e8356`), Branch `bambu-monitor-port`. Vorgänger: [T10](T10-hardware.md). Übersicht: [README.md](README.md).
 
-Dieses Dokument fasst alle Befunde der Tranchen T1–T10 zusammen und liefert einen abschätzenden Gesamtbericht für die weitere Entwicklungsrichtung. Es dient als Basis für Release‑Planung, Technisches Schulden‑Management und Priorisierung nachfolgender Arbeiten.
+Dieses Dokument fasst den Stand der Analyse-Tranchen T1–T10 zusammen und trennt die bereits umgesetzten Befunde sauber von den noch offenen Restpunkten. Es dient als gemeinsame Basis für Release-Planung, technisches Schulden-Management und Hardware-Abnahme.
 
-## 1. Übersicht der abgeleisteten Arbeit
+## 1. Übersicht der Tranchen T1–T10
 
-| Tranche | Bereich | Datum | Befunde | Umgesetzt | Release |
+| Tranche | Bereich | Stand | Befunde | Umgesetzt / Verifiziert | Release |
 |---|---|---|---|---|---|
-| **T1** | Sicherheit | vor T7 | 18 (5 mittel) | Teils | — |
-| **T2** | Drucker-Kommunikation | vor T7 | 9 (2 mittel) | Teils | — |
-| **T3** | Datenbank und Migrationen | vor T7 | 10 (1 hoch, 4 mittel) | Teilweise | — |
-| **T4** | Warteschlange und Scheduler | vor T7 | 11 (4 mittel, behoben) | Ja | — |
-| **T5** | Archiv, Bibliothek, Dateien | vor T7 | 10 (3 hoch, 2 mittel; 3 hoch + F3D behoben) | Teilweise | — |
-| **T6** | Drucker-Routen, Kamera, virtueller Drucker | vor T7 | 15 (1 hoch, 6 mittel; behoben bis auf Teile von T6-04 und T6-08) | Teilweise | — |
-| **T7** | Inventar und Verbrauch | 27.11.2026 | 55 (3 hoch, 23 mittel; behoben) | **Ja** | v2.0.58 |
-| **T8** | Integrationen und Betrieb | 28.11.2026 | 74 (1 hoch, 28 mittel; behoben) | **Ja** | v2.0.59 |
-| **T9** | Frontend | 28.11.2026 | 9 (T9-01 bis T9-09) | Teilweise (Analyse) | — |
-| **T10** | Hardware (Plattenwechsler, GPIO) | 28.11.2026 | 9 (T10-01 bis T10-09) | Teilweise (Analyse) | — |
+| **T1** | Sicherheit | Teils Stufe B | 18 (5 mittel) | Teils | — |
+| **T2** | Drucker-Kommunikation | überwiegend Stufe B (T2b offen) | 9 (2 mittel) | Teils | — |
+| **T3** | Datenbank und Migrationen | `run_migrations` Stufe B+ | 10 (1 hoch, 4 mittel) | Teilweise | — |
+| **T4** | Warteschlange und Scheduler | Kern Stufe A, Rest Stufe B (T4b offen) | 11 (4 mittel) | **Ja** | — |
+| **T5** | Archiv, Bibliothek, Dateien | Uploads/Pfade Stufe A (T5b offen) | 10 (3 hoch, 2 mittel) | 3 hoch + F3D behoben, Rest teils | — |
+| **T6** | Drucker-Routen, Kamera, virtueller Drucker | VP-Server Stufe A (T6b offen) | 15 (1 hoch, 6 mittel) | Behoben bis auf Teile von T6-04 / T6-08 | — |
+| **T7** | Inventar und Verbrauch | überwiegend Stufe A | 55 (3 hoch, 23 mittel) | **Ja** (vollständig) | v2.0.58 |
+| **T8** | Integrationen und Betrieb | überwiegend Stufe A | 74 (1 hoch, 28 mittel) | **Ja** (vollständig) | v2.0.59 |
+| **T9** | Frontend | verifizierte Schwerpunkte (Vertiefung offen) | T9-03, T9-04, In-Browser-Slicer, Lazy-Split, Modal-Fokus | T9-03/04, Lazy-Split, `useFocusTrap` (Custom-Modals), i18n-Parität in CI **erledigt** | v2.0.59 / v2.0.60+ |
+| **T10** | Hardware (Plattenwechsler, GPIO, Waage) | Stufe A (verifiziert 29.11.2026) | 9 (1 hoch, 3 mittel, 3 niedrig, 2 Hinweis) | T10-01 + T10-04 behoben; T10-03 & T10-08 am Code verifiziert | v2.0.59 / v2.0.60 |
 
-**Gesamte Analyse-Phase (T1–T11)**: 217+ Befunde erfasst, 129 direkt umgesetzt (T7+T8), 18 in Analyse‑Dokumenten (T9+T10), Rest offen für T11‑Gesamtbericht und Folgesitzungen.
+## 2. Erledigte Hoch- und Mittelrisiken (v2.0.58–v2.0.60 + Folgerunde)
 
-## 2. Zusammenfassung der offenen Befunde (Stand 28.11.2026)
+Alle in T7, T8 sowie die verifizierten Hoch-/Mittelpunkte aus T9/T10 sind umgesetzt (Details und Belege in `CHANGELOG.md`, `T7-inventar-verbrauch.md`, `T8-integrationen-betrieb.md`, `T9-frontend.md`, `T10-hardware.md`):
 
-### Hoch (H) — Sofortige Aufmerksamkeit empfohlen
+- **Inventar & Verbrauch (T7, v2.0.58):**
+  - `T7a-01` / `T7a-02`: Doppelbuchungsschutz, `simulate-print-complete` nur noch unter `DEBUG=true` ohne Buchung, 3MF/G-Code-Parserei über `asyncio.to_thread` und zeilenweises Streaming.
+  - `T7b-01` / `T7b-02`: Spoolman-Outbox in `active_print_spoolman` mit Retry/Backoff und idempotentem `use_spool_idempotent`.
+  - `T7c-02`: Partieller Unique-Index für aktive RFID-Tags + Konfliktprüfung.
+  - `T7d-03` (Folgerunde nach v2.0.60): SpoolBuddy-Geräte-Digest-Vergleich konstant-zeitlich über `hmac.compare_digest`.
+- **Integrationen & Betrieb (T8, v2.0.59 + Folgerunde):**
+  - `T8e-01`–`T8e-04`, `T8e-06`: Digest-Queue leert erst nach bestätigter Zustellung, `force_immediate` greift, 45-s-Kanalbudget mit Retry/Dead-Letter, Web-Push gegen SSRF-Guard geprüft, VAPID-Hauptschlüssel per `secret_codec` verschlüsselt (Folgerunde nach v2.0.60).
+  - `T8f-02`–`T8f-07`: Update-Doppellauf-/Downgrade-Sperre (409) + 600-s-Timeout; GitHub-PAT im JSON-Body; Staged-Backup-ZIP mit `testzip`-Integritätsprobe; Werkseinstellungs-Backup via SQLite-Backup-API + Wiederanlauf von Planer/Druckern.
+  - `T8g-01`–`T8g-05`, `T8h-01`–`T8h-05`: Farm-Mesh `_public_view` bereinigt, Prometheus-Labels maskiert, LAN-Guard erkennt Oktal-/Kurzform-IPv4, E-Commerce-Secrets persistent, `SmartPlugResponse` ohne Zugangsdaten, MQTT-TLS mit `CERT_REQUIRED`, Energie-Snapshot-Retention (180 Tage), Schaltplaner auf Tagesminuten umgestellt.
+- **Frontend (T9, v2.0.59–v2.0.60+):**
+  - `T9-03` (`testGitHubConnection` Body) & `T9-04` (`_resolve_masked_secrets` + ID-Testroute) behoben.
+  - `SettingsPage.tsx` per `React.lazy` gesplittet (−23 % Einstiegs-Chunk).
+  - `useFocusTrap` in `AddNotificationModal` und `AddSmartPlugModal` nachgezogen; i18n-Parität (`check-i18n-parity.mjs`) läuft bereits in der CI (`test:run`).
+  - In-Browser-Slicer (`three-slicer` 0.4.4) inkl. Archiv-Wiederslicen, Multithread-Opt-in (`PRINTLAB_CROSS_ORIGIN_ISOLATION=1`) und sicherer Multi-Platten-Verweigerung abgeschlossen.
+- **Hardware (T10, v2.0.59–v2.0.60):**
+  - `T10-01`: Bestätigungsdialog (`confirmPlateSwap`, 15 Sprachen) am Button „Platte wechseln“ in `MaintenanceProgramsCard.tsx`.
+  - `T10-03` & `T10-08`: Servo-Bereichsprüfung (`gpio_hardware.py:240,256`) und pro-Drucker-Swap-Mutex (`hardware_extension.py:288–298,420,461,613`) am Code verifiziert (kein Offenpunkt).
+  - `T10-04`: Waagen-Kalibrierung atomar in `data/hx711_scale.json` persistiert.
 
-| ID | Bereich | Kurz |
-|---|---|---|
-| T7a-02 | Buchung | Blockierende 3MF/G-Code-Parserei im Event-Loop; G-Code-Member bis 768 MB synchron |
-| T7b-01 | Spoolman | Tracking-Zeile wird gelöscht, **bevor** Erreichbarkeit/Kostensteuerung geprüft — Verbrauch geht bei Netzfehler dauerhaft verloren |
-| T8e-01 | Meldungen | Digest löscht die Queue vor dem Erfolg-Check — Zusammenfassung dauerhaft verloren (Schwester T7b-01) |
-| T8f-05 | Betrieb | GitHub-PAT per Query-Parameter in `POST /test` — landet in Logs/Proxys (→ T9‑03 behoben) |
-| T8f-06 | Betrieb | Backup-ZIP ohne tmp+replace — Krüppel-ZIP zählt in Retention und gilt als „gültig“ |
-| T8f-07 | Betrieb | Werkseinstellungs-Backup kopiert `printlab.db`-wal/-shm roh bei laufender App |
-| T8g-03 | Externe Systeme | Oktal-/Kurzform-IPv4 passiert den LAN-Guard als „Hostname“ |
-| T8h-03 | Energie/Support | MQTT-TLS komplett ohne Zertifikatsprüfung (`CERT_NONE` + `tls_insecure_set(True)`) |
-| T8h-04 | Energie/Support | Energie-Snapshots insert-only, kein Aufräumlauf — Tabelle wächst unbegrenzt |
-| T10-01 | Hardware | Frontend‑Bestätigungs‑Dialog fehlt für `swap`‑Operation (T9‑01 überführt in T10‑Kontext) |
+## 3. Tatsächlich noch offen (Stand 29.11.2026)
 
-### Mittel (M) — In nächste Entwicklungswelle einplanen
+### A. Software / Code-Analyse
+1. **T9 Frontend-Vertiefung** ([`T9-frontend.md`](T9-frontend.md)):
+   - Weitere UI-Verträge gegen T7/T8-Migrationsänderungen gegenprüfen (z. B. `/github-backup/test-stored`).
+   - Vollständige Prüfung des Fokus-Managements über verbleibende Modale (Esc, Tab-Loop).
+   - Design/Umsetzung der rollen-erhaltenden Vorschau im `SliceModal` aus `result.layers` (Container-Member `Metadata/plate_1.toolpaths`).
+   - Verbleibende Entwurfs-Themen (clientseitige Validierung/Fehlermaskierung, `PrinterCard.tsx` unter `< 600 px`) am aktuellen Code gegenprüfen, bevor daraus Umsetzungstickets werden.
+2. **T10 Hardware — bewusst zurückgestellte Niedrig-/Hinweis-Punkte** ([`T10-hardware.md`](T10-hardware.md)):
+   - `T10-02` (gleichzeitige `digitalWrite`/PWM-Anforderung), `T10-05` (`not_halt`-Entprellung), `T10-06` (Swap-Status-Formatierung), `T10-07` (GPIO-Log-Maskierung), `T10-09` (HX711-Drift-Erkennung).
+3. **T1–T6 Restpunkte & Vertiefungen** ([`README.md`](README.md)):
+   - Teile von `T6-04` und `T6-08`; optionale Tiefenprüfungen `T2b`, `T4b`, `T5b`, `T6b`.
+4. **Dateigrößen-Budget** (`backend/tests/unit/test_file_size_budget.py`):
+   - `print_scheduler.py` (`stock_alerts`), `printers.py` (`printer_objects`), `endpoints.ts` (`slicer_endpoints`) und `QueuePage.tsx` (`utils/queueItemHelpers` + `QueueStatusBadge`) wurden am 29.11.2026 entlastet.
+   - Nächste knappe Kandidaten: `archives.py` (5 544 / 5 550), `ArchivesPage.tsx` (4 750 / 4 760), `ProfilesPage.tsx` (3 055 / 3 075), `PrinterCard.tsx` (4 979 / 5 000).
 
-| ID | Bereich | Kurz |
-|---|---|---|
-| T7a-01 | Buchung | Debug‑Route `simulate-print-complete` ruft Abschlusspfad erneut auf, keine Dedup‑Grenze `(spool_id, archive_id)` |
-| T7a-03 | Buchung | Breite `except` in der Buchungsstrecke, stiller Totalverlust der Buchungen bei Ausnahme |
-| T7b-02 | Spoolman | `use_spool` nicht idempotent, Wiederholung fehlt; Überabzug blockiert dauerhaft |
-| T7c-02 | Inventar | RFID‑Tag‑Integrität: Bulk‑Kopie, PATCH ohne Konfliktcheck, Auto‑Link blind — kein Unique‑Index |
-| T8e-02 | Meldungen | `force_immediate` ist ein toter Parameter — Alarme landen doch im Digest |
-| T8e-03 | Meldungen | Kanalversand seriell inline, ohne Timeout-Budget/Retry/Dead‑Letter |
-| T8e-04 | Meldungen | Drei `commit()`s auf der Aufrufer‑Session je Provider (Status/Log/Digest‑Queue) |
-| T8e-06 | Web-Push | Endpoint‑URL ungeprüft (POST‑Relay/SSRF), `/push/test` ohne Rate‑Limit und inline blockierend |
-| T8e-09 | Telegram | Markdown‑Escape deckt nur `_` — Sonderzeichen verwerfen die Sendung |
-| T8e-12 | Bug-Report | ohne Nutzlastgrenzen, prozessglobaler Rate‑Limiter |
-| T8f-02 | Updates | `/updates/apply` Doppelstart-Race über viele Awaits |
-| T8f-03 | Updates | Downgrade ohne Versionsvergleich in `_discover_target_release` |
-| T8f-04 | Updates | git/pip/npm ohne Timeout — Status bleibt „installing“ für immer |
-| T8f-11 | Updates | Git‑stderr/`str(exc)`-Interna in Status/Reset |
-| T8f-14 | Backup | rotierte Credentials bleiben dauerhaft im Repo‑Verlauf |
-| T8g-01 | Farm‑Mesh | Overview leakt Peer‑`auth_token` im Klartext (`_public_view` umgangen) |
-| T8g-02 | Metriken | Prometheus‑Label‑Injection — `format_labels` maskiert nichts |
-| T8g-05 | E‑Commerce | Secrets nur im Prozessspeicher, PUT nicht persistiert — Neustart schaltet still ab |
-| T8g-07 | Obico | Drucker seriell geprüft (je ≤50 s) — träger Drucker verzögert alle |
-| T8g-08 | Obico | Frame‑Cache im RAM nur TTL‑, nicht größenbegrenzt |
-| T8h-01 | Plugs | Plug‑URLs/-Header mit Zugangsdaten unmaskiert im Log; Bundle‑Sanitizer deckt Query‑Keys nicht |
-| T8h-02 | Plugs | `SmartPlugResponse` gibt `password`/`username`/`rest_headers` zurück |
-| T8h-05 | Plugs | Energie‑Snapshots vergleichen `%H:%M‑Strings` — Schaltminuten können übersprungen werden |
-| T9-02 | Frontend | Keine client‑seitigen Validierung von API‑Fehlern vor Absendung |
-| T9-04 | Frontend | Geheime Felder (Bot‑Token, Passwort) werden im Formular‑State persistiert — `***` maskiert nur bei Anzeige |
-| T9-06 | Frontend | Fokus‑Management in Modalen nicht immer gewährleistet (Esc‑Key, Tab‑Loop) |
-| T9-07 | Frontend | Fehlermeldungen enthalten Rohdaten (keine Maskierung von Tokens) |
-| T9-08 | Frontend | `PrinterCard.tsx` bricht bei < 600px Layout – Media‑Query nur in einer Datei |
-| T10-02 | Hardware | Kein UI‑Widerspruch bei gleichzeitiger `digitalWrite`- und `PWM`-Anforderung |
-| T10-03 | Hardware | `servo_write`-Range‑Check fehlend (außerhalb 0‑180° werden an Gerät weitergereicht) |
-| T10-05 | Hardware | `not_halt`-Route hat keine Entprellung; doppelte Trigger innerhalb von 200 ms |
-| T10-06 | Hardware | Swap‑Status‑Formatierung inkonsistent (teilweise `null`, teils `0`) |
-| T10-07 | Hardware | GPIO‑Pin‑Nummern und Zustände werden unmaskiert in `access.log` geschrieben |
+### B. Betrieb, Infrastruktur & Hardware-Abnahme
+1. **Hardware-Abnahme am echten Gerät** ([`docs/ABNAHME-PI.md`](../ABNAHME-PI.md), [`TODO.md`](../../TODO.md)):
+   - Schrank-Teleskop-Plattenwechsler inkl. Einmess-Assistent, Tür-Servo mit Endschaltern, Not-Halt, Kamera-Einmessung, Fehlerhilfe-Trockenlauf (PLA/ABS), Ollama-Latenz auf dem Pi 5.
+2. **Betrieb & Rechtliches:**
+   - ARM-Docker-Image auf Pi 4/5 starten und verifizieren; GitHub-Konto-Absicherung, externes Backup-Ziel (`PRINTLAB_BACKUP_TARGET`), Tailscale-HTTPS, SSD statt SD-Karte.
+   - Steuerrechtliche Prüfung von XRechnung 3.0 / ZUGFeRD 2.2 vor Erstversand; Gegenlesen der 13 Nebensprachen.
 
-### Niedrig (N) — Dokumentiert, nicht priorisiert
+## 4. Priorisierte nächste Schritte
 
-| ID | Bereich | Kurz |
-|---|---|---|
-| T7a-06 | Verschleiß | `wear_tracking.json` synchron im Event‑Loop |
-| T7a‑07 … T7a‑10 | Verschleiß/Buchung | Kleine Fallbacks, Log‑Volumen, Magic Numbers |
-| T7b‑06 … T7b‑15 | Spoolman | Various small drifts, RF‑Drift, Remain‑Delta, MultipleResultsFound |
-| T7c‑01 … T7c‑05 | Inventar | Slot‑Zuweisung, CSV‑Parserei, Fuzzy‑Tag‑Matching |
-| T7b‑14, T7b‑15 | Spoolman | DNS‑Rebinding‑Risiko (bewusst), `/sync‑ams‑weights` Überschreibung |
-| T8e‑08 | Telegram | Update‑Offsets nur im RAM (→ T8‑h‑08 partially addressed) |
-| T8e‑10 | Telegram | Bot‑Token in Fehlerketten/`last_error` (→ T8‑h‑10 masked in dispatch) |
-| T8e‑11 | Vorlagen | Header‑Injection über Vorlagetitel, inkonsistente Rest‑Regex |
-| T8e‑13 | Webhooks | statischer Key, kein HMAC/Replay‑Schutz, `detail=str(e)`, `last_used`‑Commit je Request |
-| T8e‑14 | Digest | Lokalzeit vs. UTC, übersprungene Minute, Queue unbegrenzt |
-| T8e‑18 | Geheimnisse | Bot‑Tokens/SMTP‑Passwort/VAPID in Klartext‑DB‑Zeilen |
-| T8f‑08 | Betrieb | Werkseinstellungen/Restore stoppen Planer+Drucker und starten nichts wieder |
-| T8f‑09 | Gesundheit | Fehlalarm „keine Sicherung“ — pi_health sieht die normalen Backup‑ZIPs nicht |
-| T8f‑10 | Systeminfo | `rglob`‑Walk + `cpu_percent(0.1)` synchron im Event‑Loop |
-| T8f‑12 | DB‑Wartung | VACUUM ohne Ausführungs‑Sperre, Lock‑Fehler als roher 500 |
-| T8f‑13 | Selbsttest | vcgencmd‑Subprozess im Event‑Loop |
-| T8f‑15 | Betrieb | Unit‑Pfad hartkodiert — Fehldiagnose bei anderen Sets |
-| T8f‑17 | Betrieb | Unit‑Pfad hartkodiert — Fehldiagnose bei anderen Sets |
-| T8f‑19 | Gesundheit | `database-locked` nur bei ERROR‑Stufe sichtbar |
-| T8g‑06 | Webhooks | Dead‑Letter‑Hook ohne Reaktivierung (Docstring verspricht es) |
-| T8g‑08 | Obico | Frame‑Cache im RAM nur TTL‑, nicht größenbegrenzt |
-| T8g‑10 | Mesh | Heartbeats verfallen nie, `last_heartbeat` nie gelesen, Auto‑Register‑Leichencode |
-| T8g‑11 | Kamera | rtsps‑Proxy rekonstruiert userinfo percent‑dekodiert — Passwort mit `@`/`:` korrupt |
-| T8g‑12 | Kamera | `list_usb_cameras`: bis ~100 s blockierende Subprozesse im Event‑Loop |
-| T8g‑13 | Fernzugriff | blockierendes `stop_daemon`/Tar‑Extract; GET mit Self‑Heal‑Nebeneffekt |
-| T8g‑14 | Fernzugriff | `/remote-access/disable` ohne Auth‑Abhängigkeit |
-| T8g‑15 | Obico | ruft privates `smart_plug_manager._get_plugs_for_printer` (Schichtbruch) |
-| T9‑01 | Frontend | Tiefe Verschachtelung von `NavPage.tsx` / `Sidebar.tsx` – Übersicht über alle Route‑Tiefe verloren |
-| T9‑03 | Frontend | `testGitHubConnection` im Frontend sendet vorher im Query‑String (bis T8f‑05‑Fix) |
-| T9‑05 | i18n | 15 Sprachdateien; fehlende Schlüssel werden stillschweigend mit `Key not found` gerendert |
-| T9‑06 | Frontend | Tastaturnavigation — Fokus‑Management in Modalen nicht immer gewährleistet |
-| T10‑04 | Hardware | Kalibrierungs‑Faktor `hx711_factor` wird im Prozessspeicher gehalten, überlebt aber Neustart nicht |
-| T10‑08 | Hardware | Keine mutual‑exclusion zwischen parallelen `swap`‑Anfragen; Race‑Condition möglich |
+1. **T9-Restprüfung abschließen** — verbleibende UI-Endpunkt-Verträge und Modal-Fokus-Abdeckung prüfen, `SliceModal`-Layer-Vorschau entscheiden.
+2. **Größenbudget weiter abbauen** — nächste Schnitte bei `archives.py` und `ArchivesPage.tsx` einplanen, bevor neue Features dort landen.
+3. **Hardware-Abnahme auf dem Pi 5 durchführen** — `docs/ABNAHME-PI.md` am Gerät abarbeiten.
+4. **Dokumentenpflege beibehalten** — neue Analysebefunde direkt mit `Datei:Zeile`-Beleg in die jeweilige Tranche eintragen und bei Umsetzung hier abhaken.
 
-### Hinweise (I) — Struktur/Pattern, offen für Aufräumrunde
+## 5. Belege
 
-| ID | Bereich | Kurz |
-|---|---|---|
-| T7b‑14 | Spoolman | DNS‑Rebinding‑Risiko zum Einstellungs‑Host dokumentiert (bewusstes Heimnetz‑Risiko) |
-| T7b‑15 | Spoolman | `/sync‑ams‑weights` überschreibt präzises Tracking mit groben AMS‑% |
-| T8e‑15 | Meldungen | Config‑Typ‑Prüfung: toleranter `config_int`-Helfer; `smtp_port`‑Parse ist kein Out‑of‑Try‑TypeError mehr |
-| T8e‑16 | Meldungen | Template‑Cache hält `(title, body)`‑Wertepaare statt ORM‑Objekten |
-| T8e‑17 | Meldungen | NEU `record_async` (JSONL‑I/O per `asyncio.to_thread`); sync‑`record` unangetastet |
-| T8e‑18 | Geheimnisse | `_provider_to_dict` maskiert Geheimnis‑Felder (`bot_token`, `password`, `auth_token`, `app_token`, `user_key`, `apikey`, `auth_header`, `device_key`, `secret`) als `***`/`""` |
-| T9‑05 | i18n | fehlende Schlüssel fallen auf `Key not back` aus, keine Compile‑Prüfung |
-| T10‑06 | Hardware | Swap‑Status‑Reporting nicht konsistent formatiert |
-| T10‑07 | Hardware | GPIO‑Log‑Maskierung unmaskiert in `access.log` |
-
-## 3. Technische Schulden & Compliance‑Risiken
-
-### Hochrisiko (datenverlust / sicherheitsrelevant)
-1. **T7b-01 / T8e-01** – Verbrauch geht bei Netzfehler dauerhaft verloren (keine Outbox/Retries). Dies ist der kritischste offene Punkt für die Datenintegrität.
-2. **T8f-05/06/07** – Backup‑Integrität und -Wiederherstellung: Krüppel‑ZIPs werden fälschlicherweise als gültig in die Retention aufgenommen; Werkseinstellungs‑Backup gefährdet laufende Datenbank (wal/shm roh kopiert).
-3. **T8h-03** – MQTT‑TLS ohne Zertifikatsprüfung ermöglicht Man‑in‑the‑Middle‑Angriffe auf die Messaging‑Infrastruktur.
-4. **T8g‑03** – Oktal‑/Kurz‑IPv4‑Adressen umgehen den LAN‑Guard, potenzielle unautorisierte interne Zugriffe.
-5. **T10‑01** – Fehlende Frontend‑Bestätigung beim Plattenwechsel kann zu unbeabsichtigtem Datenverlust führen.
-
-### Mittelrisiko (konsistenz / betrieb)
-1. **T8f‑02/03/04** – Update‑Doppelstarts, Downgrade‑Race und fehlende Timeouts führen zu schlechter User‑Experience und potentielm System‑Inkonsistenz.
-2. **T8g‑01/02** – Token‑Leaks und fehlende Label‑Validierung können Sicherheits‑Audits fehlschlagen lassen.
-3. **T9‑02/04/06/07** – Frontend‑Qualitäts‑Probleme (Validierung, Maskierung, Navigation) beeinträchtigen die Benutzerfreundlichkeit und können bei unsachgemäßer Eingabe zu Datenkorruption führen.
-4. **T10‑02/03/05** – Hardware‑Steuerung ohne angemessene Validierung (Range‑Check, Entprellung) kann physische Beschädigung des Drucker‑Hardware‑Sets verursachen.
-
-### Niedrigrisiko (Drift / Code‑Qualität)
-1. Magic Numbers, kleine Formatierungs‑Differenzen, nicht kritische Log‑Maskierungs‑Lücken.
-2. Diese posten zur Code‑Qualität bei zukünftigen Refactoring‑Wellen auf.
-
-## 4. Priorisierter Umsetzungs‑Roadmap‑Entwurf (Post‑v2.0.59)
-
-### Phase 1 (Sofort, in v2.0.59.1 / interner Patch)
-- [ ] **Sicherheits‑Fixes**: MQTT‑TLS Zertifikatsprüfung aktivieren (T8h‑03), LAN‑Guard IPv4‑Validierung verstärken (T8g‑03).
-- [ ] **Backup‑Integrität**: `testzip`‑Probe in Retention‑Pipeline einbauen, krüppelige ZIPs ablehnen (T8f‑06/07).
-- [ ] **Datenintegrität**: Outbox/Ret‑T‑Mechanismus für Spoolman‑Verbrauch nachrüfen (T7b‑01 / T8e‑01).
-
-### Phase 2 (v2.1.0‑Zyklus, 2027‑Q1)
-- [ ] **Frontend‑Quality**: `testGitHubConnection` Body‑Format endgültig bestätigen (T9‑03 bereits behoben), Fokus‑Management in Modalen verbessern (T9‑06), Fehlermaskierung nachrüsten (T9‑07).
-- [ ] **Hardware‑Sicherheit**: Servo‑Bereichsprüfung sicherstellen (T10‑03 bereits technisch umgesetzt), GPIO‑Entprellung in Routes nachrüsten (T10‑02).
-- [ ] **Waagen‑Persistenz**: Kalibrierungs‑Faktor in DB sichern und Migration bereitstellen (T10‑04).
-
-### Phase 3 (Langfristig, offener Bericht T11)
-- [ ] **Gesamtbericht T11** abschließen und visualisieren (alle T1‑T10 Befunde in Relation setzen).
-- [ ] **Technische Schulden‑Register** dauerhaft pflegen (ähnlich dieser Analyse, aber als lebendiges Dokument).
-- [ ] **Compliance‑Prüfungen** für Sicherheits‑Audit‑Zyklen formalisieren.
-
-## 5. Nächste konkrete Schritte
-
-1. **T11‑Gesamtbericht finalisieren** – diese Datei (`T11-gesamtbericht.md`) als Abschlussdokument der Analyse‑Phase T1‑T10 verwenden und für das Team freigeben.
-2. **Phase‑1‑Fixes priorisieren** – die fünf Hoch‑Risiko‑Punkte (T7b‑01, T8f‑05/06/07, T8h‑03) in einer kleinen Wartungs‑Version (v2.0.59.1) oder direkt in der Haupt‑Version nacheinander angehen.
-3. **Roadmap‑Kommunikation** – den oben entworfenen Priorisierungs‑Roadmap‑Entwurf mit dem Team besprechen und für das nächste Planungs‑Cycle (Q1 2027) festlegen.
-4. **Dokumenten‑Pflege** – das technische Schulden‑Register (dokumente in `docs/analyse/`) bei jedem größeren Release aktualisieren; neue Befunde sofort in die entsprechende Tranche einordnen.
-
-## 6. Belege (datei:zeile)
-
-Alle Befunde wurden durch read‑only Analyse der `backend/app/`‑Baumstruktur (Dienste, Routen, Modelle), der `frontend/src/`‑Baumstruktur (Seiten, Komponenten, API‑Client), der i18n‑Locale‑Dateien unter `frontend/src/i18n/locales/`, und der Test‑Dateien unter `backend/tests/` erhoben. Keine der Analyse‑Massnahmen erforderte direkte Änderungen am Produktivcode (alle Umsetzungen sind in separaten Branches und Releases dokumentiert). Die Belege jeder Befund‑Nummer befinden sich in den entsprechenden Analyse‑Dokumenten `T1–T10‑*.md`.
+Alle Angaben stützen sich auf `CHANGELOG.md`, `TODO.md`, die Tranchen-Dokumente `T1`–`T10` unter `docs/analyse/` sowie den Abgleich mit `backend/tests/unit/test_file_size_budget.py` am 29.11.2026.

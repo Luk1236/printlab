@@ -73,12 +73,12 @@ class TestLlm:
     async def test_status_lists_models_and_knows_the_chosen_one(self):
         def handler(request):
             assert request.url.path == "/v1/models"
-            return httpx.Response(200, json={"data": [{"id": "qwen2.5:3b"}, {"id": "llama3.2:3b"}]})
+            return httpx.Response(200, json={"data": [{"id": "qwen2.5:1.5b"}, {"id": "llama3.2:3b"}]})
 
         result = await llm.status(CONFIG, transport(handler))
         assert result == {
             "reachable": True,
-            "models": ["qwen2.5:3b", "llama3.2:3b"],
+            "models": ["qwen2.5:1.5b", "llama3.2:3b"],
             "model_present": True,
             "error": "",
         }
@@ -108,6 +108,19 @@ class TestLlm:
         assert await llm.chat(CONFIG, [{"role": "user", "content": "Hi"}], transport(handler)) == "Hallo!"
         assert seen["path"] == "/v1/chat/completions" and seen["model"] == CONFIG["model"]
         assert seen["stream"] is False and seen["max_tokens"] == CONFIG["max_tokens"] and seen["temperature"] <= 0.3
+
+    @pytest.mark.asyncio
+    async def test_chat_disables_thinking_only_for_thinking_models(self):
+        seen_bodies = []
+
+        def handler(request):
+            seen_bodies.append(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+        await llm.chat({**CONFIG, "model": "qwen2.5:1.5b"}, [{"role": "user", "content": "Hi"}], transport(handler))
+        await llm.chat({**CONFIG, "model": "qwen3.5:4b"}, [{"role": "user", "content": "Hi"}], transport(handler))
+        assert "think" not in seen_bodies[0]
+        assert seen_bodies[1]["think"] is False
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

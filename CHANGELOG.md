@@ -3,6 +3,17 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.61 (29.11.2026) — Schnelleres Pi-Sprachmodell, Edge-Vision, Multi-Printer-Backends, Fertigwarenlager, Plugins & MCP
+
+- **Schnelleres Pi-Sprachmodell (Ollama)**: Standard-Modell von `qwen2.5:3b` auf **`qwen2.5:1.5b`** umgestellt (`assistant_config.py`, `assistant.py`, `werkzeuge/ki_einrichten.sh`, `docs/KI-EINRICHTUNG.md`); `PREFERRED_MODELS` in `assistant_autoconfig.py` priorisiert flotte 1B–2B-Modelle (`qwen2.5:1.5b`, `gemma3:1b`, `llama3.2:1b`); Thinking-Modelle (`qwen3:`, `qwen3.5:`, `deepseek-r1`) werden in `assistant_llm.py` automatisch mit `think: false` gesteuert.
+- **Zweistufige Edge-Vision-Pipeline (P1)**: neuer Dienst `edge_vision_pipeline.py` + Endpunkte `/error-help/edge/*` (OpenCV-Heuristik + optionales ONNX-Modell als lokale Vorprüfung vor VLM-Eskalation).
+- **Fertigwarenlager & E-Commerce-Brücke (E1, E4)**: Bestand an fertigen Druckteilen mit Auftrags-Abgleich (`finished_goods.py`, `/finished-goods/*`), Etsy-HMAC-Webhook, `fulfillment_plan`-Kopplung und DHL-Versandlabel-CSV-Export mit Formel-Injektionsschutz (`ecommerce_bridge.py`).
+- **Multi-Printer-Backends (E2)**: vereinheitlichte Backend-Schicht `printer_backends/` (Bambu-Adapter, Moonraker/Klipper, PrusaLink) inkl. Endpunkten unter `/external-printers/*`.
+- **Actionable Web-Push (E3)**: interaktive Benachrichtigungs-Aktionen (`actions`/`action_urls`, `build_print_alert_actions` in `web_push.py`) und Service-Worker-Unterstützung (`frontend/public/sw.js`, `printlab-v32`).
+- **Plugin-/Hook-System & MCP-Entwurfs-Tools (E5, E6)**: erweiterbare Hook-Registry + Vorschlagsablage (`plugin_hooks.py`, `/plugins/*`) sowie vier opt-in MCP-Entwurfs-Tools (`PRINTLAB_MCP_ALLOW_DRAFTS=1`) in `werkzeuge/mcp_server.py`.
+- **Werkstatt-Profile & Budget-Schnitte (P2–P5)**: umschaltbare UI-Profile (`hobby` / `workshop` / `commercial`) in `sidebarLayout.ts` und `WorkspaceProfileSelector.tsx` in den Allgemeinen Einstellungen; Dateigrößen-Schnitte in `print_scheduler.py`, `printers.py`, `archives.py`, `endpoints.ts`, `QueuePage.tsx` und `ArchivesPage.tsx`; neue Fork-Leitlinie `docs/FORK-STRATEGIE.md` und Doku-Abgleich (`docs/analyse/`, `werkzeuge/automation_hardware/README.md`).
+- **Folgerunde seit v2.0.60 (bereits auf dem Branch)**: In-Browser-Slicer Archiv-Wiederslicen, opt-in MT-Kern (`PRINTLAB_CROSS_ORIGIN_ISOLATION=1`) & Multi-Platten-Schutz; Constant-Time-Digest für SpoolBuddy + verschlüsselter VAPID-Private-Key; `useFocusTrap` in Custom-Modalen; getönte Bettplatte im G-Code-Viewer; Queue-Gantt-Zeitleiste; Headless-Slicer Instant-Quote; Read-Only-MCP-Server; Staggered Start (`bulk-stagger`); Microsoft-Teams-Adaptive-Card-Webhook.
+
 ## v2.0.60 (29.11.2026) — In-Browser-Slicer (Orca-Kern im Browser), Waagen-Persistenz, schlankere Einstellungen
 
 - **Im Browser slicen („Slice-Engine: Im Browser")**: der OrcaSlicer-abgeleitete WASM-Kern

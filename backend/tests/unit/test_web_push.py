@@ -128,3 +128,25 @@ async def test_ensure_keys_stores_encrypted_and_migrates_plain(db_session):
     # Zweiter Lauf: stabile Werte, kein Klartext mehr auf der Platte.
     again, _ = await web_push.ensure_keys(db_session)
     assert again == "plain-legacy-key"
+
+
+def test_actionable_push_payload_roundtrip():
+    private, p256dh, auth = _subscription_keys()
+    actions, action_urls = web_push.build_print_alert_actions(7)
+    assert [a["action"] for a in actions] == ["pause_print", "dismiss"]
+    assert action_urls["pause_print"] == "/?printer=7&action=pause"
+
+    payload = json.dumps(
+        {
+            "title": "Fehlerverdacht",
+            "body": "P2S: Stringing erkannt",
+            "url": "/",
+            "actions": actions,
+            "action_urls": action_urls,
+        },
+        ensure_ascii=False,
+    ).encode()
+    encrypted = web_push.encrypt_payload(payload, p256dh, auth)
+    decoded = json.loads(_decrypt(encrypted, private, p256dh, auth))
+    assert decoded["actions"] == actions
+    assert decoded["action_urls"] == action_urls

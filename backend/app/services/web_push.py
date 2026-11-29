@@ -166,9 +166,32 @@ def encrypt_payload(payload: bytes, p256dh: str, auth: str) -> bytes:
     return salt + struct.pack(">I", RECORD_SIZE) + bytes([len(as_public)]) + as_public + ciphertext
 
 
-async def send(subscription: PushSubscription, title: str, body: str, url: str = "/") -> bool:
+def build_print_alert_actions(printer_id: int) -> tuple[list[dict[str, str]], dict[str, str]]:
+    """Standard-Direktaktionen für kritische Druckwarnungen in der PWA (E3)."""
+    actions = [
+        {"action": "pause_print", "title": "Druck pausieren"},
+        {"action": "dismiss", "title": "Ignorieren"},
+    ]
+    action_urls = {"pause_print": f"/?printer={printer_id}&action=pause"}
+    return actions, action_urls
+
+
+async def send(
+    subscription: PushSubscription,
+    title: str,
+    body: str,
+    url: str = "/",
+    *,
+    actions: list[dict[str, str]] | None = None,
+    action_urls: dict[str, str] | None = None,
+) -> bool:
     """Eine Meldung zustellen; aktualisiert Erfolg/Fehlschlag am Abo (ohne Commit)."""
-    message = json.dumps({"title": title, "body": body, "url": url}, ensure_ascii=False).encode()
+    payload_obj: dict[str, object] = {"title": title, "body": body, "url": url}
+    if actions:
+        payload_obj["actions"] = actions[:2]
+    if action_urls:
+        payload_obj["action_urls"] = action_urls
+    message = json.dumps(payload_obj, ensure_ascii=False).encode()
     async with database.async_session() as db:
         private, public = await ensure_keys(db)
     try:
@@ -212,12 +235,20 @@ async def send(subscription: PushSubscription, title: str, body: str, url: str =
     return True
 
 
-async def deliver(subscriptions: list[PushSubscription], title: str, body: str, url: str = "/") -> tuple[int, int]:
+async def deliver(
+    subscriptions: list[PushSubscription],
+    title: str,
+    body: str,
+    url: str = "/",
+    *,
+    actions: list[dict[str, str]] | None = None,
+    action_urls: dict[str, str] | None = None,
+) -> tuple[int, int]:
     """An eine Liste zustellen und verworfene Abos löschen; gibt ``(zugestellt, fehlgeschlagen)`` zurück."""
     sent = failed = 0
     async with database.async_session() as db:
         for subscription in subscriptions:
-            if await send(subscription, title, body, url):
+            if await send(subscription, title, body, url, actions=actions, action_urls=action_urls):
                 sent += 1
             else:
                 failed += 1
@@ -229,21 +260,35 @@ async def deliver(subscriptions: list[PushSubscription], title: str, body: str, 
     return sent, failed
 
 
-async def _broadcast(title: str, body: str, url: str) -> None:
+async def _broadcast(
+    title: str,
+    body: str,
+    url: str,
+    *,
+    actions: list[dict[str, str]] | None = None,
+    action_urls: dict[str, str] | None = None,
+) -> None:
     try:
         async with database.async_session() as db:
             rows = await db.execute(select(PushSubscription))
             subscriptions = list(rows.scalars().all())
         if subscriptions:
-            await deliver(subscriptions, title, body, url)
+            await deliver(subscriptions, title, body, url, actions=actions, action_urls=action_urls)
     except Exception:
         # Ein kaputter Push-Dienst darf weder den Druck noch den Hintergrund-Loop stören.
         logger.exception("Web-Push-Verteilung fehlgeschlagen")
 
 
-def schedule(title: str, body: str, url: str = "/") -> None:
+def schedule(
+    title: str,
+    body: str,
+    url: str = "/",
+    *,
+    actions: list[dict[str, str]] | None = None,
+    action_urls: dict[str, str] | None = None,
+) -> None:
     """Meldung im Hintergrund zustellen — der Meldepfad des Drucks wartet nicht auf den Push-Dienst."""
-    task = asyncio.create_task(_broadcast(title, body, url))
+    task = asyncio.create_task(_broadcast(title, body, url, actions=actions, action_urls=action_urls))
     _running.add(task)
     task.add_done_callback(_running.discard)
 

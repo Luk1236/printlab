@@ -16,5 +16,6 @@ Abdeckungsstufen: **A** Datei vollständig gelesen und je Funktion beschrieben, 
 | T6 | Drucker-Routen, Kamera, virtueller Drucker | erledigt, Server des virtuellen Druckers Stufe A, Rest Teile A und B; Vertiefung T6b offen | 15 (1 hoch, 6 mittel; behoben bis auf Teile von T6-04 und T6-08) | [T6-drucker-routen-kamera-virtueller-drucker.md](T6-drucker-routen-kamera-virtueller-drucker.md) |
 | T7 | Inventar und Verbrauch | erledigt, überwiegend Stufe A; **Umsetzung in v2.0.58** | 55 (3 hoch, 23 mittel; behoben) | [T7-inventar-verbrauch.md](T7-inventar-verbrauch.md) |
 | T8 | Integrationen und Betrieb | erledigt, überwiegend Stufe A; **Umsetzung als T8-Bausteine (2026-11-28, siehe Abschnitt „Umsetzung")** | 74 (1 hoch, 28 mittel; behoben) | [T8-integrationen-betrieb.md](T8-integrationen-betrieb.md) |
-| T9 | Frontend | Ausgestoßen, T9-03/T9-04 erledigt (verifiziert); Vertiefung offen | 2 erledigt | [T9-frontend.md](T9-frontend.md) |
-| T10 | Hardware (Plattenwechsler, GPIO) | Analyse erstellt (T10-hardware.md); Offene Befunde: T10‑01‑09 | | [T10-hardware.md](T10-hardware.md) | |
+| T9 | Frontend | Teilerledigt (`T9-03`, `T9-04`, In-Browser-Slicer, Lazy-Split, Modal-Fokus); Vertiefung offen | 2 erledigt + Folgerunde | [T9-frontend.md](T9-frontend.md) |
+| T10 | Hardware (Plattenwechsler, GPIO) | Verifiziert 29.11.2026: `T10-01` & `T10-04` behoben, `T10-03` & `T10-08` am Code abgedeckt; Niedrig/Hinweis offen | 9 (4 erledigt/verifiziert, 5 offen N/I) | [T10-hardware.md](T10-hardware.md) |
+| T11 | Querschnitt und Gesamtbericht | Abgeglichen auf Stand 29.11.2026 (`v2.0.60` + Folgerunde) | Zusammenfassung T1–T10 | [T11-gesamtbericht.md](T11-gesamtbericht.md) |

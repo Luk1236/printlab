@@ -19,6 +19,21 @@ import httpx
 logger = logging.getLogger(__name__)
 
 LOCK = asyncio.Lock()  # der Pi schafft nur eine Antwort zur Zeit (Chat und Probefrage der Systemprüfung teilen sie)
+_THINKING_PREFIXES = ("qwen3:", "qwen3.5:", "deepseek-r1")
+
+
+def _chat_body(config: dict[str, Any], messages: list[dict[str, str]], *, stream: bool) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "model": config["model"],
+        "messages": messages,
+        "max_tokens": config["max_tokens"],
+        "temperature": 0.2,
+        "stream": stream,
+    }
+    if str(config.get("model") or "").strip().lower().startswith(_THINKING_PREFIXES):
+        # Denkmodelle (z. B. qwen3/qwen3.5) verbrauchen auf dem Pi sonst Minuten für interne <think>-Tokens.
+        body["think"] = False
+    return body
 
 
 class AssistantError(RuntimeError):
@@ -52,13 +67,7 @@ async def chat(
     config: dict[str, Any], messages: list[dict[str, str]], transport: httpx.AsyncBaseTransport | None = None
 ) -> str:
     """Eine Antwort des Modells (ohne Streaming)."""
-    body = {
-        "model": config["model"],
-        "messages": messages,
-        "max_tokens": config["max_tokens"],
-        "temperature": 0.2,
-        "stream": False,
-    }
+    body = _chat_body(config, messages, stream=False)
     try:
         async with _client(float(config["timeout_seconds"]), transport) as client:
             response = await client.post(f"{config['base_url']}/v1/chat/completions", json=body)
@@ -89,13 +98,7 @@ async def chat_stream(
     Wirft AssistantError bei Verbindungsproblemen oder Fehlerantworten; ein
     abgebrochener Stream endet einfach, der bereits empfangene Text bleibt.
     """
-    body = {
-        "model": config["model"],
-        "messages": messages,
-        "max_tokens": config["max_tokens"],
-        "temperature": 0.2,
-        "stream": True,
-    }
+    body = _chat_body(config, messages, stream=True)
     try:
         async with (
             _client(float(config["timeout_seconds"]), transport) as client,

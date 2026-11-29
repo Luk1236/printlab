@@ -18,9 +18,12 @@ from backend.app.api.routes import (
     customer_tracking_route,
     customers,
     ecommerce_bridge_route,
+    edge_vision_route,
     error_help,
+    external_printers_route,
     failure_images,
     farm_mesh_route,
+    finished_goods_route,
     first_layer_inspector,
     fleet,
     ha_discovery_route,
@@ -36,6 +39,7 @@ from backend.app.api.routes import (
     plate_station_route,
     plate_tuning,
     plate_wizard,
+    plugins_route,
     push,
     quality,
     quote,
@@ -107,3 +111,7 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     app.include_router(ecommerce_bridge_route.router, prefix=prefix)
     app.include_router(farm_mesh_route.router, prefix=prefix)
     app.include_router(plate_station_route.router, prefix=prefix)
+    app.include_router(edge_vision_route.router, prefix=prefix)
+    app.include_router(finished_goods_route.router, prefix=prefix)
+    app.include_router(external_printers_route.router, prefix=prefix)
+    app.include_router(plugins_route.router, prefix=prefix)

@@ -1,6 +1,43 @@
 export const SIDEBAR_HIDDEN_SYSTEM_ITEMS_KEY = 'sidebarHiddenSystemItems';
 export const SIDEBAR_ORDER_KEY = 'sidebarOrder';
 export const SIDEBAR_LAYOUT_CHANGED_EVENT = 'sidebar-layout-changed';
+export const UI_PROFILE_KEY = 'printlabUiProfile';
+
+export type UiProfileId = 'hobby' | 'workshop' | 'commercial';
+
+export const UI_PROFILES: Record<UiProfileId, { hiddenIds: string[] }> = {
+  hobby: {
+    hiddenIds: [
+      'projects',
+      'makerworld',
+      'profiles',
+      'assistant',
+      'stats',
+      'error-help',
+      'finance',
+      'notifications',
+    ],
+  },
+  workshop: {
+    hiddenIds: ['finance'],
+  },
+  commercial: {
+    hiddenIds: [],
+  },
+};
+
+export function getUiProfile(): UiProfileId {
+  const stored = localStorage.getItem(UI_PROFILE_KEY);
+  if (stored === 'hobby' || stored === 'workshop' || stored === 'commercial') {
+    return stored;
+  }
+  return 'commercial';
+}
+
+export function applyUiProfile(profile: UiProfileId): void {
+  localStorage.setItem(UI_PROFILE_KEY, profile);
+  saveHiddenSidebarSystemItemIds(UI_PROFILES[profile].hiddenIds);
+}
 
 export function isExternalSidebarItemId(id: string): boolean {
   return id.startsWith('ext-');

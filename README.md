@@ -49,7 +49,8 @@ Filament-/Spulenverwaltung, Benachrichtigungen, Kamera, Virtual Printer, Benutze
 - Deutsche Oberfläche, helles und dunkles Prusa-Design, Barrierefreiheit nach WCAG AA.
 
 Die laufende Aufgabenliste steht in [`TODO.md`](TODO.md), die Änderungen je Version in
-[`CHANGELOG.md`](CHANGELOG.md), die Beschreibung der Erweiterungen in
+[`CHANGELOG.md`](CHANGELOG.md), die Fork-/Sync-Leitlinien in
+[`docs/FORK-STRATEGIE.md`](docs/FORK-STRATEGIE.md), die Beschreibung der Erweiterungen in
 [`docs/BAMBU-MONITOR-PORT.md`](docs/BAMBU-MONITOR-PORT.md). Wer frisch installiert, folgt
 [`docs/ERSTEINRICHTUNG.md`](docs/ERSTEINRICHTUNG.md) Punkt für Punkt — von der Anmeldung bis zum ersten Druck,
 inklusive Werkseinstellungen. Wer am Gerät abnimmt, arbeitet

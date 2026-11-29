@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Richtet auf dem Pi einen lokalen KI-Assistenten für PrintLab ein: Ollama (Modell-Server) und ein kleines Modell.
 #
-#   werkzeuge/ki_einrichten.sh                      # prüft alles und lädt das Standardmodell
-#   werkzeuge/ki_einrichten.sh qwen2.5:1.5b         # anderes Modell (kleiner = schneller, weniger zuverlässig)
+#   werkzeuge/ki_einrichten.sh                      # prüft alles und lädt das Standardmodell (qwen2.5:1.5b)
+#   werkzeuge/ki_einrichten.sh gemma3:1b            # noch schneller für kurze Antworten (weniger Speicher)
+#   werkzeuge/ki_einrichten.sh qwen2.5:3b           # größeres Modell (ausführlicher, aber auf dem Pi spürbar langsamer)
 #   werkzeuge/ki_einrichten.sh --installieren       # installiert zuvor Ollama mit dem offiziellen Skript (braucht sudo)
 #
 # Das Skript ändert nichts an PrintLab selbst. Danach unter Wartung → Assistent einschalten.
 set -euo pipefail
 
-MODEL="qwen2.5:3b"          # muss zur Voreinstellung in backend/app/services/assistant_config.py passen
+MODEL="qwen2.5:1.5b"        # muss zur Voreinstellung in backend/app/services/assistant_config.py passen
 URL="http://127.0.0.1:11434"
 INSTALL=0
 
@@ -35,12 +36,12 @@ if ! command -v ollama >/dev/null 2>&1; then
   fi
 fi
 
-# Arbeitsspeicher: ein Modell mit 3 Milliarden Parametern braucht etwa 2 bis 3 GB frei.
+# Arbeitsspeicher: qwen2.5:1.5b braucht etwa 1 bis 1,5 GB frei (3B-Modelle etwa 2 bis 3 GB).
 if [ -r /proc/meminfo ]; then
   mem_mb=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
   echo "Arbeitsspeicher: ${mem_mb} MB"
-  if [ "$mem_mb" -lt 3500 ]; then
-    echo "Hinweis: Das ist wenig. Nimm ein kleineres Modell (zum Beispiel qwen2.5:1.5b) oder rechne mit Verzögerungen." >&2
+  if [ "$mem_mb" -lt 2500 ]; then
+    echo "Hinweis: Das ist wenig. Nimm ein besonders kleines Modell (zum Beispiel gemma3:1b oder llama3.2:1b) oder rechne mit Verzögerungen." >&2
   fi
 fi
 

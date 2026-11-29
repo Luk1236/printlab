@@ -6,18 +6,21 @@ import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.permissions import Permission
 from backend.app.services.ecommerce_bridge import (
+    export_shipping_labels_csv,
     format_fulfillment_payload,
     get_bridge_config,
+    process_etsy_order,
     process_sap_erp_order,
     process_shopify_order,
     process_woocommerce_order,
     update_bridge_config,
+    verify_etsy_signature,
     verify_sap_erp_token,
     verify_shopify_signature,
     verify_woocommerce_signature,
@@ -37,6 +40,7 @@ router = APIRouter(prefix="/integrations/ecommerce", tags=["ecommerce-integratio
 class BridgeConfigUpdate(BaseModel):
     shopify_webhook_secret: str | None = None
     woocommerce_webhook_secret: str | None = None
+    etsy_webhook_secret: str | None = None
     sap_erp_api_token: str | None = None
     auto_queue_incoming_orders: bool | None = None
     default_material: str | None = None
@@ -151,6 +155,50 @@ async def handle_sap_order(
         raise HTTPException(401, "Ungültiges oder fehlendes SAP ERP API Bearer-Token.")
 
     return process_sap_erp_order(req.model_dump())
+
+
+class ShippingLabelRow(BaseModel):
+    recipient: str = Field(..., min_length=1, max_length=120)
+    street: str = Field("", max_length=120)
+    house_number: str = Field("", max_length=20)
+    postal_code: str = Field("", max_length=20)
+    city: str = Field("", max_length=80)
+    country: str = Field("DE", max_length=10)
+    reference: str = Field("", max_length=80)
+    weight_kg: float = Field(0.5, ge=0.01, le=100.0)
+    tracking_number: str = Field("", max_length=80)
+
+
+@router.post("/etsy/webhook", response_model=dict[str, Any])
+async def handle_etsy_webhook(
+    request: Request,
+    x_etsy_signature: str | None = Header(None),
+) -> dict[str, Any]:
+    """Empfängt Bestellungen aus Etsy mit HMAC-SHA256 Signaturprüfung (E4)."""
+    body_bytes = await request.body()
+    if not x_etsy_signature or not verify_etsy_signature(body_bytes, x_etsy_signature):
+        raise HTTPException(401, "Ungültige oder fehlende Etsy Webhook Signatur.")
+
+    try:
+        payload = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+    except Exception:
+        raise HTTPException(400, "Ungültiges JSON-Format im Webhook-Body.")
+
+    return process_etsy_order(payload)
+
+
+@router.post("/shipping-labels/csv")
+async def export_dhl_shipping_labels_csv(
+    shipments: list[ShippingLabelRow],
+    _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+) -> Response:
+    """Exportiert DHL-Geschäftskunden-Versandetiketten als UTF-8-BOM-CSV (E4)."""
+    csv_text = export_shipping_labels_csv([s.model_dump() for s in shipments])
+    return Response(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="dhl_versandlabels.csv"'},
+    )
 
 
 @router.post("/fulfillment/preview", response_model=dict[str, Any])
