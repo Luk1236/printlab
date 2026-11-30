@@ -3,6 +3,19 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.66 (30.11.2026) — Automatische Objekt-Vorschaubilder für `.stl`, `.3mf`, `.gcode.3mf`, `.gcode` & Browser-Slicer
+
+- **Neuer Thumbnail-Dienst [`library_thumbnail_service.py`](backend/app/services/library_thumbnail_service.py)**:
+  - **Pillow-3D-Fallback für STL & 3MF** (`render_mesh_pillow_png`, `generate_stl_thumbnail_with_fallback`): falls `matplotlib` ein Mesh nicht rendert, erzeugt der schattierte Isometrie-Renderer zuverlässig ein `#00AE42`-PNG auf dunklem Hintergrund.
+  - **3D-Extrusions-Vorschau für G-Code** (`render_gcode_preview_png`): rendert Höhen-schattierte Isometrie-Werkzeugwege aus `M83`/`M82`-G-Code für `.gcode`- und reine `.gcode.3mf`-Dateien ohne eingebettete Vorschau.
+  - **Vollständige 3MF-Kette & Geschwister-Matching** (`generate_thumbnail_for_library_item`, `file_stem_for_sibling_match`): prüft eingebettete Cover -> `sliced_from_library_file_id`-Quellverknüpfung -> gleichnamige `.stl`/`.3mf`-Dateien im selben Ordner (z. B. `Wasted.gcode.3mf` ↔ `Wasted.stl`, `PLaque letter.gcode.3mf` ↔ `PLaque letter.stl`) -> 3MF-Mesh -> G-Code-3D-Vorschau.
+- **Browser-Slicer bettet Thumbnails direkt ein** (`gcode_container.py`, `library_slicing.py`):
+  - `build_gcode_3mf(..., thumbnail_png=...)` schreibt `Metadata/plate_<n>.png` sowie `Metadata/plate_<n>_small.png` (`128x128`) direkt in die erzeugte `.gcode.3mf`.
+  - `slice_library_file_browser_result` und `persist_browser_slice_archive` übernehmen bzw. rendern das Quell-Vorschaubild (und tragen fehlende Thumbnails bei der Quell-STL/3MF direkt nach).
+- **Automatisches Nachladen in der Dateiverwaltung** ([`useAutoLibraryThumbnails.ts`](frontend/src/hooks/useAutoLibraryThumbnails.ts), `FileManagerPage.tsx`, `library.py`):
+  - `batch_generate_stl_thumbnails` und `hasServerThumbnail()` decken nun `stl`, `3mf`, `gcode.3mf`, `gcode` und `pdf` ab; auch `upload_file` und `extract_zip_file` erzeugen jetzt Fallbacks für alle Formate.
+  - Beim Öffnen der Dateiverwaltung lädt `useAutoLibraryThumbnails` fehlende Vorschaubilder bestehender Objekte automatisch in kleinen Batches nach.
+
 ## v2.0.65 (30.11.2026) — Interner Browser-Slicer mit 6 Schnell-Voreinstellungen, Engine-Umschaltung & CI-Fixes
 
 - **Browser-Slicer (`three-slicer` OrcaSlicer WASM) verbessert & vereinfacht**:

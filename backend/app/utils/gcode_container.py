@@ -121,13 +121,16 @@ def build_gcode_3mf(
     print_time_seconds: int | None = None,
     filament_used_g: list[dict[str, Any]] | None = None,
     bed_type: str | None = None,
+    thumbnail_png: bytes | None = None,
 ) -> bytes:
     """Pack raw G-code text into a `.gcode.3mf` container; returns the ZIP bytes.
 
     `filament_used_g` takes one entry per extruder whose slice contributed:
     `{slot, tool, used_g, type, color}` — `tool` is 0-based (matches the
     kernel's stats); it becomes the 1-based `id` the metadata reader and the
-    printer's AMS report expect.
+    printer's AMS report expect. When ``thumbnail_png`` is provided, both
+    ``Metadata/plate_<n>.png`` and ``Metadata/plate_<n>_small.png`` are
+    embedded so library & archive cards render a preview immediately.
     """
     clean = plate_number if plate_number >= 1 else 1
     gcode_bytes = gcode.encode("utf-8")
@@ -147,6 +150,14 @@ def build_gcode_3mf(
         (f"Metadata/plate_{clean}.gcode", gcode_bytes),
         (f"Metadata/plate_{clean}.gcode.md5", _md5_sidecar(gcode_bytes)),
     ]
+    if thumbnail_png:
+        members.append((f"Metadata/plate_{clean}.png", thumbnail_png))
+        try:
+            from backend.app.services.library_thumbnail_service import make_small_plate_thumbnail
+
+            members.append((f"Metadata/plate_{clean}_small.png", make_small_plate_thumbnail(thumbnail_png)))
+        except Exception as exc:
+            logger.debug("Skipping small plate thumbnail resize: %s", exc)
 
     import io
 

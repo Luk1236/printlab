@@ -77,6 +77,13 @@ from backend.app.services.design_settings import (
     overrides_from_config,
 )
 from backend.app.services.filament_requirements import annotate_rack_groups
+from backend.app.services.library_thumbnail_service import (
+    SERVER_THUMBNAIL_FILE_TYPES,
+    generate_3mf_thumbnail_file,
+    generate_gcode_thumbnail_file,
+    generate_stl_thumbnail_with_fallback,
+    generate_thumbnail_for_library_item,
+)
 from backend.app.services.pdf_thumbnail import generate_pdf_thumbnail
 from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
 from backend.app.services.print_confirmation import confirm_outcome_for_new_queue_item
@@ -88,7 +95,7 @@ from backend.app.services.slice_output_check import (
     unresolved_filament_message,
     unresolved_filament_slots,
 )
-from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES, generate_stl_thumbnail
+from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES
 from backend.app.utils.filename import (
     MAX_FILENAME_BYTES,
     InvalidFilenameError,
@@ -1668,8 +1675,11 @@ async def upload_file(
             except Exception as e:
                 logger.warning("Failed to parse 3MF: %s", e)
 
+            if thumbnail_path is None:
+                thumbnail_path = await asyncio.to_thread(generate_3mf_thumbnail_file, file_path, thumbnails_dir)
+
         elif ext == ".gcode":
-            # Extract embedded thumbnail from gcode
+            # Extract embedded thumbnail from gcode, or render 3D extrusion preview.
             try:
                 thumbnail_data = extract_gcode_thumbnail(file_path)
                 if thumbnail_data:
@@ -1682,6 +1692,9 @@ async def upload_file(
                     thumbnail_path = str(thumb_path)
             except Exception as e:
                 logger.warning("Failed to extract gcode thumbnail: %s", e)
+
+            if thumbnail_path is None:
+                thumbnail_path = await asyncio.to_thread(generate_gcode_thumbnail_file, file_path, thumbnails_dir)
 
         elif ext.lower() in IMAGE_EXTENSIONS:
             # For image files, create a thumbnail from the image itself
@@ -1700,7 +1713,9 @@ async def upload_file(
             if generate_stl_thumbnails:
                 try:
                     if file_path.stat().st_size >= MIN_USABLE_STL_BYTES:
-                        thumbnail_path = generate_stl_thumbnail(file_path, thumbnails_dir)
+                        thumbnail_path = await asyncio.to_thread(
+                            generate_stl_thumbnail_with_fallback, file_path, thumbnails_dir
+                        )
                 except OSError:
                     pass
 
@@ -1949,6 +1964,11 @@ async def extract_zip_file(
                         except Exception as e:
                             logger.warning("Failed to parse 3MF from ZIP: %s", e)
 
+                        if thumbnail_path is None:
+                            thumbnail_path = await asyncio.to_thread(
+                                generate_3mf_thumbnail_file, file_path, thumbnails_dir
+                            )
+
                     elif ext == ".gcode":
                         try:
                             thumbnail_data = extract_gcode_thumbnail(file_path)
@@ -1963,6 +1983,11 @@ async def extract_zip_file(
                         except Exception as e:
                             logger.warning("Failed to extract gcode thumbnail from ZIP: %s", e)
 
+                        if thumbnail_path is None:
+                            thumbnail_path = await asyncio.to_thread(
+                                generate_gcode_thumbnail_file, file_path, thumbnails_dir
+                            )
+
                     elif ext.lower() in IMAGE_EXTENSIONS:
                         thumbnail_path = create_image_thumbnail(file_path, thumbnails_dir)
 
@@ -1976,7 +2001,9 @@ async def extract_zip_file(
                         # stub STLs would otherwise log one debug line per
                         # file via the empty-mesh branch in trimesh.load.
                         if generate_stl_thumbnails and file_size >= MIN_USABLE_STL_BYTES:
-                            thumbnail_path = generate_stl_thumbnail(file_path, thumbnails_dir)
+                            thumbnail_path = await asyncio.to_thread(
+                                generate_stl_thumbnail_with_fallback, file_path, thumbnails_dir
+                            )
 
                     # Create database entry (store relative paths for portability)
                     library_file = LibraryFile(
@@ -2069,7 +2096,7 @@ async def batch_generate_stl_thumbnails(
     results: list[BatchThumbnailResult] = []
 
     # Build query based on request
-    query = LibraryFile.active().where(LibraryFile.file_type.in_(("stl", "pdf")))
+    query = LibraryFile.active().where(LibraryFile.file_type.in_(SERVER_THUMBNAIL_FILE_TYPES))
 
     user, can_modify_all = auth_result
     if not can_modify_all:
@@ -2079,15 +2106,12 @@ async def batch_generate_stl_thumbnails(
         # Specific files
         query = query.where(LibraryFile.id.in_(request.file_ids))
     elif request.folder_id is not None:
-        # All STL/PDF files in a specific folder
+        # All matching files in a specific folder
         query = query.where(LibraryFile.folder_id == request.folder_id)
-        if not request.all_missing:
-            # If not specifically asking for missing thumbnails, get all
-            pass
-        else:
+        if request.all_missing:
             query = query.where(LibraryFile.thumbnail_path.is_(None))
     elif request.all_missing:
-        # All STL/PDF files without thumbnails
+        # All matching files without thumbnails
         query = query.where(LibraryFile.thumbnail_path.is_(None))
     else:
         # No criteria specified - return empty
@@ -2120,10 +2144,14 @@ async def batch_generate_stl_thumbnails(
             continue
 
         try:
-            if target_file.file_type == "pdf":
-                thumbnail_path = await asyncio.to_thread(generate_pdf_thumbnail, file_path, thumbnails_dir)
-            else:
-                thumbnail_path = generate_stl_thumbnail(file_path, thumbnails_dir)
+            thumbnail_path = await generate_thumbnail_for_library_item(
+                db,
+                target_file,
+                file_path,
+                thumbnails_dir,
+                can_modify_all=can_modify_all,
+                owner_id=(user.id if user else None),
+            )
 
             if thumbnail_path:
                 # Update database with relative path

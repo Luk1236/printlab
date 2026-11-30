@@ -34,6 +34,7 @@ from backend.app.api.routes.library_helpers import (
     _stored_file_path,
     _without_print_name,
     get_library_thumbnails_dir,
+    to_absolute_path,
     to_relative_path,
 )
 from backend.app.core.auth import (
@@ -1503,6 +1504,7 @@ async def slice_library_file_browser_result(
     danach ist unverändert. Synchron statt 202: die rechenlastige Arbeit ist
     erledigt, kein Job-Progress zu holen.
     """
+    from backend.app.services.library_thumbnail_service import resolve_source_thumbnail_png, save_png_thumbnail
     from backend.app.utils.gcode_container import build_gcode_3mf
 
     result_file = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
@@ -1516,12 +1518,25 @@ async def slice_library_file_browser_result(
         # die Vorschau beim Import — hier zählt die Quellenform für den Namen.
         raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
 
+    src_abs = to_absolute_path(lib_file.file_path) if lib_file.file_path else None
+    existing_thumb_abs = to_absolute_path(lib_file.thumbnail_path) if lib_file.thumbnail_path else None
+    thumb_png, generated_for_source = await asyncio.to_thread(
+        resolve_source_thumbnail_png,
+        src_abs,
+        existing_thumb_abs,
+        intake.gcode,
+    )
+    if thumb_png and generated_for_source and not lib_file.thumbnail_path:
+        saved_source_thumb = save_png_thumbnail(thumb_png, get_library_thumbnails_dir())
+        lib_file.thumbnail_path = to_relative_path(saved_source_thumb)
+
     container_bytes = build_gcode_3mf(
         intake.gcode,
         plate_number=intake.plate,
         print_time_seconds=intake.print_time_seconds,
         filament_used_g=[entry.model_dump() for entry in intake.filament_breakdown],
         bed_type=intake.bed_type,
+        thumbnail_png=thumb_png,
     )
     # Parse-Statistik-Spiegel: die Kernel-Stats sind beim Klienten; der Intake
     # trägt sie als SliceResult so, wie die Persistenz sie aus dem Sidecar liest.
@@ -1598,6 +1613,7 @@ async def persist_browser_slice_archive(
     archives.py, damit die Groessenbudget-Grenze der Route-Datei haelt.
     """
     from backend.app.api.routes.archives import _ensure_archive_visible
+    from backend.app.services.library_thumbnail_service import resolve_source_thumbnail_png
     from backend.app.utils.gcode_container import build_gcode_3mf
 
     archive = await db.get(PrintArchive, archive_id)
@@ -1610,12 +1626,23 @@ async def persist_browser_slice_archive(
     if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
         raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
 
+    src_rel = archive.source_3mf_path or archive.file_path
+    src_abs = to_absolute_path(src_rel) if src_rel else None
+    thumb_abs = to_absolute_path(archive.thumbnail_path) if archive.thumbnail_path else None
+    thumb_png, _ = await asyncio.to_thread(
+        resolve_source_thumbnail_png,
+        src_abs,
+        thumb_abs,
+        intake.gcode,
+    )
+
     container_bytes = build_gcode_3mf(
         intake.gcode,
         plate_number=intake.plate,
         print_time_seconds=intake.print_time_seconds,
         filament_used_g=[entry.model_dump() for entry in intake.filament_breakdown],
         bed_type=intake.bed_type,
+        thumbnail_png=thumb_png,
     )
     slice_result = SliceResult(
         content=container_bytes,

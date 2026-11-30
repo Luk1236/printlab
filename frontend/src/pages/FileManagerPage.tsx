@@ -84,6 +84,7 @@ import { LibraryFileDetailsModal } from '../components/LibraryFileDetailsModal';
 import { PurgeOldFilesModal } from '../components/PurgeOldFilesModal';
 import { useToast } from '../contexts/ToastContext';
 import { usePageFileDrop } from '../hooks/usePageFileDrop';
+import { hasServerThumbnail, useAutoLibraryThumbnails } from '../hooks/useAutoLibraryThumbnails';
 import { useAuth } from '../contexts/AuthContext';
 import { formatDuration, parseUTCDate, formatDate } from '../utils/date';
 import { formatFileSize } from '../utils/file';
@@ -193,13 +194,9 @@ function documentPreviewIcon(fileType: string) {
   return <Image className="w-4 h-4" />;
 }
 
-// Types the server renders a thumbnail for on request, STL through trimesh
-// and PDF through PDFium (#2976), so the per-file "Generate thumbnail" action
-// applies to them. Mirrors the file types batch_generate_stl_thumbnails in
-// routes/library.py selects.
-function hasServerThumbnail(fileType: string): boolean {
-  return fileType === 'stl' || fileType === 'pdf';
-}
+// `hasServerThumbnail` is imported from `../hooks/useAutoLibraryThumbnails`
+// so all printable/document types (stl, 3mf, gcode.3mf, gcode, pdf) stay in
+// lockstep with `batch_generate_stl_thumbnails` on the backend.
 
 // Type badge colours shared by the list row and the columns view. Sliced
 // output shares the gcode blue so users see at a glance that the file is
@@ -2129,6 +2126,20 @@ export function FileManagerPage() {
     },
     onError: (error: Error) => showToast(error.message, 'error'),
   });
+
+  const handleAutoThumbnailsUpdated = useCallback(
+    (fileIds: number[]) => {
+      const now = Date.now();
+      setThumbnailVersions((prev) => {
+        const next = { ...prev };
+        for (const id of fileIds) next[id] = now;
+        return next;
+      });
+      queryClient.invalidateQueries({ queryKey: ['library-files'] });
+    },
+    [queryClient],
+  );
+  useAutoLibraryThumbnails({ files, canModify, onThumbnailsUpdated: handleAutoThumbnailsUpdated });
 
   // The one way into a preview (#2976): the kebab entry, the action-strip
   // icon, a double-click on the card or row, and the toolbar button all end
