@@ -1883,6 +1883,7 @@ export function PrintModal({
                 archiveAmsMapping={archiveSlicerAmsMapping}
                 nozzleRackChoice={nozzleRackChoice}
                 onNozzleRackChoiceChange={setNozzleRackChoice}
+                printTimeSeconds={libraryFileDetails?.print_time_seconds ?? archiveDetails?.print_time_seconds ?? null}
               />
             )}
 
@@ -1919,6 +1920,7 @@ export function PrintModal({
                   onNozzleRackChoiceChange={(choice) =>
                     setNozzleRackChoiceByPlate((prev) => ({ ...prev, [plateId]: choice }))
                   }
+                  printTimeSeconds={plate?.print_time_seconds ?? null}
                 />
               );
             })}

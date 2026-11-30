@@ -83,7 +83,8 @@ import { useToast } from '../contexts/ToastContext';
 import { usePageFileDrop } from '../hooks/usePageFileDrop';
 import { hasServerThumbnail, useAutoLibraryThumbnails } from '../hooks/useAutoLibraryThumbnails';
 import { useAuth } from '../contexts/AuthContext';
-import { parseUTCDate, formatDate } from '../utils/date';
+import { formatDate, parseUTCDate } from '../utils/date';
+import { getCurrencySymbol } from '../utils/currency';
 import { formatFileSize } from '../utils/file';
 import { assignableProjects } from '../utils/projectTree';
 import { openInSlicer, resolveDesktopSlicer, type SlicerType } from '../utils/slicer';
@@ -3277,6 +3278,9 @@ export function FileManagerPage() {
                       isStackExpanded={isExpanded}
                       onToggleStack={opts?.stackedVariants ? () => toggleStackExpanded(stack.key) : undefined}
                       isNestedInStack={opts?.isNested}
+                      defaultFilamentCost={settings?.default_filament_cost}
+                      energyCostPerKwh={settings?.energy_cost_per_kwh}
+                      currencySymbol={getCurrencySymbol(settings?.currency || 'EUR')}
                     />
                   );
                   const cards = [

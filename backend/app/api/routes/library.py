@@ -3704,6 +3704,51 @@ async def delete_file_photo(
     return {"status": "deleted", "photos": library_file.photos or []}
 
 
+@router.post("/files/{file_id}/photos/{filename}/set-thumbnail")
+async def set_file_photo_as_thumbnail(
+    file_id: int,
+    filename: str,
+    db: AsyncSession = Depends(get_db),
+    auth_result: tuple[User | None, bool] = Depends(
+        require_ownership_permission(
+            Permission.LIBRARY_UPDATE_ALL,
+            Permission.LIBRARY_UPDATE_OWN,
+        )
+    ),
+):
+    """Promote an uploaded printed-result photo to the file's card thumbnail."""
+    user, can_modify_all = auth_result
+
+    result = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
+    library_file = result.scalar_one_or_none()
+
+    if not library_file:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    if not can_modify_all and library_file.created_by_id != user.id:
+        raise HTTPException(status_code=403, detail="You can only update your own files")
+
+    if not library_file.photos or filename not in library_file.photos:
+        raise HTTPException(status_code=404, detail="Photo not found")
+
+    try:
+        photo_path = safe_join_under(library_photos_dir(library_file.id), filename, http=False)
+    except PathTraversalError:
+        raise HTTPException(status_code=404, detail="Photo not found") from None
+
+    if not photo_path.is_file():
+        raise HTTPException(status_code=404, detail="Photo not found")
+
+    thumb_path = await asyncio.to_thread(create_image_thumbnail, photo_path, get_library_thumbnails_dir())
+    if not thumb_path:
+        raise HTTPException(status_code=500, detail="Failed to create thumbnail from photo")
+
+    library_file.thumbnail_path = to_relative_path(thumb_path)
+    await db.commit()
+
+    return {"status": "ok", "thumbnail_path": library_file.thumbnail_path}
+
+
 @router.get("/files/{file_id}/gcode")
 async def get_gcode(
     file_id: int,

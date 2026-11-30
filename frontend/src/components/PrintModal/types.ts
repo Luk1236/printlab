@@ -300,6 +300,8 @@ export interface FilamentMappingProps {
   nozzleRackChoice?: Record<number, number>;
   /** Called when a rack position is picked for a group. */
   onNozzleRackChoiceChange?: (choice: Record<number, number>) => void;
+  /** Optional print duration for including estimated electricity cost. */
+  printTimeSeconds?: number | null;
 }
 
 /**

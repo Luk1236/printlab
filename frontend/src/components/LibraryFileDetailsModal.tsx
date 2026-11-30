@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { X, Save, Link, Camera, Trash2, Loader2, Plus, ExternalLink, StickyNote } from 'lucide-react';
+import { X, Save, Link, Camera, Trash2, Loader2, Plus, ExternalLink, StickyNote, Star } from 'lucide-react';
 import { api } from '../api/client';
 import type { LibraryFileListItem } from '../api/client';
 import { Button } from './Button';
@@ -114,6 +114,16 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
       invalidate();
     } catch {
       showToast(t('fileManager.details.deleteFailed'), 'error');
+    }
+  };
+
+  const handleSetPhotoAsThumbnail = async (filename: string) => {
+    try {
+      await api.setLibraryFilePhotoAsThumbnail(file.id, filename);
+      invalidate();
+      showToast(t('fileManager.toast.thumbnailGenerated', 'Kartenbild aktualisiert'), 'success');
+    } catch {
+      showToast(t('fileManager.toast.failedToGenerateThumbnail', { error: 'Update failed' }), 'error');
     }
   };
 
@@ -268,15 +278,26 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
                     />
                   </button>
                   {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => handlePhotoDelete(filename)}
-                      className="absolute -top-1 -right-1 p-1 bg-red-500 rounded-full can-hover:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-                      title={t('fileManager.details.deletePhoto')}
-                      aria-label={t('fileManager.details.deletePhoto')}
-                    >
-                      <Trash2 className="w-3 h-3 text-white" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleSetPhotoAsThumbnail(filename)}
+                        className="absolute -bottom-1 -left-1 p-1 bg-bambu-green rounded-full can-hover:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                        title={t('fileManager.details.setAsThumbnail', 'Als Kartenbild setzen')}
+                        aria-label={t('fileManager.details.setAsThumbnail', 'Als Kartenbild setzen')}
+                      >
+                        <Star className="w-3 h-3 text-white" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePhotoDelete(filename)}
+                        className="absolute -top-1 -right-1 p-1 bg-red-500 rounded-full can-hover:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                        title={t('fileManager.details.deletePhoto')}
+                        aria-label={t('fileManager.details.deletePhoto')}
+                      >
+                        <Trash2 className="w-3 h-3 text-white" />
+                      </button>
+                    </>
                   )}
                 </div>
               ))}

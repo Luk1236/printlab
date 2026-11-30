@@ -32,6 +32,7 @@ import { hasServerThumbnail } from '../../hooks/useAutoLibraryThumbnails';
 import { formatDate, formatDuration } from '../../utils/date';
 import { formatFileSize } from '../../utils/file';
 import { isSliceableLibraryFile, isSlicedLibraryFile } from '../../utils/libraryFiles';
+import { estimatePrintCost, formatCostEstimate } from '../../utils/printCostEstimate';
 import {
   isImageType,
   isModelPreview,
@@ -96,6 +97,9 @@ export interface FileCardProps {
   isStackExpanded?: boolean;
   onToggleStack?: () => void;
   isNestedInStack?: boolean;
+  defaultFilamentCost?: number;
+  energyCostPerKwh?: number;
+  currencySymbol?: string;
 }
 
 export function FileCard({
@@ -126,6 +130,9 @@ export function FileCard({
   isStackExpanded,
   onToggleStack,
   isNestedInStack,
+  defaultFilamentCost,
+  energyCostPerKwh,
+  currencySymbol = '€',
 }: FileCardProps) {
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
 
@@ -227,6 +234,12 @@ export function FileCard({
   const dims = file.dimensions_mm;
   const exceedsBed = dims ? Math.max(dims.x, dims.y, dims.z) > DEFAULT_BED_LIMIT_MM : false;
   const variantTotal = stackedVariants?.length ?? 0;
+  const costEstimate = estimatePrintCost({
+    filamentGrams: file.filament_used_grams,
+    printTimeSeconds: file.print_time_seconds,
+    costPerKg: defaultFilamentCost,
+    energyCostPerKwh,
+  });
 
   return (
     <div
@@ -290,12 +303,20 @@ export function FileCard({
         <h3 className="text-sm font-medium text-white truncate" title={file.print_name || file.filename}>
           {file.print_name || file.filename}
         </h3>
-        <div className="flex items-center gap-3 mt-1 text-xs text-bambu-gray">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-xs text-bambu-gray">
           <span>{formatFileSize(file.file_size)}</span>
           {file.print_time_seconds && (
             <span className="flex items-center gap-1">
               <Clock className="w-3 h-3" />
               {formatDuration(file.print_time_seconds)}
+            </span>
+          )}
+          {costEstimate && (
+            <span
+              className="text-bambu-green font-medium"
+              title={`Material: ${formatCostEstimate(costEstimate.materialCost, currencySymbol)} · Strom: ${formatCostEstimate(costEstimate.energyCost, currencySymbol)}`}
+            >
+              {formatCostEstimate(costEstimate.totalCost, currencySymbol)}
             </span>
           )}
         </div>

@@ -100,6 +100,98 @@ export async function warmBrowserSlicer(): Promise<boolean> {
   }
 }
 
+export interface ModelTransform {
+  scalePercent: number;
+  rotateXDeg: number;
+  rotateYDeg: number;
+  rotateZDeg: number;
+}
+
+export const DEFAULT_MODEL_TRANSFORM: ModelTransform = {
+  scalePercent: 100,
+  rotateXDeg: 0,
+  rotateYDeg: 0,
+  rotateZDeg: 0,
+};
+
+/**
+ * Skaliert und dreht (X -> Y -> Z in Grad) und setzt das Modell danach
+ * X/Y-zentriert mit tiefstem Punkt auf z=0.
+ */
+export function transformAndCenterOnOrigin(
+  objects: LoadedObjectLike[],
+  transform?: Partial<ModelTransform>,
+): Float32Array {
+  const scalePct = Math.max(10, Math.min(400, transform?.scalePercent ?? 100));
+  const scale = scalePct / 100;
+  const rx = ((transform?.rotateXDeg ?? 0) * Math.PI) / 180;
+  const ry = ((transform?.rotateYDeg ?? 0) * Math.PI) / 180;
+  const rz = ((transform?.rotateZDeg ?? 0) * Math.PI) / 180;
+
+  const cosX = Math.cos(rx);
+  const sinX = Math.sin(rx);
+  const cosY = Math.cos(ry);
+  const sinY = Math.sin(ry);
+  const cosZ = Math.cos(rz);
+  const sinZ = Math.sin(rz);
+
+  const total = objects.reduce((sum, obj) => sum + obj.modelPos.length, 0);
+  const transformed = new Float32Array(total);
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+
+  let offset = 0;
+  for (const obj of objects) {
+    const pos = obj.modelPos;
+    for (let i = 0; i < pos.length; i += 3) {
+      let x = pos[i] * scale;
+      let y = pos[i + 1] * scale;
+      let z = pos[i + 2] * scale;
+
+      if (rx !== 0) {
+        const ny = y * cosX - z * sinX;
+        const nz = y * sinX + z * cosX;
+        y = ny;
+        z = nz;
+      }
+      if (ry !== 0) {
+        const nx = x * cosY + z * sinY;
+        const nz = -x * sinY + z * cosY;
+        x = nx;
+        z = nz;
+      }
+      if (rz !== 0) {
+        const nx = x * cosZ - y * sinZ;
+        const ny = x * sinZ + y * cosZ;
+        x = nx;
+        y = ny;
+      }
+
+      transformed[offset + i] = x;
+      transformed[offset + i + 1] = y;
+      transformed[offset + i + 2] = z;
+
+      if (x < min[0]) min[0] = x;
+      if (x > max[0]) max[0] = x;
+      if (y < min[1]) min[1] = y;
+      if (y > max[1]) max[1] = y;
+      if (z < min[2]) min[2] = z;
+      if (z > max[2]) max[2] = z;
+    }
+    offset += pos.length;
+  }
+
+  const centerX = (min[0] + max[0]) / 2;
+  const centerY = (min[1] + max[1]) / 2;
+  const zShift = min[2];
+  for (let i = 0; i < transformed.length; i += 3) {
+    transformed[i] -= centerX;
+    transformed[i + 1] -= centerY;
+    transformed[i + 2] -= zShift;
+  }
+  return transformed;
+}
+
 /**
  * Legt den Klotz um das X/Y-Bounding-Box-Zentrum auf den Ursprung und hebt
  * Z so, dass der tiefste Punkt auf z=0 sitzt. Der Kern sitzt das Modell
@@ -110,34 +202,7 @@ export async function warmBrowserSlicer(): Promise<boolean> {
  * Exportiert bewusst: die Unit-Tests prüfen die Normalisierung einzeln.
  */
 export function centeredOnOrigin(objects: LoadedObjectLike[]): Float32Array {
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (const obj of objects) {
-    const pos = obj.modelPos;
-    for (let i = 0; i < pos.length; i += 3) {
-      for (let axis = 0; axis < 3; axis++) {
-        const value = pos[i + axis];
-        if (value < min[axis]) min[axis] = value;
-        if (value > max[axis]) max[axis] = value;
-      }
-    }
-  }
-  const centerY = (min[1] + max[1]) / 2;
-  const centerX = (min[0] + max[0]) / 2;
-  const zShift = min[2];
-  const total = objects.reduce((sum, obj) => sum + obj.modelPos.length, 0);
-  const out = new Float32Array(total);
-  let offset = 0;
-  for (const obj of objects) {
-    const pos = obj.modelPos;
-    for (let i = 0; i < pos.length; i += 3) {
-      out[offset + i] = pos[i] - centerX;
-      out[offset + i + 1] = pos[i + 1] - centerY;
-      out[offset + i + 2] = pos[i + 2] - zShift;
-    }
-    offset += pos.length;
-  }
-  return out;
+  return transformAndCenterOnOrigin(objects);
 }
 
 /**
@@ -199,11 +264,15 @@ export function positionsToBinaryStl(positions: Float32Array, mirrorY = true): A
 }
 
 /** Datei (STL/OBJ/3MF/AMF/PLY) → Binär-STL für den Kern (siehe oben). */
-export async function prepareInput(fileName: string, source: ArrayBuffer | Blob): Promise<ArrayBuffer> {
+export async function prepareInput(
+  fileName: string,
+  source: ArrayBuffer | Blob,
+  transform?: Partial<ModelTransform>,
+): Promise<ArrayBuffer> {
   const { loadModel } = await import('three-slicer-viewer/loaders');
   const objects = (await loadModel(fileName, source)) as LoadedObjectLike[];
   if (objects.length === 0) throw new Error('model contains no triangles');
-  return positionsToBinaryStl(centeredOnOrigin(objects));
+  return positionsToBinaryStl(transformAndCenterOnOrigin(objects, transform));
 }
 
 /** Orca-Maps (+Dialog-Overrides) → Kern-Parameter. Dynamisch importiert, weil

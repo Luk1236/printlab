@@ -7,6 +7,7 @@ import type { SlotSpoolIdentity } from '../../api/client';
 import { useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { getGlobalTrayId, effectivePreferLowest, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
+import { estimatePrintCost } from '../../utils/printCostEstimate';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
 import { useFilamentLabels } from './useFilamentLabels';
@@ -34,8 +35,10 @@ export function FilamentMapping({
   archiveAmsMapping,
   nozzleRackChoice,
   onNozzleRackChoiceChange,
+  printTimeSeconds,
 }: FilamentMappingProps & { defaultExpanded?: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isDe = i18n.language?.toLowerCase().startsWith('de') ?? false;
   const queryClient = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
@@ -582,6 +585,39 @@ export function FilamentMapping({
                   </span>
                 )}
               </div>
+              {/* Spool remaining weight check with 1-click backup spool switch */}
+              {(() => {
+                const loadedId = item.loaded?.globalTrayId;
+                const remaining = loadedId != null ? trayRemainingWeightMap.get(loadedId) : null;
+                const needed = Math.round(item.used_grams * Math.max(1, quantity) * 10) / 10;
+                if (remaining == null || needed <= 0 || remaining >= needed) return null;
+                const neededType = (item.type || '').trim().toLowerCase();
+                const backup = loadedFilaments
+                  .filter((f) => f.globalTrayId !== loadedId)
+                  .map((f) => ({ f, rem: trayRemainingWeightMap.get(f.globalTrayId) ?? null }))
+                  .filter(({ f, rem }) => rem != null && rem >= needed && (f.type || '').trim().toLowerCase() === neededType)
+                  .sort((a, b) => (b.rem ?? 0) - (a.rem ?? 0))[0];
+                return (
+                  <div className="pl-5 flex flex-wrap items-center gap-2 text-[11px] text-amber-400">
+                    <span>
+                      {isDe
+                        ? `Nur ${remaining}g auf der Rolle (benötigt ${needed}g)`
+                        : `Only ${remaining}g left on spool (needs ${needed}g)`}
+                    </span>
+                    {backup && (
+                      <button
+                        type="button"
+                        onClick={() => handleSlotChange(slotId, String(backup.f.globalTrayId))}
+                        className="rounded border border-bambu-green/50 bg-bambu-green/15 px-1.5 py-0.5 text-[10px] font-medium text-bambu-green hover:bg-bambu-green/25"
+                      >
+                        {isDe
+                          ? `Auf ${backup.f.label} wechseln (${backup.rem}g)`
+                          : `Switch to ${backup.f.label} (${backup.rem}g)`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
               {/* Force Color Match checkbox — matches FilamentOverride's layout. */}
               {canForceMatch && (
                 <label className="inline-flex items-center gap-1.5 text-xs text-bambu-gray cursor-pointer select-none pl-5">
@@ -598,19 +634,36 @@ export function FilamentMapping({
             </div>
             );
           })}
-          <div className="text-xs text-bambu-gray">
-            {t('printModal.totalCost')}{' '}
-            <span className="text-white">
-              {totalCost > 0 || hasAnyCost ? `${currencySymbol}${totalCost.toFixed(2)}` : 'N/A'}
-            </span>
-            {quantity > 1 && totalCost > 0 && (
-              <span className="ml-2">
-                {t('printModal.totalCostForQuantity', 'total: {{cost}}', {
-                  cost: `${currencySymbol}${budgetCheckCost.toFixed(2)}`,
-                })}
-              </span>
-            )}
-          </div>
+          {(() => {
+            const energyEstimate = estimatePrintCost({
+              printTimeSeconds:
+                printTimeSeconds != null ? printTimeSeconds * Math.max(1, quantity) : null,
+              energyCostPerKwh: settings?.energy_cost_per_kwh,
+            });
+            return (
+              <div className="text-xs text-bambu-gray flex flex-wrap items-center gap-x-2">
+                <span>
+                  {t('printModal.totalCost')}{' '}
+                  <span className="text-white">
+                    {totalCost > 0 || hasAnyCost ? `${currencySymbol}${totalCost.toFixed(2)}` : 'N/A'}
+                  </span>
+                </span>
+                {quantity > 1 && totalCost > 0 && (
+                  <span>
+                    {t('printModal.totalCostForQuantity', 'total: {{cost}}', {
+                      cost: `${currencySymbol}${budgetCheckCost.toFixed(2)}`,
+                    })}
+                  </span>
+                )}
+                {energyEstimate && energyEstimate.energyCost > 0 && (
+                  <span className="text-bambu-gray/90">
+                    (+ ~{currencySymbol}
+                    {energyEstimate.energyCost.toFixed(2)} {isDe ? 'Strom' : 'electricity'})
+                  </span>
+                )}
+              </div>
+            );
+          })()}
           {isBudgetInsufficient && (
             <p className="text-xs text-red-400 mt-2">
               {t('printModal.insufficientBudget', 'Insufficient budget for this cost center.')}

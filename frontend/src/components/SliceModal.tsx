@@ -19,8 +19,10 @@ import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { resolveEngine } from '../lib/sliceEngines';
+import { DEFAULT_MODEL_TRANSFORM, type ModelTransform } from '../lib/browserSlice';
 import type { QuickPresetId } from '../lib/slicerQuickPresets';
 import { PlatePickerModal } from './PlatePickerModal';
+import { BrowserModelTransformBar } from './slicer/BrowserModelTransformBar';
 import { SlicerQuickPresetsBar } from './slicer/SlicerQuickPresetsBar';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
 import type { DesignOverride, PlateFilament } from '../types/plates';
@@ -300,6 +302,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
   const [serializedProcessOverrides, setSerializedProcessOverrides] = useState<Record<string, string | string[]>>({});
   const [activeQuickPreset, setActiveQuickPreset] = useState<QuickPresetId | null>(null);
   const [engineOverride, setEngineOverride] = useState<'browser' | 'sidecar' | null>(null);
+  const [modelTransform, setModelTransform] = useState<ModelTransform>(DEFAULT_MODEL_TRANSFORM);
   const [settingsExpanded, setSettingsExpanded] = useState(false);
   // Wide enough for the two-column layout, where the panel has a column to
   // itself and so is always open. The disclosure only exists for the narrow
@@ -730,7 +733,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
         : isLibrary
           ? await api.getLibraryFileBytes(source.id)
           : await api.getArchiveFileBytes(source.id);
-      const stl = await prepareInput(usePlateStl ? 'plate.stl' : source.filename, bytes);
+      const stl = await prepareInput(usePlateStl ? 'plate.stl' : source.filename, bytes, modelTransform);
       const mergedOverrides: Record<string, unknown> = {
         ...(!useEmbedded && Object.keys(serializedProcessOverrides).length > 0
           ? serializedProcessOverrides
@@ -1276,6 +1279,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
                     made the dialog look like it had lost a feature whenever
                     the toggle was flipped. */}
                 <div className="mt-4 lg:mt-0 min-w-0">
+                  {isBrowserEngine && (
+                    <BrowserModelTransformBar
+                      value={modelTransform}
+                      disabled={isEnqueuing}
+                      onChange={setModelTransform}
+                    />
+                  )}
                   <SlicerQuickPresetsBar
                     activePresetId={activeQuickPreset}
                     disabled={isEnqueuing || useEmbedded}

@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { positionsToBinaryStl, centeredOnOrigin, buildKernelParams } from '../../lib/browserSlice';
+import { positionsToBinaryStl, centeredOnOrigin, buildKernelParams, transformAndCenterOnOrigin } from '../../lib/browserSlice';
 
 describe('positionsToBinaryStl', () => {
   const cube = new Float32Array([
@@ -98,5 +98,31 @@ describe('buildKernelParams', () => {
       overrides: { layer_height: 0.32 },
     });
     expect(params.layer_height).toBe(0.32);
+  });
+});
+
+describe('transformAndCenterOnOrigin', () => {
+  it('scales coordinates and rotates 90 degrees around X while keeping Z min at 0', () => {
+    const bar = new Float32Array([
+      0, 0, 0,
+      10, 0, 0,
+      10, 20, 5,
+    ]);
+    const scaled = transformAndCenterOnOrigin([{ name: 'bar', modelPos: bar }], { scalePercent: 200 });
+    const xs = [scaled[0], scaled[3], scaled[6]];
+    const ys = [scaled[1], scaled[4], scaled[7]];
+    const zs = [scaled[2], scaled[5], scaled[8]];
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(20, 4);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(40, 4);
+    expect(Math.min(...zs)).toBeCloseTo(0, 4);
+    expect(Math.max(...zs)).toBeCloseTo(10, 4);
+
+    const rotX = transformAndCenterOnOrigin([{ name: 'bar', modelPos: bar }], { rotateXDeg: 90 });
+    const rys = [rotX[1], rotX[4], rotX[7]];
+    const rzs = [rotX[2], rotX[5], rotX[8]];
+    // After 90 deg around X, original Y(20) and Z(5) extents swap.
+    expect(Math.max(...rys) - Math.min(...rys)).toBeCloseTo(5, 4);
+    expect(Math.min(...rzs)).toBeCloseTo(0, 4);
+    expect(Math.max(...rzs)).toBeCloseTo(20, 4);
   });
 });

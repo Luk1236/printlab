@@ -3671,6 +3671,11 @@ export const api = {
     request<{ status: string; photos: string[] }>(`/library/files/${fileId}/photos/${encodeURIComponent(filename)}`, {
       method: 'DELETE',
     }),
+  setLibraryFilePhotoAsThumbnail: (fileId: number, filename: string) =>
+    request<{ status: string; thumbnail_path: string }>(
+      `/library/files/${fileId}/photos/${encodeURIComponent(filename)}/set-thumbnail`,
+      { method: 'POST' },
+    ),
   getLibraryFileGcodeUrl: (id: number) => `${API_BASE}/library/files/${id}/gcode`,
   moveLibraryFiles: (fileIds: number[], folderId: number | null) =>
     request<{ status: string; moved: number }>('/library/files/move', {

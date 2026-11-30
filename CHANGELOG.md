@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.68 (30.11.2026) — Spulen-Restprüfung, Druckkosten-Vorschau, Browser-Slicer 3D-Transform & Foto-Cover (Welle 1)
+
+- **Druckstart-Sicherheit & Kostenblick (Paket 1)**:
+  - **Spulen-Restwarnung + 1-Klick-Ersatzspule** in `PrintModal/FilamentMapping.tsx`: warnt direkt unter jedem Slot, wenn der bekannte Restbestand kleiner als der Druckbedarf ist, und bietet automatisch einen 1-Klick-Wechsel auf die vollste passende AMS-Ersatzspule an.
+  - **Material- + Stromkosten-Vorschau (`~€ X.XX`)**: neuer Dienst [`printCostEstimate.ts`](frontend/src/utils/printCostEstimate.ts) berechnet Material- + geschätzte Stromkosten direkt auf den Dateikarten (`FileManagerCard.tsx`) sowie ergänzend neben den Filamentkosten in `PrintModal`.
+  - **CI-Testfix**: `FileManagerPage.test.tsx` (`.gcode.3mf` enthält nun *„Generate Thumbnail“*) angepasst.
+- **Browser-Slicer 3.0 & Objektbild per Foto (Paket 2)**:
+  - **3D-Skalierung (`10–400 %`) & 90°-Drehung (X/Y/Z)** direkt vor dem Slicen im Browser (`transformAndCenterOnOrigin` in `browserSlice.ts`, UI-Leiste [`BrowserModelTransformBar.tsx`](frontend/src/components/slicer/BrowserModelTransformBar.tsx) in `SliceModal.tsx`).
+  - **Hochgeladenes Druckfoto als Kartenbild setzen**: neuer Endpunkt `POST /api/v1/library/files/{id}/photos/{filename}/set-thumbnail` (`library.py`) plus Stern-Button direkt auf den hochgeladenen Fotos in `LibraryFileDetailsModal.tsx`.
+
 ## v2.0.67 (30.11.2026) — Objektmaße & Stapel-Ansicht, Browser-Slicer 2.0 (Multi-Platten/Presets/Direkt-Druck) & CI/Lint-Fixes
 
 - **Dateiverwaltung-Upgrade** (`FileManagerCard.tsx`, `libraryGrouping.ts`, `library_thumbnail_service.py`, `schemas/library.py`, `library.py`):
