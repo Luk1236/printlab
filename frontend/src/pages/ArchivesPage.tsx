@@ -84,7 +84,8 @@ import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
 import { UploadModal } from '../components/UploadModal';
 import { PurgeArchivesModal } from '../components/PurgeArchivesModal';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { EditArchiveModal, FAILURE_REASON_KEYS } from '../components/EditArchiveModal';
+import { EditArchiveModal } from '../components/EditArchiveModal';
+import { EditLogEntryModal } from '../components/archives/EditLogEntryModal';
 import { PrintLogModal } from '../components/PrintLogModal';
 import { ColumnConfigModal, type ColumnConfig } from '../components/ColumnConfigModal';
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
@@ -3508,90 +3509,17 @@ export function ArchivesPage() {
           vocabularies so the dropdown stays in lockstep with the
           Archive Edit modal — backend validates against the same list. */}
       {editingLogEntry !== null && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-          onClick={() => setEditingLogEntry(null)}
-        >
-          <div
-            className="bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg w-full max-w-md mx-4 p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-lg font-semibold text-white mb-4">
-              {t('archives.log.editEntryTitle')}
-            </h3>
-            <p className="text-xs text-bambu-gray mb-4">
-              {t('archives.log.editEntryDescription')}
-            </p>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm text-bambu-gray mb-1">
-                  {t('editArchive.status')}
-                </label>
-                <select
-                  value={editingLogStatus}
-                  onChange={(e) => setEditingLogStatus(e.target.value)}
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded text-white text-sm focus:border-bambu-green focus:outline-none"
-                >
-                  <option value="completed">{t('archives.log.statuses.completed', { defaultValue: 'completed' })}</option>
-                  <option value="failed">{t('archives.log.statuses.failed', { defaultValue: 'failed' })}</option>
-                  <option value="stopped">{t('archives.log.statuses.stopped', { defaultValue: 'stopped' })}</option>
-                  <option value="cancelled">{t('archives.log.statuses.cancelled', { defaultValue: 'cancelled' })}</option>
-                  <option value="skipped">{t('archives.log.statuses.skipped', { defaultValue: 'skipped' })}</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm text-bambu-gray mb-1">
-                  {t('editArchive.failureReason')}
-                </label>
-                <select
-                  value={editingLogFailureReason}
-                  onChange={(e) => setEditingLogFailureReason(e.target.value)}
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded text-white text-sm focus:border-bambu-green focus:outline-none"
-                >
-                  <option value="">{t('editArchive.selectReason')}</option>
-                  {FAILURE_REASON_KEYS.map((key) => (
-                    <option key={key} value={key}>
-                      {t(`editArchive.failureReasons.${key}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 mt-6">
-              <Button
-                variant="secondary"
-                onClick={() => setEditingLogEntry(null)}
-              >
-                {t('common.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  const body: { failure_reason?: string | null; status?: string } = {};
-                  // Send failure_reason only if it changed — empty string
-                  // clears the classification (backend stores it as NULL).
-                  if (editingLogFailureReason !== (editingLogEntry.failure_reason || '')) {
-                    body.failure_reason = editingLogFailureReason || null;
-                  }
-                  if (editingLogStatus !== editingLogEntry.status) {
-                    body.status = editingLogStatus;
-                  }
-                  if (Object.keys(body).length === 0) {
-                    setEditingLogEntry(null);
-                    return;
-                  }
-                  updateLogEntryMutation.mutate({ id: editingLogEntry.id, body });
-                }}
-                disabled={updateLogEntryMutation.isPending}
-              >
-                {updateLogEntryMutation.isPending ? t('editArchive.saving') : t('common.save')}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <EditLogEntryModal
+          status={editingLogStatus}
+          originalStatus={editingLogEntry.status}
+          failureReason={editingLogFailureReason}
+          originalFailureReason={editingLogEntry.failure_reason || ''}
+          isSaving={updateLogEntryMutation.isPending}
+          onStatusChange={setEditingLogStatus}
+          onFailureReasonChange={setEditingLogFailureReason}
+          onClose={() => setEditingLogEntry(null)}
+          onSave={(body) => updateLogEntryMutation.mutate({ id: editingLogEntry.id, body })}
+        />
       )}
     </div>
   );

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Activity, Camera, Cpu, Trash2, Upload, Zap } from 'lucide-react';
+import { Activity, Camera, Cpu, Download, Trash2, Upload, Zap } from 'lucide-react';
 import { API_BASE, getAuthToken, request } from '../../api/core';
 import { Button } from '../Button';
 import { Card, CardContent } from '../Card';
@@ -65,6 +65,37 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [selectedPrinterId, setSelectedPrinterId] = useState<number>(0);
   const [livePreview, setLivePreview] = useState<LiveScreenResult | null>(null);
+  const [showUrlInstall, setShowUrlInstall] = useState(false);
+  const [modelUrl, setModelUrl] = useState('');
+  const [modelSha256, setModelSha256] = useState('');
+
+  const catalogQuery = useQuery<{
+    models: Array<{ id: string; name: string; default_url: string; sha256: string | null }>;
+  }>({
+    queryKey: ['edge-vision-catalog'],
+    queryFn: () => request('/error-help/edge/models/catalog'),
+    enabled: showUrlInstall,
+    staleTime: 60000,
+  });
+
+  const installUrlMutation = useMutation({
+    mutationFn: () =>
+      request('/error-help/edge/model/install', {
+        method: 'POST',
+        body: JSON.stringify({
+          url: modelUrl,
+          expected_sha256: modelSha256.trim() || null,
+        }),
+      }),
+    onSuccess: () => {
+      showToast(isDe ? 'ONNX-Modell per HTTPS installiert' : 'ONNX model installed from URL', 'success');
+      setShowUrlInstall(false);
+      queryClient.invalidateQueries({ queryKey: ['edge-vision-status'] });
+    },
+    onError: (err: unknown) => {
+      showToast(err instanceof Error ? err.message : 'Installation fehlgeschlagen', 'error');
+    },
+  });
 
   const edgeQuery = useQuery<EdgeStatus>({
     queryKey: ['edge-vision-status'],
@@ -290,6 +321,10 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
                   <Upload className="w-3.5 h-3.5" />
                   ONNX-Modell laden
                 </Button>
+                <Button size="sm" variant="secondary" onClick={() => setShowUrlInstall((v) => !v)}>
+                  <Download className="w-3.5 h-3.5" />
+                  {isDe ? 'Per URL installieren' : 'Install from URL'}
+                </Button>
                 {status?.onnx_model_present && (
                   <Button
                     size="sm"
@@ -326,6 +361,52 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
             )}
           </div>
         </div>
+
+        {showUrlInstall && canConfigure && (
+          <div className="p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary space-y-2.5 text-xs">
+            <div className="flex flex-wrap gap-1.5">
+              {(catalogQuery.data?.models ?? []).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setModelUrl(preset.default_url);
+                    setModelSha256(preset.sha256 ?? '');
+                  }}
+                  className="px-2 py-1 rounded bg-bambu-dark-secondary hover:bg-bambu-dark-tertiary border border-bambu-dark-tertiary text-gray-200 transition"
+                >
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="url"
+                value={modelUrl}
+                onChange={(e) => setModelUrl(e.target.value)}
+                placeholder="https://.../spaghetti.onnx"
+                className="sm:col-span-2 rounded bg-bambu-dark-secondary border border-bambu-dark-tertiary px-2.5 py-1.5 text-white"
+              />
+              <input
+                type="text"
+                value={modelSha256}
+                onChange={(e) => setModelSha256(e.target.value)}
+                placeholder="SHA-256 (optional, 64 Hex)"
+                className="rounded bg-bambu-dark-secondary border border-bambu-dark-tertiary px-2.5 py-1.5 text-white font-mono"
+              />
+            </div>
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                disabled={!modelUrl.trim() || installUrlMutation.isPending}
+                onClick={() => installUrlMutation.mutate()}
+              >
+                <Download className="w-3.5 h-3.5" />
+                {isDe ? 'Modell herunterladen & aktivieren' : 'Download & activate model'}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {livePreview && (
           <div className="p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary space-y-2 text-xs">

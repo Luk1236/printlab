@@ -19,7 +19,7 @@ LIMITS = {
     "backend/app/services/bambu_mqtt.py": 7300,
     "backend/app/core/database.py": 6350,
     "backend/app/api/routes/library.py": 4200,
-    "backend/app/api/routes/archives.py": 5525,
+    "backend/app/api/routes/archives.py": 5325,
     "backend/app/api/routes/printers.py": 4800,
     "backend/app/api/routes/inventory.py": 3200,
     "backend/app/services/notification_service.py": 3000,
@@ -31,11 +31,11 @@ LIMITS = {
     "frontend/src/api/types.ts": 400,
     "frontend/src/api/endpoints.ts": 3975,
     "frontend/src/pages/SettingsPage.tsx": 6000,
-    "frontend/src/pages/ArchivesPage.tsx": 3750,
+    "frontend/src/pages/ArchivesPage.tsx": 3600,
     "frontend/src/pages/FileManagerPage.tsx": 4050,
     "frontend/src/pages/QueuePage.tsx": 2750,
     "frontend/src/pages/InventoryPage.tsx": 3267,
-    "frontend/src/pages/ProfilesPage.tsx": 3075,
+    "frontend/src/pages/ProfilesPage.tsx": 2850,
 }
 
 

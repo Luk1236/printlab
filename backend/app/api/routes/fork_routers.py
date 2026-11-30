@@ -43,6 +43,7 @@ from backend.app.api.routes import (
     plugins_route,
     push,
     quality,
+    queue_precheck_route,
     quote,
     quote_queue,
     quote_share,
@@ -117,3 +118,4 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     app.include_router(external_printers_route.router, prefix=prefix)
     app.include_router(plugins_route.router, prefix=prefix)
     app.include_router(energy_tariff_route.router, prefix=prefix)
+    app.include_router(queue_precheck_route.router, prefix=prefix)

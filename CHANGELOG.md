@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.64 (30.11.2026) — ONNX-Modell-Katalog & Installer, Smart-Material-Precheck, Mobile-App & Dateibudget-Schnitte (Paket 3)
+
+- **ONNX Spaghetti-Modell-Katalog & HTTPS/SHA-256 Installer (Paket 3A)**: `edge_vision_pipeline.py` ergänzt kuratierten Modell-Katalog (`get_onnx_model_catalog()`) und `install_onnx_model_from_url(...)` mit Public-HTTPS-SSRF-Prüfung, Limit `MAX_ONNX_MODEL_BYTES` und SHA-256-Verifizierung; Endpunkte `GET /api/v1/error-help/edge/models/catalog` & `POST /api/v1/error-help/edge/model/install` plus Preset/URL-Panel in `EdgeVisionCard.tsx`.
+- **Intelligente Warteschlangen-Materialprüfung & Nachbestell-CSV (Paket 3B)**: neuer Dienst `queue_material_precheck.py` + Router `queue_precheck_route.py` (`GET /api/v1/queue-precheck`, `GET /api/v1/queue-precheck/reorder.csv` mit Formel-Injektionsschutz) prüft benötigte Filament-Gramm aller offenen Queue-Jobs gegen aktive Spulenbestände; Live-Banner `QueueMaterialPrecheckBanner.tsx` in `QueuePage.tsx`.
+- **Mobile-App-Grundlage Android/iOS (Paket 3C)**: `frontend/capacitor.config.ts` (`de.printlab.app`, HTTPS/Push/SplashScreen) + deutschsprachige Bau- und Tailscale-Anleitung in `docs/MOBILE-APP.md`.
+- **Dateigrößen-Budgets weiter abgesenkt (Paket 3D)**: `archive_project_page.py` aus `archives.py` (`5525 -> 5325`), `EditLogEntryModal.tsx` aus `ArchivesPage.tsx` (`3750 -> 3600`) sowie `TemplatesModal.tsx` + `templateStorage.ts` aus `ProfilesPage.tsx` (`3075 -> 2850`) ausgelagert; alle 305 Backend-Tests, Budgets & 15/15 i18n-Lokales grün.
+
 ## v2.0.63 (30.11.2026) — CI-Sicherheitswächter, Obico-Token-Verschlüsselung, Stromtarif-Scheduler/UI, Kundenanfragen-Postfach & Shop-Tracking-Sync
 
 - **CI-Sicherheits-Backstops geschlossen (Paket 1)**: `archive_design_files.py` auf `safe_join_under(...)` umgestellt, alle neuen URL-Felder (`ExternalPrinterCreate.base_url`, `HookCreateRequest.url`, `OrderSyncTrackingRequest.shop_url`, `BridgeConfigUpdate.shop_tracking_url`, `OrderShipRequest.tracking_url`) im SSRF-Wächter klassifiziert und öffentliche Portal-/Etsy-Routen dokumentiert.

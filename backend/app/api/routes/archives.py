@@ -46,9 +46,14 @@ from backend.app.services.archive_design_files import (
     save_f3d_file,
     save_source_3mf_file,
 )
+from backend.app.services.archive_project_page import (
+    extract_archive_filament_requirements,
+    read_project_page_data,
+    read_project_page_image,
+    update_project_page_data,
+)
 from backend.app.services.bambu_ftp import ftps_handshake_blocked, list_files_result_async
 from backend.app.services.design_settings import overrides_from_config
-from backend.app.services.filament_requirements import annotate_rack_groups
 from backend.app.services.print_confirmation import (
     is_one_tap_request,
     is_unattended_fetch,
@@ -67,10 +72,7 @@ from backend.app.utils.archive_paths import archive_photos_dir, find_archive_pho
 from backend.app.utils.http import build_content_disposition, download_error_response, safe_download_filename
 from backend.app.utils.threemf_tools import (
     default_plate_gcode_name,
-    expand_to_project_slots,
     extract_embedded_presets_from_3mf,
-    extract_nozzle_mapping_from_3mf,
-    extract_project_filaments_from_3mf,
     names_carry_gcode,
     select_plate_gcode_name,
 )
@@ -4613,53 +4615,6 @@ async def get_plate_thumbnail(
     raise HTTPException(404, f"Thumbnail for plate {plate_index} not found")
 
 
-async def _try_preview_slice_filaments(
-    db: AsyncSession,
-    *,
-    kind: str,
-    source_id: int,
-    plate_id: int,
-    file_path: Path,
-    request_id: str | None = None,
-) -> list[dict] | None:
-    """Run a preview slice via the user's configured sidecar so the filament
-    list endpoint can return real per-plate filaments for unsliced project
-    files. Returns ``None`` on any failure — the caller falls back to the
-    painted-face heuristic. ``request_id`` flows through to the sidecar
-    for live progress on the SliceModal's inline spinner + toast.
-    """
-    from backend.app.api.routes.settings import get_setting
-    from backend.app.services.slice_preview import get_preview_filaments
-    from backend.app.services.slicer_api import get_stall_timeout_seconds
-
-    preferred = (await get_setting(db, "preferred_slicer")) or "bambu_studio"
-    if preferred == "orcaslicer":
-        configured = await get_setting(db, "orcaslicer_api_url")
-        api_url = (configured or settings.slicer_api_url).strip()
-    elif preferred == "bambu_studio":
-        configured = await get_setting(db, "bambu_studio_api_url")
-        api_url = (configured or settings.bambu_studio_api_url).strip()
-    else:
-        return None
-    if not api_url:
-        return None
-
-    try:
-        file_bytes = file_path.read_bytes()
-    except OSError:
-        return None
-    return await get_preview_filaments(
-        kind=kind,
-        source_id=source_id,
-        plate_id=plate_id,
-        file_bytes=file_bytes,
-        file_name=file_path.name,
-        api_url=api_url,
-        request_id=request_id,
-        timeout_seconds=await get_stall_timeout_seconds(db),
-    )
-
-
 @router.get("/{archive_id}/filament-requirements")
 async def get_filament_requirements(
     archive_id: int,
@@ -4674,162 +4629,19 @@ async def get_filament_requirements(
         )
     ),
 ):
-    """Get filament requirements from the archived 3MF file.
-
-    Returns the filaments used in this print with their slot IDs, types, colors,
-    and usage amounts. This can be compared with current AMS state before reprinting.
-
-    Args:
-        archive_id: The archive ID
-        plate_id: Optional plate index to filter filaments for (for multi-plate files)
-    """
-    import defusedxml.ElementTree as ET
-
+    """Get filament requirements from the archived 3MF file."""
     user, can_read_all = auth_result
     service = ArchiveService(db)
     archive = _ensure_archive_visible(await service.get_archive(archive_id), user, can_read_all)
-
-    file_path = settings.base_dir / archive.file_path
-    if not file_path.is_file():
-        raise HTTPException(404, "Archive file not found")
-
-    filaments = []
-
-    try:
-        with zipfile.ZipFile(file_path, "r") as zf:
-            # Parse slice_info.config for filament requirements
-            if "Metadata/slice_info.config" in zf.namelist():
-                content = read_member(zf, "Metadata/slice_info.config").decode()
-                root = ET.fromstring(content)
-
-                # If plate_id is specified, find filaments for that specific plate
-                if plate_id is not None:
-                    # Find the plate element with matching index
-                    for plate_elem in root.findall(".//plate"):
-                        plate_index = None
-                        for meta in plate_elem.findall("metadata"):
-                            if meta.get("key") == "index":
-                                try:
-                                    plate_index = int(meta.get("value", "0"))
-                                except ValueError:
-                                    pass  # Skip plate with non-numeric index metadata
-                                break
-
-                        if plate_index == plate_id:
-                            # Extract filaments from this plate element
-                            for filament_elem in plate_elem.findall("filament"):
-                                filament_id = filament_elem.get("id")
-                                filament_type = filament_elem.get("type", "")
-                                filament_color = filament_elem.get("color", "")
-                                used_g = filament_elem.get("used_g", "0")
-                                used_m = filament_elem.get("used_m", "0")
-
-                                tray_info_idx = filament_elem.get("tray_info_idx", "")
-
-                                try:
-                                    used_grams = float(used_g)
-                                except (ValueError, TypeError):
-                                    used_grams = 0
-
-                                if used_grams > 0 and filament_id:
-                                    filaments.append(
-                                        {
-                                            "slot_id": int(filament_id),
-                                            "type": filament_type,
-                                            "color": filament_color,
-                                            "used_grams": round(used_grams, 1),
-                                            "used_meters": float(used_m) if used_m else 0,
-                                            "tray_info_idx": tray_info_idx,
-                                            "used_in_plate": True,
-                                        }
-                                    )
-                            break
-                else:
-                    # No plate_id specified - extract all filaments with used_g > 0
-                    # This is the legacy behavior for single-plate files
-                    for filament_elem in root.findall(".//filament"):
-                        filament_id = filament_elem.get("id")
-                        filament_type = filament_elem.get("type", "")
-                        filament_color = filament_elem.get("color", "")
-                        used_g = filament_elem.get("used_g", "0")
-                        used_m = filament_elem.get("used_m", "0")
-
-                        tray_info_idx = filament_elem.get("tray_info_idx", "")
-
-                        # Only include filaments that are actually used
-                        try:
-                            used_grams = float(used_g)
-                        except (ValueError, TypeError):
-                            used_grams = 0
-
-                        if used_grams > 0 and filament_id:
-                            filaments.append(
-                                {
-                                    "slot_id": int(filament_id),
-                                    "type": filament_type,
-                                    "color": filament_color,
-                                    "used_grams": round(used_grams, 1),
-                                    "used_meters": float(used_m) if used_m else 0,
-                                    "tray_info_idx": tray_info_idx,
-                                    "used_in_plate": True,
-                                }
-                            )
-
-            # Re-slicing a source that already carries slice_info (#2712).
-            # See library.py for the full rationale: the slice modal's list is
-            # positional, so a source using only slot 4 must still present
-            # four slots or the pick lands on slot 1. The print path keeps the
-            # used-only list it depends on.
-            if full_slots and filaments:
-                filaments = expand_to_project_slots(zf, filaments)
-
-            # Unsliced project files: see library.py for full rationale.
-            # Return the FULL project_settings.config slot list with a
-            # used_in_plate flag derived from the preview slice; the
-            # CLI needs every slot pre-filled to avoid silent default
-            # substitution.
-            if not filaments:
-                project_filaments = extract_project_filaments_from_3mf(zf)
-                used_slot_ids: set[int] = set()
-                if project_filaments and plate_id is not None:
-                    preview = await _try_preview_slice_filaments(
-                        db,
-                        kind="archive",
-                        source_id=archive_id,
-                        plate_id=plate_id,
-                        file_path=file_path,
-                        request_id=request_id,
-                    )
-                    if preview is not None:
-                        used_slot_ids = {f["slot_id"] for f in preview}
-                fallback_all_used = not used_slot_ids
-                for f in project_filaments:
-                    f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids
-                filaments = project_filaments
-
-            # Sort by slot ID
-            filaments.sort(key=lambda x: x["slot_id"])
-
-            # Enrich with nozzle mapping for dual-nozzle printers
-            nozzle_mapping = extract_nozzle_mapping_from_3mf(zf)
-            if nozzle_mapping:
-                for filament in filaments:
-                    filament["nozzle_id"] = nozzle_mapping.get(filament["slot_id"])
-
-            # Nozzle-rack machines (#1784): the print dialog offers a rack
-            # position per filament group, which needs the group table as well
-            # as the carriage above.
-            annotate_rack_groups(filaments, file_path, plate_id)
-
-    except Exception as e:
-        logger.warning("Failed to parse filament requirements from archive %s: %s", archive_id, e)
-
-    return {
-        "archive_id": archive_id,
-        "filename": archive.filename,
-        "plate_id": plate_id,
-        "filaments": filaments,
-    }
+    return await extract_archive_filament_requirements(
+        archive,
+        archive_id=archive_id,
+        plate_id=plate_id,
+        request_id=request_id,
+        full_slots=full_slots,
+        db=db,
+        app_settings=settings,
+    )
 
 
 @router.post("/{archive_id}/slice", status_code=202)
@@ -4995,20 +4807,11 @@ async def get_project_page(
 ):
     """Get the project page data from the 3MF file."""
     from backend.app.schemas.archive import ProjectPageResponse
-    from backend.app.services.archive import ProjectPageParser
 
     user, can_read_all = auth_result
     service = ArchiveService(db)
     archive = _ensure_archive_visible(await service.get_archive(archive_id), user, can_read_all)
-
-    file_path = settings.base_dir / archive.file_path
-    if not file_path.is_file():
-        raise HTTPException(404, "Archive file not found")
-
-    parser = ProjectPageParser(file_path)
-    data = parser.parse(archive_id)
-
-    return ProjectPageResponse(**data)
+    return ProjectPageResponse(**read_project_page_data(archive, archive_id, settings.base_dir))
 
 
 @router.patch("/{archive_id}/project-page")
@@ -5024,25 +4827,10 @@ async def update_project_page(
     ),
 ):
     """Update project page metadata in the 3MF file."""
-    from backend.app.services.archive import ProjectPageParser
-
     user, can_modify_all = auth_result
     service = ArchiveService(db)
     archive = _ensure_archive_visible(await service.get_archive(archive_id), user, can_modify_all)
-
-    file_path = settings.base_dir / archive.file_path
-    if not file_path.is_file():
-        raise HTTPException(404, "Archive file not found")
-
-    parser = ProjectPageParser(file_path)
-    success = parser.update_metadata(update_data)
-
-    if not success:
-        raise HTTPException(500, "Failed to update project page")
-
-    # Return updated data
-    data = parser.parse(archive_id)
-    return data
+    return update_project_page_data(archive, archive_id, update_data, settings.base_dir)
 
 
 @router.get("/{archive_id}/project-image/{image_path:path}")
@@ -5057,28 +4845,11 @@ async def get_project_image(
         )
     ),
 ):
-    """Get an image from the 3MF project page.
-
-    Requires a media token query param (?token=xxx) when auth is enabled, and
-    returns 404 for an archive the caller may not read (#3025).
-    """
+    """Get an image from the 3MF project page."""
     user, can_read_all = auth_result
-    from backend.app.services.archive import ProjectPageParser
-
     service = ArchiveService(db)
     archive = _ensure_archive_visible(await service.get_archive(archive_id), user, can_read_all)
-
-    file_path = settings.base_dir / archive.file_path
-    if not file_path.is_file():
-        raise HTTPException(404, "Archive file not found")
-
-    parser = ProjectPageParser(file_path)
-    result = parser.get_image(image_path)
-
-    if not result:
-        raise HTTPException(404, "Image not found in 3MF file")
-
-    image_data, content_type = result
+    image_data, content_type = read_project_page_image(archive, image_path, settings.base_dir)
     return Response(
         content=image_data,
         media_type=content_type,

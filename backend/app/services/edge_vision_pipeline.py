@@ -119,6 +119,77 @@ def delete_onnx_model(target_path: Path | None = None) -> bool:
     return True
 
 
+ONNX_MODEL_CATALOG: list[dict[str, Any]] = [
+    {
+        "id": "obico-yolov8-spaghetti-int8",
+        "name": "Obico / YOLOv8n Spaghetti (CPU-optimiert)",
+        "description": "Leichtgewichtiges Objekterkennungsmodell für Spaghetti & Warping (< 100 ms auf Raspberry Pi 5).",
+        "input_size": "320x320",
+        "license": "AGPL-3.0 / Community",
+        "default_url": "https://huggingface.co/datasets/obico/spaghetti-onnx/resolve/main/yolov8n_spaghetti.onnx",
+        "sha256": None,
+    },
+    {
+        "id": "printlab-mobilenet-defect-v1",
+        "name": "MobileNetV2 Defect Classifier (2-Klassen)",
+        "description": "Schneller Bildklassifizierer (ok vs. failure) für schwächere Hosts (< 40 ms).",
+        "input_size": "224x224",
+        "license": "MIT / Community",
+        "default_url": "https://huggingface.co/datasets/printlab/edge-vision-models/resolve/main/mobilenetv2_defect.onnx",
+        "sha256": None,
+    },
+]
+
+
+def get_onnx_model_catalog() -> list[dict[str, Any]]:
+    """Liefert kuratierte ONNX-Preset-Metadaten für die 1-Klick-/URL-Installation."""
+    return [dict(entry) for entry in ONNX_MODEL_CATALOG]
+
+
+async def install_onnx_model_from_url(
+    url: str,
+    *,
+    expected_sha256: str | None = None,
+    target_path: Path | None = None,
+    transport: Any | None = None,
+) -> dict[str, Any]:
+    """Lädt ein ONNX-Modell über eine geprüfte HTTPS-URL, verifiziert optional SHA-256 und aktiviert es."""
+    import hashlib
+
+    import httpx
+
+    from backend.app.api.routes._oidc_helpers import assert_safe_public_https_url
+
+    clean_url = str(url or "").strip()
+    assert_safe_public_https_url(clean_url)
+    clean_sha = (expected_sha256 or "").strip().lower()
+    if clean_sha and (len(clean_sha) != 64 or any(c not in "0123456789abcdef" for c in clean_sha)):
+        raise ValueError("Ungültige SHA-256 Prüfsumme (64 Hex-Zeichen erwartet).")
+
+    buf = bytearray()
+    async with (
+        httpx.AsyncClient(timeout=30.0, follow_redirects=False, transport=transport) as client,
+        client.stream("GET", clean_url) as resp,
+    ):
+        if resp.status_code >= 400:
+            raise ValueError(f"Download fehlgeschlagen (HTTP {resp.status_code}).")
+        async for chunk in resp.aiter_bytes(chunk_size=65536):
+            buf.extend(chunk)
+            if len(buf) > MAX_ONNX_MODEL_BYTES:
+                raise ValueError(f"ONNX-Modell zu groß (maximal {MAX_ONNX_MODEL_BYTES // (1024 * 1024)} MB).")
+
+    model_bytes = bytes(buf)
+    if not model_bytes:
+        raise ValueError("Die heruntergeladene Datei ist leer.")
+
+    actual_sha = hashlib.sha256(model_bytes).hexdigest()
+    if clean_sha and actual_sha != clean_sha:
+        raise ValueError(f"SHA-256 stimmt nicht überein (erwartet {clean_sha[:12]}…, erhalten {actual_sha[:12]}…).")
+
+    status = save_onnx_model(model_bytes, target_path=target_path)
+    return {**status, "sha256": actual_sha, "source_url": clean_url}
+
+
 def _get_onnx_session(model_path: Path) -> Any:
     """Liefert eine gecachte ONNX-InferenceSession (Neu-Laden nur bei geänderter Datei-mtime)."""
     import onnxruntime as ort

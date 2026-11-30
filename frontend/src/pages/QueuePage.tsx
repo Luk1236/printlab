@@ -80,6 +80,7 @@ import { QueueItemFlags, QueuePriorityFilter } from '../components/QueuePriority
 import { QueueForecastPanel } from '../components/QueueForecastPanel';
 import QueueTimelineGantt from '../components/QueueTimelineGantt';
 import { EcommerceFulfillmentPanel } from '../components/EcommerceFulfillmentPanel';
+import { QueueMaterialPrecheckBanner } from '../components/QueueMaterialPrecheckBanner';
 import { QueueStaggerButton } from '../components/QueueStaggerButton';
 import { BulkEditModal } from '../components/QueueBulkEditModal';
 import { BatchOrdersView } from '../components/BatchOrdersView';
@@ -2153,6 +2154,7 @@ export function QueuePage() {
         </div>
       )}
 
+      {activeTab === 'queue' && <QueueMaterialPrecheckBanner />}
       {activeTab === 'queue' && <QueueForecastPanel items={queue ?? []} printers={printers ?? []} statuses={printerStatusMap} sjfEnabled={settings?.queue_shortest_first ?? false} />}
       {activeTab === 'queue' && <QueueTimelineGantt />}
       {activeTab === 'queue' && <EcommerceFulfillmentPanel />}

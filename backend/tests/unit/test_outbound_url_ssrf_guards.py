@@ -615,6 +615,8 @@ GUARDED_BODY_URLS = {
     ("OrderSyncTrackingRequest", "shop_url"),
     # Gespeicherte Standard-Shop-Tracking-URL: Public-HTTPS-Tier beim Speichern in update_bridge_config.
     ("BridgeConfigUpdate", "shop_tracking_url"),
+    # Edge-Vision ONNX-Modell-Installer: Public-HTTPS-Tier in edge_vision_pipeline.install_onnx_model_from_url.
+    ("EdgeModelInstallRequest", "url"),
 }
 
 # Not a destination PrintLab requests — no guard applies.
