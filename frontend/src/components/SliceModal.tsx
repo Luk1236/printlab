@@ -19,7 +19,9 @@ import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { resolveEngine } from '../lib/sliceEngines';
+import type { QuickPresetId } from '../lib/slicerQuickPresets';
 import { PlatePickerModal } from './PlatePickerModal';
+import { SlicerQuickPresetsBar } from './slicer/SlicerQuickPresetsBar';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
 import type { DesignOverride, PlateFilament } from '../types/plates';
 import type { SettingValue } from '../types/slicerSettings';
@@ -214,7 +216,8 @@ function colourInputValue(raw: string | null | undefined): string {
 }
 
 export function SliceModal({ source, onClose, defaultAutoArrange = false }: SliceModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isDe = i18n.language?.toLowerCase().startsWith('de') ?? false;
   const { trackJob } = useSliceJobTracker();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -291,6 +294,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // it hands back both rather than making this component re-derive the second.
   const [processOverrides, setProcessOverrides] = useState<Record<string, SettingValue>>({});
   const [serializedProcessOverrides, setSerializedProcessOverrides] = useState<Record<string, string | string[]>>({});
+  const [activeQuickPreset, setActiveQuickPreset] = useState<QuickPresetId | null>(null);
+  const [engineOverride, setEngineOverride] = useState<'browser' | 'sidecar' | null>(null);
   const [settingsExpanded, setSettingsExpanded] = useState(false);
   // Wide enough for the two-column layout, where the panel has a column to
   // itself and so is always open. The disclosure only exists for the narrow
@@ -507,7 +512,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     queryFn: api.getSettings,
     staleTime: 60_000,
   });
-  const isBrowserEngine = resolveEngine(engineSettingQuery.data?.slice_engine) === 'browser';
+  const configuredEngine = resolveEngine(engineSettingQuery.data?.slice_engine);
+  const isBrowserEngine = (engineOverride ?? configuredEngine) === 'browser';
+
+  useEffect(() => {
+    if (isBrowserEngine) {
+      void import('../lib/browserSlice').then((m) => m.warmBrowserSlicer());
+    }
+  }, [isBrowserEngine]);
 
   // Slot list for the settings panel's filament pickers (support base and
   // interface, and the Multimaterial page's per-region options). Those store a
@@ -688,7 +700,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   const [browserProgress, setBrowserProgress] = useState<number | null>(null);
   const browserSliceMutation = useMutation({
     mutationFn: async (plate: number | null) => {
-      if (plate == null || plate === 0) {
+      const effectivePlate = plate ?? 1;
+      if (effectivePlate === 0) {
         throw new Error(t('slice.browserSingleLayoutOnly'));
       }
       // Multi-Platten-3MF: der Browser-/Loader-Weg kennt die Platten-Zuordnung
@@ -710,9 +723,15 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       const isLibrary = source.kind === 'libraryFile';
       const bytes = isLibrary ? await api.getLibraryFileBytes(source.id) : await api.getArchiveFileBytes(source.id);
       const stl = await prepareInput(source.filename, bytes);
+      const mergedOverrides: Record<string, unknown> = {
+        ...(!useEmbedded && Object.keys(serializedProcessOverrides).length > 0
+          ? serializedProcessOverrides
+          : {}),
+        ...(bedType != null ? { curr_bed_type: bedType } : {}),
+      };
       const params = await buildKernelParams({
         orcaSettingsMaps: values,
-        overrides: bedType != null ? { curr_bed_type: bedType } : undefined,
+        overrides: Object.keys(mergedOverrides).length > 0 ? mergedOverrides : undefined,
       });
       const outcome = await sliceInBrowser(stl, params, (p) =>
         setBrowserProgress(p.total > 0 ? Math.min(100, Math.round((p.done / p.total) * 100)) : null),
@@ -722,7 +741,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       }
       const intake: BrowserSliceIntakeBody = {
         gcode: outcome.gcode,
-        plate,
+        plate: effectivePlate,
         print_time_seconds: outcome.printTimeSeconds,
         filament_used_mm: outcome.filamentUsedMm,
         filament_used_g: outcome.filamentUsedG,
@@ -804,8 +823,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // Slice button stays disabled until the preview slice / embedded-metadata
   // read has succeeded (filamentReqsQuery.isSuccess) and every filament slot
   // has a picked profile.
+  const effectiveSidecarDown = !isBrowserEngine && sidecarDown;
   const isReady =
-    !sidecarDown &&
+    !effectiveSidecarDown &&
     printerPreset != null &&
     processPreset != null &&
     filamentReqsQuery.isSuccess &&
@@ -894,17 +914,51 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                   <CloudStatusBanner status={presetsQuery.data.cloud_status} cloudName="bambu" />
                   <CloudStatusBanner status={presetsQuery.data.orca_cloud_status} cloudName="orca" />
                 </div>
-                <button
-                  type="button"
-                  onClick={handleRefreshPresets}
-                  disabled={isRefreshing || isEnqueuing}
-                  className="flex-shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-bambu-gray hover:text-white hover:bg-bambu-dark-tertiary/40 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  title={t('slice.refreshPresetsTitle')}
-                  aria-label={t('slice.refreshPresets')}
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-                  {t('slice.refreshPresets')}
-                </button>
+                <div className="flex flex-shrink-0 items-center gap-2">
+                  <div
+                    className="inline-flex rounded-md border border-bambu-dark-tertiary bg-bambu-dark/60 p-0.5 text-[11px]"
+                    role="group"
+                    aria-label={isDe ? 'Slicer-Engine wählen' : 'Select slicer engine'}
+                  >
+                    <button
+                      type="button"
+                      disabled={isEnqueuing}
+                      onClick={() => setEngineOverride('sidecar')}
+                      aria-pressed={!isBrowserEngine}
+                      className={`rounded px-2 py-0.5 transition-colors disabled:opacity-50 ${
+                        !isBrowserEngine
+                          ? 'bg-bambu-green/20 text-bambu-green font-medium'
+                          : 'text-bambu-gray hover:text-white'
+                      }`}
+                    >
+                      Sidecar (PC)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isEnqueuing}
+                      onClick={() => setEngineOverride('browser')}
+                      aria-pressed={isBrowserEngine}
+                      className={`rounded px-2 py-0.5 transition-colors disabled:opacity-50 ${
+                        isBrowserEngine
+                          ? 'bg-bambu-green/20 text-bambu-green font-medium'
+                          : 'text-bambu-gray hover:text-white'
+                      }`}
+                    >
+                      {isDe ? 'Im Browser (ohne PC)' : 'Browser (no PC)'}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRefreshPresets}
+                    disabled={isRefreshing || isEnqueuing}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-bambu-gray hover:text-white hover:bg-bambu-dark-tertiary/40 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    title={t('slice.refreshPresetsTitle')}
+                    aria-label={t('slice.refreshPresets')}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                    {t('slice.refreshPresets')}
+                  </button>
+                </div>
               </div>
               {/* CloudStatusBanner above is hidden via flex-1 wrapper when
                   status === 'ok' (returns null in that case), but the Refresh
@@ -1211,6 +1265,21 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     made the dialog look like it had lost a feature whenever
                     the toggle was flipped. */}
                 <div className="mt-4 lg:mt-0 min-w-0">
+                  <SlicerQuickPresetsBar
+                    activePresetId={activeQuickPreset}
+                    disabled={isEnqueuing || useEmbedded}
+                    hasOverrides={Object.keys(serializedProcessOverrides).length > 0}
+                    onSelect={(preset) => {
+                      setActiveQuickPreset(preset.id);
+                      setProcessOverrides({ ...preset.values });
+                      setSerializedProcessOverrides({ ...preset.serialized });
+                    }}
+                    onReset={() => {
+                      setActiveQuickPreset(null);
+                      setProcessOverrides({});
+                      setSerializedProcessOverrides({});
+                    }}
+                  />
                   <div
                     className={`rounded border border-bambu-dark-tertiary p-3 ${useEmbedded ? 'opacity-60' : ''}`}
                   >
@@ -1250,6 +1319,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                         <SlicerSettingsPanel
                           values={processOverrides}
                           onChange={(values, serialized) => {
+                            setActiveQuickPreset(null);
                             setProcessOverrides(values);
                             setSerializedProcessOverrides(serialized);
                           }}
@@ -1290,7 +1360,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
           )}
         </div>
 
-        {sidecarDown && (
+        {effectiveSidecarDown && (
           <div
             className="mx-4 mb-2 rounded border border-red-900/40 bg-red-900/20 p-3 text-sm text-red-700 dark:text-red-400"
             role="alert"
@@ -1307,13 +1377,22 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     'Es ist kein Slicer eingerichtet. Trage unter Einstellungen → Slicer die Adresse des Sidecars ein.',
                   )}
             </p>
-            <button
-              type="button"
-              onClick={() => navigate('/settings?tab=queue')}
-              className="mt-2 rounded border border-red-900/40 px-2 py-1 text-xs hover:bg-red-900/20"
-            >
-              {t('slice.openSlicerSettings', 'Einstellungen → Slicer öffnen')}
-            </button>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/settings?tab=queue')}
+                className="rounded border border-red-900/40 px-2 py-1 text-xs hover:bg-red-900/20"
+              >
+                {t('slice.openSlicerSettings', 'Einstellungen → Slicer öffnen')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEngineOverride('browser')}
+                className="rounded border border-bambu-green/50 bg-bambu-green/15 px-2 py-1 text-xs text-bambu-green hover:bg-bambu-green/25"
+              >
+                {isDe ? 'Stattdessen internen Browser-Slicer nutzen' : 'Use built-in Browser Slicer instead'}
+              </button>
+            </div>
           </div>
         )}
 

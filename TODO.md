@@ -1,6 +1,6 @@
 # TODO — PrintLab
 
-**Stand:** 30.11.2026, Version 2.0.64 (ONNX-Modell-Katalog & HTTPS/SHA-256 Installer, Smart Queue Material-Precheck + CSV, Mobile-App Capacitor & Dateibudget-Schnitte) · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
+**Stand:** 30.11.2026, Version 2.0.65 (Interner Browser-Slicer mit 6 Schnell-Voreinstellungen & Engine-Schalter, CI-Fixes für `archives.py` & `archive_design_files.py`) · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
 
 Was fertig ist, steht mit Datum im `CHANGELOG.md`. Die ausführliche Bewertung (Risiken R1–R16, Verbesserungen, Erweiterungen)
 steht in `docs/ANALYSE-2026-10-28.md`, die Abnahme in `docs/ABNAHME.md`.

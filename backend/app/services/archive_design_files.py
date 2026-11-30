@@ -25,7 +25,15 @@ def resolve_source_3mf_path(archive: PrintArchive, source_filename: str, base_di
     ``base_dir.parent``.
     """
     if archive.file_path:
-        archive_file = safe_join_under(base_dir, archive.file_path)
+        raw_archive_path = Path(archive.file_path)
+        if raw_archive_path.is_absolute() or str(archive.file_path).startswith(("/", "\\")):
+            raise HTTPException(
+                500,
+                f"Archive {archive.id} resolves to a path outside the data directory; cannot attach source.",
+            )
+        archive_file = (
+            base_dir / archive.file_path
+        )  # SEC-PATH-OK: absolute paths rejected above and source_dir.resolve().relative_to(base_dir.resolve()) checked below
         source_dir = archive_file.parent / "source"
     else:
         source_dir = base_dir / "archive" / "no_source" / str(archive.id)
@@ -72,7 +80,11 @@ def save_source_3mf_file(archive: PrintArchive, safe_filename: str, content: byt
         if old_source_path.exists():
             old_source_path.unlink()
     source_path.write_bytes(content)
-    archive.source_3mf_path = source_path.relative_to(base_dir).as_posix()
+    try:
+        rel_path = source_path.relative_to(base_dir)
+    except ValueError:
+        rel_path = source_path.resolve().relative_to(base_dir.resolve())
+    archive.source_3mf_path = rel_path.as_posix()
     return source_path
 
 

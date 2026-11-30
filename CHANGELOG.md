@@ -3,6 +3,15 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.65 (30.11.2026) — Interner Browser-Slicer mit 6 Schnell-Voreinstellungen, Engine-Umschaltung & CI-Fixes
+
+- **Browser-Slicer (`three-slicer` OrcaSlicer WASM) verbessert & vereinfacht**:
+  - **6 schlüsselgeprüfte 1-Klick-Schnell-Voreinstellungen** in [`SlicerQuickPresetsBar.tsx`](frontend/src/components/slicer/SlicerQuickPresetsBar.tsx) & [`slicerQuickPresets.ts`](frontend/src/lib/slicerQuickPresets.ts): *Schnell / Entwurf (0,28 mm)*, *Standard (0,20 mm)*, *Fein / Detail (0,12 mm)*, *Stabil / Funktion (4 Wände / 40 % Gyroid)*, *Mit Baum-Stützen (`tree(auto)`)* und *Starke Haftung (8 mm Außen-Brim)* — automatisch gegen `process-schema.json` und `serializeOverrides()` geprüft (`slicerQuickPresets.test.ts`).
+  - **Direkte Engine-Umschaltung & 3 Bugfixes in `SliceModal.tsx`**: Segmented Switch *Sidecar (PC)* vs. *Im Browser (ohne PC)* sowie 1-Klick-Schalter im Sidecar-Fehlerbanner; `isReady` blockiert im Browser-Modus nicht mehr durch ein fehlendes PC-Sidecar; STL-/Einzelplatten-Quellen (`plate == null`) fallen im Browser-Modus sauber auf `plate = 1` zurück statt abzubrechen; `serializedProcessOverrides` (inkl. Schnell-Voreinstellungen) werden nun auch an `buildKernelParams()` im Browser-Slicer übergeben plus WASM-Prewarming via `warmBrowserSlicer()`.
+- **CI-Regressionen aus `v2.0.64` geschlossen**:
+  - `backend/app/api/routes/archives.py`: Re-Export von `annotate_rack_groups` (`# noqa: F401`) wiederhergestellt (`test_nozzle_rack_positions_1784.py` grün).
+  - `backend/app/services/archive_design_files.py`: `resolve_source_3mf_path` lehnt absolute / führende Slash-`file_path`-Werte explizit mit HTTP 500 (`"outside the data directory"`) ab, bewahrt unaufgelöste `base_dir`-Präfixe für Symlink-Speicher unter `DATA_DIR` und ergänzt `resolve()`-Fallback in `save_source_3mf_file`.
+
 ## v2.0.64 (30.11.2026) — ONNX-Modell-Katalog & Installer, Smart-Material-Precheck, Mobile-App & Dateibudget-Schnitte (Paket 3)
 
 - **ONNX Spaghetti-Modell-Katalog & HTTPS/SHA-256 Installer (Paket 3A)**: `edge_vision_pipeline.py` ergänzt kuratierten Modell-Katalog (`get_onnx_model_catalog()`) und `install_onnx_model_from_url(...)` mit Public-HTTPS-SSRF-Prüfung, Limit `MAX_ONNX_MODEL_BYTES` und SHA-256-Verifizierung; Endpunkte `GET /api/v1/error-help/edge/models/catalog` & `POST /api/v1/error-help/edge/model/install` plus Preset/URL-Panel in `EdgeVisionCard.tsx`.

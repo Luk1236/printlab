@@ -54,6 +54,7 @@ from backend.app.services.archive_project_page import (
 )
 from backend.app.services.bambu_ftp import ftps_handshake_blocked, list_files_result_async
 from backend.app.services.design_settings import overrides_from_config
+from backend.app.services.filament_requirements import annotate_rack_groups  # noqa: F401
 from backend.app.services.print_confirmation import (
     is_one_tap_request,
     is_unattended_fetch,
