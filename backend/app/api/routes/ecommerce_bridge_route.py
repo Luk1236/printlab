@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,7 @@ from backend.app.services.ecommerce_bridge import (
     export_shipping_labels_csv,
     format_fulfillment_payload,
     get_bridge_config,
+    get_stored_shop_sync_credentials,
     process_etsy_order,
     process_sap_erp_order,
     process_shopify_order,
@@ -45,6 +46,8 @@ class BridgeConfigUpdate(BaseModel):
     woocommerce_webhook_secret: str | None = None
     etsy_webhook_secret: str | None = None
     sap_erp_api_token: str | None = None
+    shop_tracking_url: str | None = Field(default=None, max_length=500)
+    shop_tracking_token: str | None = Field(default=None, max_length=300)
     auto_queue_incoming_orders: bool | None = None
     default_material: str | None = None
 
@@ -93,7 +96,10 @@ async def update_config(
     Neustart still weg.
     """
     updates = {k: v for k, v in req.model_dump().items() if v is not None}
-    config, persisted = update_bridge_config(updates)
+    try:
+        config, persisted = update_bridge_config(updates)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     if not persisted:
         logger.error("E-Commerce-Brücke: PUT-Konfiguration konnte nicht persistiert werden.")
     return {**config, "persisted": persisted}
@@ -257,22 +263,27 @@ async def ship_ecommerce_order(
 
 
 class OrderSyncTrackingRequest(BaseModel):
-    shop_url: str = Field(..., min_length=8, max_length=500)
-    api_token: str = Field("", max_length=300)
+    shop_url: str | None = Field(default=None, max_length=500)
+    api_token: str | None = Field(default=None, max_length=300)
 
 
 @router.post("/orders/{order_id}/sync-tracking", response_model=dict[str, Any])
 async def sync_order_tracking_to_shop(
     order_id: str,
-    req: OrderSyncTrackingRequest,
+    req: OrderSyncTrackingRequest = Body(default_factory=OrderSyncTrackingRequest),
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ) -> dict[str, Any]:
     """Sendet gespeicherte Sendungsverfolgung aktiv per HTTPS-Webhook/API an den Shop."""
+    stored_url, stored_token = get_stored_shop_sync_credentials()
+    eff_url = (req.shop_url.strip() if req and req.shop_url else "") or stored_url
+    eff_token = (req.api_token.strip() if req and req.api_token is not None else "") or stored_token
+    if not eff_url:
+        raise HTTPException(400, "Bitte zuerst eine HTTPS Shop-Tracking-URL konfigurieren oder mitgeben.")
     try:
         return await ecommerce_fulfillment.push_tracking_to_shop(
             order_id,
-            shop_url=req.shop_url,
-            api_token=req.api_token,
+            shop_url=eff_url,
+            api_token=eff_token,
         )
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc

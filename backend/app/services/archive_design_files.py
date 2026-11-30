@@ -13,6 +13,7 @@ from fastapi import HTTPException
 
 from backend.app.models.archive import PrintArchive
 from backend.app.utils.archive_paths import f3d_target
+from backend.app.utils.safe_path import safe_join_under
 
 
 def resolve_source_3mf_path(archive: PrintArchive, source_filename: str, base_dir: Path) -> Path:
@@ -24,7 +25,7 @@ def resolve_source_3mf_path(archive: PrintArchive, source_filename: str, base_di
     ``base_dir.parent``.
     """
     if archive.file_path:
-        archive_file = base_dir / archive.file_path
+        archive_file = safe_join_under(base_dir, archive.file_path)
         source_dir = archive_file.parent / "source"
     else:
         source_dir = base_dir / "archive" / "no_source" / str(archive.id)
@@ -47,7 +48,7 @@ def _resolve_existing_attachment(archive: PrintArchive, attr: str, label: str, b
     rel_path = getattr(archive, attr, None)
     if not rel_path:
         raise HTTPException(404, f"No {label} attached to this archive")
-    full_path = base_dir / rel_path
+    full_path = safe_join_under(base_dir, str(rel_path))
     if not full_path.exists():
         raise HTTPException(404, f"{label.capitalize()} file not found on disk")
     return full_path
@@ -57,7 +58,7 @@ def _delete_attachment(archive: PrintArchive, attr: str, label: str, base_dir: P
     rel_path = getattr(archive, attr, None)
     if not rel_path:
         raise HTTPException(404, f"No {label} attached to this archive")
-    full_path = base_dir / rel_path
+    full_path = safe_join_under(base_dir, str(rel_path))
     if full_path.exists():
         full_path.unlink()
     setattr(archive, attr, None)
@@ -67,7 +68,7 @@ def save_source_3mf_file(archive: PrintArchive, safe_filename: str, content: byt
     """Speichert eine Source-3MF-Datei und entfernt ggf. die Vorgängerdatei."""
     source_path = resolve_source_3mf_path(archive, safe_filename, base_dir)
     if archive.source_3mf_path:
-        old_source_path = base_dir / archive.source_3mf_path
+        old_source_path = safe_join_under(base_dir, str(archive.source_3mf_path))
         if old_source_path.exists():
             old_source_path.unlink()
     source_path.write_bytes(content)
@@ -91,7 +92,7 @@ def save_f3d_file(archive: PrintArchive, safe_filename: str, content: bytes, bas
     f3d_path.parent.mkdir(parents=True, exist_ok=True)
 
     if archive.f3d_path:
-        old_f3d_path = base_dir / archive.f3d_path
+        old_f3d_path = safe_join_under(base_dir, str(archive.f3d_path))
         if old_f3d_path.exists():
             old_f3d_path.unlink()
 

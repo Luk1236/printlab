@@ -20,7 +20,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
@@ -399,3 +399,28 @@ async def list_portal_inquiries(
     """Listet eingegangene Kundenportal-Anfragen für das Werkstatt-Team (neueste zuerst)."""
     rows = _load_inquiries()
     return {"inquiries": list(reversed(rows)), "count": len(rows)}
+
+
+class InquiryStatusUpdate(BaseModel):
+    status: Literal["received", "contacted", "quoted", "done"]
+
+
+@router.patch("/inquiries/{inquiry_id}", response_model=dict[str, Any])
+async def update_portal_inquiry_status(
+    inquiry_id: str,
+    body: InquiryStatusUpdate,
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+) -> dict[str, Any]:
+    """Aktualisiert den Bearbeitungsstatus einer Kundenanfrage im Postfach."""
+    rows = _load_inquiries()
+    target: dict[str, Any] | None = None
+    for row in rows:
+        if row.get("inquiry_id") == inquiry_id:
+            row["status"] = body.status
+            row["updated_at"] = datetime.now(UTC).isoformat()
+            target = row
+            break
+    if target is None:
+        raise HTTPException(404, f"Anfrage '{inquiry_id}' nicht gefunden.")
+    _save_inquiries(rows)
+    return {"inquiry": target}

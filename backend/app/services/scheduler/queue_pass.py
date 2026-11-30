@@ -25,6 +25,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
+from backend.app.services import energy_tariff
 from backend.app.services.scheduler.reservations import release_orphaned_reservations
 from backend.app.services.scheduler.selection import SelectionMixin
 
@@ -373,6 +374,14 @@ class QueuePass(SelectionMixin):
         self.dispatch_libs: set[int] = set()
         self.consumed_libs: set[int] = set()
 
+        self.energy_window: dict | None = None
+        if energy_tariff.get_tariff_config().get("enabled"):
+            try:
+                self.energy_window = await energy_tariff.evaluate_dispatch_window(db=self.db)
+            except Exception as exc:  # noqa: BLE001 — Tarifabruf darf Warteschlange nicht blockieren
+                logger.warning("Energietarif-Fenster konnte nicht geprüft werden: %s", exc)
+                self.energy_window = None
+
         for item in self.items:
             await self._select_item(item)
 
@@ -408,6 +417,18 @@ class QueuePass(SelectionMixin):
             # left from before it was staged would stand forever (#3074).
             await self.hold_item(item, None)
             self.skip_reasons["manual_start"] = self.skip_reasons.get("manual_start", 0) + 1
+            return
+        energy_win = getattr(self, "energy_window", None)
+        if (
+            energy_win is not None
+            and not energy_win.get("allow_start", True)
+            and (getattr(item, "priority", 1) or 1) < 2
+        ):
+            await self.hold_item(
+                item,
+                f"Stromtarif/PV: {energy_win.get('reason', 'Warte auf günstiges Zeitfenster')}",
+            )
+            self.skip_reasons["energy_tariff_wait"] = self.skip_reasons.get("energy_tariff_wait", 0) + 1
             return
         if item.printer_id:
             await self._select_pinned(item)

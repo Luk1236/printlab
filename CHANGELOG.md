@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.63 (30.11.2026) — CI-Sicherheitswächter, Obico-Token-Verschlüsselung, Stromtarif-Scheduler/UI, Kundenanfragen-Postfach & Shop-Tracking-Sync
+
+- **CI-Sicherheits-Backstops geschlossen (Paket 1)**: `archive_design_files.py` auf `safe_join_under(...)` umgestellt, alle neuen URL-Felder (`ExternalPrinterCreate.base_url`, `HookCreateRequest.url`, `OrderSyncTrackingRequest.shop_url`, `BridgeConfigUpdate.shop_tracking_url`, `OrderShipRequest.tracking_url`) im SSRF-Wächter klassifiziert und öffentliche Portal-/Etsy-Routen dokumentiert.
+- **Obico `obico_ml_token` Schreibverschlüsselung & Maskierung**: `PUT /api/v1/settings/` verschlüsselt neue `obico_ml_token`-Werte direkt via `secret_codec`, schützt gespeicherte Tokens bei maskiertem `"***"` vor Überschreiben, ergänzt `_SENSITIVE_FIELDS_FOR_API_KEY` und löst `"***"` in `POST /obico/test-connection` serverseitig auf.
+- **Stromtarif- & PV-Überschuss-Scheduler + UI (Paket 2)**: `energy_tariff.py` ergänzt 30s-TTL-Cache (`clear_cache()`) und Home-Assistant-PV-Abruf; `scheduler/queue_pass.py` hält normale Aufträge außerhalb günstiger Fenster zurück (Eilig-Priorität `>= 2` startet weiterhin sofort); neue Einstellungs-Karte `EnergyTariffSettingsCard.tsx` unter Warteschlange.
+- **Kundenportal-Postfach & Shop-Tracking-Sync-UI**: `PATCH /api/v1/portal/inquiries/{inquiry_id}` + `PortalInquiriesCard.tsx` (inkl. 1-Klick-HTML-Embed-Code) in Allgemeinen Einstellungen sowie verschlüsselt gespeicherte `shop_tracking_url`/`shop_tracking_token` mit `"An Shop senden"`-Button in `EcommerceFulfillmentPanel.tsx`.
+
 ## v2.0.62 (30.11.2026) — Gemischte Flotte, Printago End-to-End, Obico <1s, AutoFarm3D 24/7, Energie-Tarife, Backup-Verify & Update-UX
 
 - **Gemischte Druckerflotte & Mobile-UX (SimplyPrint/3DPrinterOS-Niveau)**: `CrealityBackend` & `OctoPrintBackend` in `backend/app/services/printer_backends/` ergänzt, vereint im Flottenstatus-Feed (`/external-printers/fleet/statuses`), direkter G-Code/.bgcode/.3mf-Upload+Druckstart (`POST /external-printers/{id}/print`) inkl. Upload-Button in `ExternalFleetSection.tsx` und kompakte Mobile-Bottom-Navigation (`MobileBottomNav.tsx`).

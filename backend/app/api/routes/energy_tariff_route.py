@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.services import energy_tariff
 
@@ -47,11 +49,13 @@ async def put_tariff_config(
 async def get_dispatch_window(
     current_price_ct: float | None = Query(default=None, ge=-100.0, le=500.0),
     solar_surplus_w: float | None = Query(default=None, ge=0.0, le=50000.0),
+    db: AsyncSession = Depends(get_db),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
     return await energy_tariff.evaluate_dispatch_window(
         current_price_ct=current_price_ct,
         solar_surplus_w=solar_surplus_w,
+        db=db,
     )
 
 

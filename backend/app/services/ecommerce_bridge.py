@@ -54,6 +54,8 @@ _config: dict[str, Any] = {
     "woocommerce_webhook_secret": os.environ.get("PRINTLAB_WOOCOMMERCE_WEBHOOK_SECRET", ""),
     "etsy_webhook_secret": os.environ.get("PRINTLAB_ETSY_WEBHOOK_SECRET", ""),
     "sap_erp_api_token": os.environ.get("PRINTLAB_SAP_ERP_API_TOKEN", ""),
+    "shop_tracking_url": os.environ.get("PRINTLAB_SHOP_TRACKING_URL", ""),
+    "shop_tracking_token": os.environ.get("PRINTLAB_SHOP_TRACKING_TOKEN", ""),
     "auto_queue_incoming_orders": True,
     "default_material": "PLA",
     "default_infill_percent": 15,
@@ -67,11 +69,19 @@ UPDATE_KEYS = (
     "woocommerce_webhook_secret",
     "etsy_webhook_secret",
     "sap_erp_api_token",
+    "shop_tracking_url",
+    "shop_tracking_token",
     "auto_queue_incoming_orders",
     "default_material",
 )
 
-_SECRET_KEYS = ("shopify_webhook_secret", "woocommerce_webhook_secret", "etsy_webhook_secret", "sap_erp_api_token")
+_SECRET_KEYS = (
+    "shopify_webhook_secret",
+    "woocommerce_webhook_secret",
+    "etsy_webhook_secret",
+    "sap_erp_api_token",
+    "shop_tracking_token",
+)
 
 
 def _decrypt_stored(value: str) -> str:
@@ -153,15 +163,35 @@ def get_bridge_config() -> dict[str, Any]:
     return cfg
 
 
+def get_stored_shop_sync_credentials() -> tuple[str, str]:
+    """Liefert gespeicherte Shop-Tracking-URL und Klartext-API-Token für aktive Rückmeldungen."""
+    return (
+        str(_config.get("shop_tracking_url") or "").strip(),
+        str(_config.get("shop_tracking_token") or "").strip(),
+    )
+
+
 def update_bridge_config(new_config: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     """Aktualisiert Webhook-Tokens und Verhaltensparameter und schreibt durch (T8g-05).
 
     Rückgabe: (maskierte Konfiguration, persistiert) — ein PUT, dessen
     Datei-Write fehlschlägt, meldet ``persisted: False`` statt stiller Erfolg.
     """
+    if "shop_tracking_url" in new_config:
+        clean_url = str(new_config.get("shop_tracking_url") or "").strip()
+        if clean_url:
+            from backend.app.api.routes._oidc_helpers import assert_safe_public_https_url
+
+            assert_safe_public_https_url(clean_url)
+        new_config = {**new_config, "shop_tracking_url": clean_url}
+
     for key in UPDATE_KEYS:
-        if key in new_config:
-            _config[key] = new_config[key]
+        if key not in new_config:
+            continue
+        val = new_config[key]
+        if key in _SECRET_KEYS and isinstance(val, str) and val.startswith("***"):
+            continue
+        _config[key] = val
     persisted = _persist_config(_config)
     return get_bridge_config(), persisted
 

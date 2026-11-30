@@ -40,6 +40,7 @@ _SENSITIVE_FIELDS_FOR_API_KEY = (
     "prometheus_token",
     "virtual_printer_access_code",
     "ldap_bind_password",
+    "obico_ml_token",
 )
 
 
@@ -310,6 +311,10 @@ async def _build_settings_response(db: AsyncSession, is_api_key: bool = False) -
     # ldap_bind_password is never returned to any caller
     settings_dict["ldap_bind_password"] = ""
 
+    # T8g-04: obico_ml_token nie als Klartext oder enc:-Blob ausliefern
+    if settings_dict.get("obico_ml_token"):
+        settings_dict["obico_ml_token"] = "***"
+
     if is_api_key:
         for field in _SENSITIVE_FIELDS_FOR_API_KEY:
             if field in settings_dict:
@@ -396,6 +401,14 @@ async def update_settings(
             str_value = "None"
         else:
             str_value = str(value)
+        if key == "obico_ml_token":
+            if str_value == "***":
+                continue
+            if str_value:
+                from backend.app.services.secret_codec import encrypt_secret, is_encrypted
+
+                if not is_encrypted(str_value):
+                    str_value = encrypt_secret(str_value)
         await set_setting(db, key, str_value)
 
     await db.commit()

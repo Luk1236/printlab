@@ -77,8 +77,8 @@ async def test_connection(
     if not req.url:
         return {"ok": False, "status_code": None, "body": None, "error": "URL is empty", "auth_ok": None}
     token = req.token
-    if token is None:
-        # Field omitted entirely — test what the service actually uses.
+    if token is None or token == "***":
+        # Field omitted or masked — test what the service actually uses.
         settings = await obico_detection_service._load_settings()
         token = settings.get("ml_token") or ""
     return await obico_detection_service.test_connection(req.url, token)

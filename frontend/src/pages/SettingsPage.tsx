@@ -88,6 +88,12 @@ const LazyAPIBrowser = lazy(() => import('../components/APIBrowser').then((m) =>
 const LazyAddSmartPlugModal = lazy(() =>
   import('../components/AddSmartPlugModal').then((m) => ({ default: m.AddSmartPlugModal }))
 );
+const LazyEnergyTariffSettingsCard = lazy(() =>
+  import('../components/settings/EnergyTariffSettingsCard').then((m) => ({ default: m.EnergyTariffSettingsCard }))
+);
+const LazyPortalInquiriesCard = lazy(() =>
+  import('../components/settings/PortalInquiriesCard').then((m) => ({ default: m.PortalInquiriesCard }))
+);
 
 const SECTION_FALLBACK = (
   <div className="flex justify-center py-6">
@@ -1423,13 +1429,18 @@ export function SettingsPage() {
 
       {/* General Settings Section */}
       {activeTab === 'general' && localSettings && (
-        <GeneralSettingsSection
-          localSettings={localSettings}
-          updateSetting={updateSetting}
-          printers={printers}
-          onTabChange={handleTabChange}
-          initialSubTab={generalSubTab}
-        />
+        <>
+          <GeneralSettingsSection
+            localSettings={localSettings}
+            updateSetting={updateSetting}
+            printers={printers}
+            onTabChange={handleTabChange}
+            initialSubTab={generalSubTab}
+          />
+          <Suspense fallback={SECTION_FALLBACK}>
+            <LazyPortalInquiriesCard />
+          </Suspense>
+        </>
       )}
 
       {/* Network Tab */}      {/* Network Tab */}
@@ -3730,6 +3741,10 @@ export function SettingsPage() {
               </p>
             </CardContent>
           </Card>
+
+          <Suspense fallback={SECTION_FALLBACK}>
+            <LazyEnergyTariffSettingsCard />
+          </Suspense>
 
           </div>
           {/* Right Column */}

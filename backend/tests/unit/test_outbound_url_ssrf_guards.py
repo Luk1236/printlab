@@ -606,6 +606,15 @@ GUARDED_BODY_URLS = {
     # (IP-Literale, Zahlenkodierungen, Metadaten-Hosts, Privatnetze) und vor
     # jeder Zustellung erneut inkl. DNS-Auflösung (outbound_webhooks.deliver_…).
     ("WebhookCreateRequest", "url"),
+    # Externe Nicht-Bambu-Drucker (Klipper/Moonraker, PrusaLink, Creality, OctoPrint):
+    # LAN-Tier erlaubt lokale IP/Hostnamen, blockt Cloud-Metadaten, numerische IPs und non-HTTP.
+    ("ExternalPrinterCreate", "base_url"),
+    # Plugin-Webhooks: geprüft durch assert_safe_lan_service_url in plugin_hooks.add_hook & dispatch_event.
+    ("HookCreateRequest", "url"),
+    # Aktive Tracking-Rückmeldung an externen Shop: Public-HTTPS-Tier in ecommerce_fulfillment.push_tracking_to_shop.
+    ("OrderSyncTrackingRequest", "shop_url"),
+    # Gespeicherte Standard-Shop-Tracking-URL: Public-HTTPS-Tier beim Speichern in update_bridge_config.
+    ("BridgeConfigUpdate", "shop_tracking_url"),
 }
 
 # Not a destination PrintLab requests — no guard applies.
@@ -625,6 +634,7 @@ NOT_A_FETCH_TARGET = {
     ("AppMessage", "url"),  # an app's link, appended to the notification text; never requested
     ("FileUpdate", "external_url"),  # library file link (#3077), rendered in the UI, never fetched
     ("FulfillmentEventRequest", "tracking_url"),  # ends up in the fulfillment payload for the web shop; never requested
+    ("OrderShipRequest", "tracking_url"),  # Kunden-Tracking-Link fürs Versandpaket; PrintLab ruft ihn nie ab
     ("RegisterNodeRequest", "api_url"),  # peer address, stored and handed back to the UI; this server never calls it
     ("MaintenanceTypeCreate", "wiki_url"),  # documentation link surfaced in the UI/notifications
     ("MaintenanceTypeUpdate", "wiki_url"),

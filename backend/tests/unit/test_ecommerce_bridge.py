@@ -493,3 +493,40 @@ async def test_closed_loop_completion_and_tracking_sync(async_client, db_session
         json={"shop_url": "http://127.0.0.1:8080", "api_token": "tok"},
     )
     assert bad_sync.status_code == 400
+
+    # Gespeicherte Shop-URL + Token (SSRF-geprüft & maskiert gespeichert)
+    from backend.app.services import ecommerce_bridge
+
+    monkeypatch.setattr(ecommerce_bridge, "_CONFIG_FILE", tmp_path / "ecommerce_bridge.json")
+    cfg_resp = await async_client.put(
+        "/api/v1/integrations/ecommerce/config",
+        json={"shop_tracking_url": "https://shop.example.org/fulfillments", "shop_tracking_token": "stored_tok_xyz"},
+    )
+    assert cfg_resp.status_code == 200
+    assert cfg_resp.json()["shop_tracking_token_set"] is True
+    assert cfg_resp.json()["shop_tracking_token"].startswith("***")
+
+    monkeypatch.setattr(ecommerce_fulfillment, "assert_safe_public_https_url", lambda url, **_kw: url)
+    import httpx as _httpx
+
+    called: list[str] = []
+
+    def stored_handler(request: _httpx.Request) -> _httpx.Response:
+        called.append(f"{request.url}|{request.headers.get('authorization')}")
+        return _httpx.Response(200, json={"ok": True})
+
+    orig_push = ecommerce_fulfillment.push_tracking_to_shop
+
+    async def patched_push(order_id_arg: str, *, shop_url: str, api_token: str = "", transport=None):
+        return await orig_push(
+            order_id_arg,
+            shop_url=shop_url,
+            api_token=api_token,
+            transport=_httpx.MockTransport(stored_handler),
+        )
+
+    monkeypatch.setattr(ecommerce_fulfillment, "push_tracking_to_shop", patched_push)
+    sync_stored = await async_client.post(f"/api/v1/integrations/ecommerce/orders/{oid}/sync-tracking")
+    assert sync_stored.status_code == 200
+    assert sync_stored.json()["synced"] is True
+    assert called == ["https://shop.example.org/fulfillments|Bearer stored_tok_xyz"]

@@ -126,11 +126,16 @@ _PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # Portal, Sendungsverfolgung: der Token in der URL ist der Zugang des Kunden. (Token erzeugen darf nur
         # ein angemeldeter Mitarbeiter, siehe POST /portal/tracking/token.)
         ("GET", "/api/v1/portal/tracking/{token}"),
-        # E-Commerce-Eingänge: Shopify, WooCommerce und SAP melden sich nicht mit einer Sitzung, sondern mit
+        # Portal, Embed-Snippet & unverbindliche Anfrage: embed.js liefert nur ein statisches Widget-Skript ohne
+        # Serverdaten; POST /inquiry ist pro IP auf 10/min begrenzt und berührt keinen Drucker-/Auth-Zustand.
+        ("GET", "/api/v1/portal/embed.js"),
+        ("POST", "/api/v1/portal/inquiry"),
+        # E-Commerce-Eingänge: Shopify, WooCommerce, Etsy und SAP melden sich nicht mit einer Sitzung, sondern mit
         # HMAC-Signatur beziehungsweise Bearer-Token. Beides ist Pflicht; ohne gesetztes Geheimnis wird alles
         # abgelehnt (es gibt keine Standard-Geheimnisse).
         ("POST", "/api/v1/integrations/ecommerce/shopify/webhook"),
         ("POST", "/api/v1/integrations/ecommerce/woocommerce/webhook"),
+        ("POST", "/api/v1/integrations/ecommerce/etsy/webhook"),
         ("POST", "/api/v1/integrations/ecommerce/sap-erp/order"),
         # Farm-Mesh: Standorte melden sich mit dem beim Registrieren hinterlegten Bearer-Token; unbekannte Knoten
         # und Knoten ohne Token werden abgelehnt.

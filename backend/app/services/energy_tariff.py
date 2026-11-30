@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,15 @@ logger = logging.getLogger(__name__)
 
 _CONFIG_FILE: Path = settings.base_dir / "energy_tariff.json"
 VALID_PROVIDERS = ("manual", "awattar_de", "tibber", "ha_solar")
+WINDOW_CACHE_TTL_SECONDS = 30.0
+_WINDOW_CACHE: dict[str, Any] = {"expires_at": 0.0, "result": None}
+
+
+def clear_cache() -> None:
+    """Leert den 30s-Zwischenspeicher für das Stromtarif-/PV-Zeitfenster."""
+    _WINDOW_CACHE["expires_at"] = 0.0
+    _WINDOW_CACHE["result"] = None
+
 
 _config: dict[str, Any] = {
     "enabled": False,
@@ -113,12 +123,15 @@ def update_tariff_config(updates: dict[str, Any]) -> dict[str, Any]:
     for k in _PERSIST_KEYS:
         if k not in updates or updates[k] is None:
             continue
+        if k == "api_token" and str(updates[k]).strip() == "***":
+            continue
         if k in ("enabled", "fallback_allow_print"):
             _config[k] = bool(updates[k])
         elif k in ("max_price_ct_kwh", "manual_price_ct_kwh", "min_solar_surplus_w"):
             _config[k] = float(updates[k])
         else:
             _config[k] = str(updates[k]).strip()
+    clear_cache()
     _persist_config(_config)
     return get_tariff_config()
 
@@ -169,13 +182,50 @@ async def _fetch_tibber(
     return round(float(total_eur) * 100.0, 2), cur.get("startsAt")
 
 
+async def _read_ha_solar_watts(db: Any, entity_id: str) -> float | None:
+    """Liest den aktuellen PV-Überschuss (Watt) über eine konfigurierte Home-Assistant-Entität."""
+    clean_entity = entity_id.strip()
+    if not clean_entity or db is None:
+        return None
+    try:
+        from sqlalchemy import select
+
+        from backend.app.models.settings import Settings
+        from backend.app.services.homeassistant import HomeAssistantService
+
+        rows_res = await db.execute(select(Settings).where(Settings.key.in_(["ha_url", "ha_token"])))
+        rows = {r.key: r.value for r in rows_res.scalars().all()}
+        ha_url = str(rows.get("ha_url") or "").strip()
+        raw_tok = str(rows.get("ha_token") or "").strip()
+        ha_token = decrypt_secret(raw_tok) if raw_tok.startswith("enc:") else raw_tok
+        if not ha_url or not ha_token:
+            return None
+        svc = HomeAssistantService(ha_url, ha_token)
+        states = await svc.fetch_states([clean_entity])
+        entry = states.get(clean_entity) or {}
+        val = entry.get("state")
+        return float(val) if val not in (None, "", "unknown", "unavailable") else None
+    except Exception as exc:  # noqa: BLE001 — HA-Ausfall fällt sauber auf Fallback zurück
+        logger.debug("HA Solar-Entität %s nicht lesbar: %s", clean_entity, exc)
+        return None
+
+
 async def evaluate_dispatch_window(
     *,
     current_price_ct: float | None = None,
     solar_surplus_w: float | None = None,
+    db: Any | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
     """Bewertet, ob ein strompreis- oder PV-optimierter Druckstart jetzt sinnvoll ist."""
+    use_cache = current_price_ct is None and solar_surplus_w is None and transport is None
+    if (
+        use_cache
+        and _WINDOW_CACHE.get("result") is not None
+        and time.monotonic() < float(_WINDOW_CACHE.get("expires_at", 0.0))
+    ):
+        return dict(_WINDOW_CACHE["result"])
+
     enabled = bool(_config.get("enabled"))
     provider = str(_config.get("provider") or "manual")
     max_ct = float(_config.get("max_price_ct_kwh", 28.0))
@@ -209,6 +259,9 @@ async def evaluate_dispatch_window(
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Tibber-Abruf fehlgeschlagen: %s", exc)
 
+    if provider == "ha_solar" and solar_surplus_w is None and db is not None:
+        solar_surplus_w = await _read_ha_solar_watts(db, str(_config.get("ha_solar_entity") or ""))
+
     if provider == "ha_solar":
         if solar_surplus_w is None:
             allow = bool(_config.get("fallback_allow_print", True))
@@ -232,7 +285,7 @@ async def evaluate_dispatch_window(
                 else f"Strompreis {eff_price:.2f} ct/kWh über Limit {max_ct:.2f} ct/kWh (warte)."
             )
 
-    return {
+    result = {
         "enabled": True,
         "provider": provider,
         "allow_start": allow,
@@ -243,6 +296,10 @@ async def evaluate_dispatch_window(
         "min_solar_surplus_w": min_solar,
         "next_cheap_at": next_cheap_at,
     }
+    if use_cache:
+        _WINDOW_CACHE["result"] = dict(result)
+        _WINDOW_CACHE["expires_at"] = time.monotonic() + WINDOW_CACHE_TTL_SECONDS
+    return result
 
 
 def estimate_job_energy_cost(kwh: float, price_ct_kwh: float | None = None) -> dict[str, float]:

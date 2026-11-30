@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -8,6 +8,8 @@ import {
   Minus,
   PackageCheck,
   Plus,
+  Send,
+  Settings2,
   ShoppingBag,
   Truck,
 } from 'lucide-react';
@@ -42,6 +44,14 @@ interface EcommerceOrder {
   queued_item_ids?: number[];
   unmapped_skus?: Array<{ sku: string; quantity: number }>;
   tracking?: { carrier?: string; tracking_number?: string } | null;
+  shop_sync_status?: 'synced' | 'failed' | null;
+  shop_sync_error?: string | null;
+}
+
+interface BridgeConfigResponse {
+  shop_tracking_url?: string;
+  shop_tracking_token?: string;
+  shop_tracking_token_set?: boolean;
 }
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
@@ -60,6 +70,9 @@ export function EcommerceFulfillmentPanel() {
   const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState<'orders' | 'stock'>('orders');
   const [trackingByOrder, setTrackingByOrder] = useState<Record<string, string>>({});
+  const [showSyncSettings, setShowSyncSettings] = useState(false);
+  const [shopTrackingUrl, setShopTrackingUrl] = useState('');
+  const [shopTrackingToken, setShopTrackingToken] = useState('');
 
   // Neues Fertigwaren-SKU Formular
   const [newSku, setNewSku] = useState('');
@@ -81,6 +94,37 @@ export function EcommerceFulfillmentPanel() {
     staleTime: 10000,
   });
 
+  const bridgeCfgQuery = useQuery<BridgeConfigResponse>({
+    queryKey: ['ecommerce-bridge-config'],
+    queryFn: () => request('/integrations/ecommerce/config'),
+    enabled: expanded && showSyncSettings,
+    staleTime: 15000,
+  });
+
+  useEffect(() => {
+    if (!bridgeCfgQuery.data) return;
+    setShopTrackingUrl(bridgeCfgQuery.data.shop_tracking_url ?? '');
+    setShopTrackingToken(bridgeCfgQuery.data.shop_tracking_token ?? '');
+  }, [bridgeCfgQuery.data]);
+
+  const saveShopSyncMutation = useMutation({
+    mutationFn: () =>
+      request('/integrations/ecommerce/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          shop_tracking_url: shopTrackingUrl,
+          shop_tracking_token: shopTrackingToken,
+        }),
+      }),
+    onSuccess: () => {
+      showToast(isDe ? 'Shop-Sync gespeichert' : 'Shop sync credentials saved', 'success');
+      queryClient.invalidateQueries({ queryKey: ['ecommerce-bridge-config'] });
+    },
+    onError: (err: unknown) => {
+      showToast(err instanceof Error ? err.message : 'Shop-Sync konnte nicht gespeichert werden', 'error');
+    },
+  });
+
   const shipMutation = useMutation({
     mutationFn: ({ orderId, tracking }: { orderId: string; tracking: string }) =>
       request(`/integrations/ecommerce/orders/${encodeURIComponent(orderId)}/ship`, {
@@ -93,6 +137,25 @@ export function EcommerceFulfillmentPanel() {
     },
     onError: (err: unknown) => {
       showToast(err instanceof Error ? err.message : 'Versand-Update fehlgeschlagen', 'error');
+    },
+  });
+
+  const syncTrackingMutation = useMutation({
+    mutationFn: (orderId: string) =>
+      request<{ synced: boolean; error?: string | null }>(
+        `/integrations/ecommerce/orders/${encodeURIComponent(orderId)}/sync-tracking`,
+        { method: 'POST', body: JSON.stringify({}) },
+      ),
+    onSuccess: (res) => {
+      if (res.synced) {
+        showToast(isDe ? 'Tracking an Shop gemeldet' : 'Tracking synced to shop', 'success');
+      } else {
+        showToast(res.error || (isDe ? 'Shop-Meldung fehlgeschlagen' : 'Shop sync failed'), 'error');
+      }
+      queryClient.invalidateQueries({ queryKey: ['ecommerce-orders'] });
+    },
+    onError: (err: unknown) => {
+      showToast(err instanceof Error ? err.message : 'Shop-Sync fehlgeschlagen', 'error');
     },
   });
 
@@ -202,12 +265,40 @@ export function EcommerceFulfillmentPanel() {
                 </Button>
               </div>
               {tab === 'orders' && (
-                <Button size="sm" variant="secondary" onClick={downloadDhlCsv}>
-                  <Download className="w-3.5 h-3.5" />
-                  DHL-Labels CSV
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setShowSyncSettings((v) => !v)}>
+                    <Settings2 className="w-3.5 h-3.5" />
+                    {isDe ? 'Shop-Sync URL' : 'Shop Sync URL'}
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={downloadDhlCsv}>
+                    <Download className="w-3.5 h-3.5" />
+                    DHL-Labels CSV
+                  </Button>
+                </div>
               )}
             </div>
+
+            {showSyncSettings && tab === 'orders' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary text-xs">
+                <input
+                  type="url"
+                  value={shopTrackingUrl}
+                  onChange={(e) => setShopTrackingUrl(e.target.value)}
+                  placeholder="https://mein-shop.de/api/tracking-webhook"
+                  className="rounded bg-bambu-dark-secondary border border-bambu-dark-tertiary px-2.5 py-1.5 text-white"
+                />
+                <input
+                  type="password"
+                  value={shopTrackingToken}
+                  onChange={(e) => setShopTrackingToken(e.target.value)}
+                  placeholder="API / Bearer Token (optional)"
+                  className="rounded bg-bambu-dark-secondary border border-bambu-dark-tertiary px-2.5 py-1.5 text-white"
+                />
+                <Button size="sm" disabled={saveShopSyncMutation.isPending} onClick={() => saveShopSyncMutation.mutate()}>
+                  {isDe ? 'Shop-Zugangsdaten speichern' : 'Save shop credentials'}
+                </Button>
+              </div>
+            )}
 
             {tab === 'orders' ? (
               <div className="space-y-2">
@@ -256,9 +347,26 @@ export function EcommerceFulfillmentPanel() {
                             </Button>
                           </div>
                         ) : (
-                          <span className="text-emerald-400 font-medium">
-                            {order.tracking?.carrier}: {order.tracking?.tracking_number}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-emerald-400 font-medium">
+                              {order.tracking?.carrier}: {order.tracking?.tracking_number}
+                            </span>
+                            {order.shop_sync_status === 'synced' ? (
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px]">
+                                {isDe ? 'Shop synchronisiert' : 'Shop synced'}
+                              </span>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={syncTrackingMutation.isPending}
+                                onClick={() => syncTrackingMutation.mutate(order.order_id)}
+                              >
+                                <Send className="w-3 h-3" />
+                                {isDe ? 'An Shop senden' : 'Sync to shop'}
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </div>
                     );
