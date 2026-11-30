@@ -79,6 +79,7 @@ from backend.app.services.design_settings import (
 from backend.app.services.filament_requirements import annotate_rack_groups
 from backend.app.services.library_thumbnail_service import (
     SERVER_THUMBNAIL_FILE_TYPES,
+    extract_mesh_dimensions_mm,
     generate_3mf_thumbnail_file,
     generate_gcode_thumbnail_file,
     generate_stl_thumbnail_with_fallback,
@@ -1529,11 +1530,15 @@ async def list_files(
         print_time = None
         filament_grams = None
         sliced_for_model = None
+        dimensions_mm = None
         if f.file_metadata:
             print_name = f.file_metadata.get("print_name")
             print_time = f.file_metadata.get("print_time_seconds")
             filament_grams = f.file_metadata.get("filament_used_grams")
             sliced_for_model = f.file_metadata.get("sliced_for_model")
+            raw_dims = f.file_metadata.get("dimensions_mm")
+            if isinstance(raw_dims, dict) and {"x", "y", "z"}.issubset(raw_dims.keys()):
+                dimensions_mm = raw_dims
 
         file_list.append(
             FileListResponse(
@@ -1554,6 +1559,7 @@ async def list_files(
                 print_time_seconds=print_time,
                 filament_used_grams=filament_grams,
                 sliced_for_model=sliced_for_model,
+                dimensions_mm=dimensions_mm,
                 tags=[TagSummary(id=t.id, name=t.name) for t in f.tags],
                 variant_group_id=f.variant_group_id,
                 variant_count=variant_counts.get(f.variant_group_id, 0) if f.variant_group_id else 0,
@@ -1718,6 +1724,11 @@ async def upload_file(
                         )
                 except OSError:
                     pass
+
+        if ext in (".stl", ".3mf") and "dimensions_mm" not in metadata:
+            dims = await asyncio.to_thread(extract_mesh_dimensions_mm, file_path)
+            if dims:
+                metadata["dimensions_mm"] = dims
 
         # Create database entry (managed files store relative paths for portability;
         # external files store the absolute mount path — same shape as scan produces)
@@ -2004,6 +2015,11 @@ async def extract_zip_file(
                             thumbnail_path = await asyncio.to_thread(
                                 generate_stl_thumbnail_with_fallback, file_path, thumbnails_dir
                             )
+
+                    if ext in (".stl", ".3mf") and "dimensions_mm" not in metadata:
+                        dims = await asyncio.to_thread(extract_mesh_dimensions_mm, file_path)
+                        if dims:
+                            metadata["dimensions_mm"] = dims
 
                     # Create database entry (store relative paths for portability)
                     library_file = LibraryFile(

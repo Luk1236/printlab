@@ -6,7 +6,8 @@ export type QuickPresetId =
   | 'fine_detail'
   | 'strong_functional'
   | 'tree_supports'
-  | 'high_adhesion_brim';
+  | 'high_adhesion_brim'
+  | `custom_${string}`;
 
 export interface SlicerQuickPreset {
   id: QuickPresetId;
@@ -20,6 +21,71 @@ export interface SlicerQuickPreset {
   values: Record<string, SettingValue>;
   /** Exact OrcaSlicer CLI / WASM process JSON override strings. */
   serialized: Record<string, string | string[]>;
+  isCustom?: boolean;
+}
+
+const CUSTOM_PRESETS_KEY = 'printlab_custom_slicer_presets_v1';
+const MAX_CUSTOM_PRESETS = 12;
+
+export function loadCustomQuickPresets(): SlicerQuickPreset[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is SlicerQuickPreset =>
+        Boolean(item) &&
+        typeof item.id === 'string' &&
+        typeof item.labelDe === 'string' &&
+        typeof item.values === 'object' &&
+        typeof item.serialized === 'object',
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomQuickPreset(
+  name: string,
+  values: Record<string, SettingValue>,
+  serialized: Record<string, string | string[]>,
+): SlicerQuickPreset[] {
+  const cleanName = name.trim().slice(0, 40);
+  if (!cleanName || Object.keys(serialized).length === 0) {
+    return loadCustomQuickPresets();
+  }
+  const existing = loadCustomQuickPresets();
+  const count = Object.keys(serialized).length;
+  const created: SlicerQuickPreset = {
+    id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    labelDe: cleanName,
+    labelEn: cleanName,
+    badgeDe: `${count} Opt.`,
+    badgeEn: `${count} opt.`,
+    descriptionDe: 'Eigene gespeicherte Slicer-Voreinstellung',
+    descriptionEn: 'Saved custom slicer preset',
+    values: { ...values },
+    serialized: { ...serialized },
+    isCustom: true,
+  };
+  const next = [created, ...existing].slice(0, MAX_CUSTOM_PRESETS);
+  try {
+    window.localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota / privacy mode failures.
+  }
+  return next;
+}
+
+export function deleteCustomQuickPreset(id: string): SlicerQuickPreset[] {
+  const next = loadCustomQuickPresets().filter((item) => item.id !== id);
+  try {
+    window.localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota / privacy mode failures.
+  }
+  return next;
 }
 
 /**

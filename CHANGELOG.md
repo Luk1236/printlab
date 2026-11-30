@@ -3,6 +3,18 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.67 (30.11.2026) — Objektmaße & Stapel-Ansicht, Browser-Slicer 2.0 (Multi-Platten/Presets/Direkt-Druck) & CI/Lint-Fixes
+
+- **Dateiverwaltung-Upgrade** (`FileManagerCard.tsx`, `libraryGrouping.ts`, `library_thumbnail_service.py`, `schemas/library.py`, `library.py`):
+  - **Objektmaße (`B × T × H mm`) & Druckbett-Warnung**: `extract_mesh_dimensions_mm` speichert Abmessungen beim Upload, ZIP-Entpacken und Thumbnail-Backfill in `file_metadata.dimensions_mm`; `FileCard` zeigt Maße inkl. gelber `256 mm`-Bett-Überschreitungswarnung an.
+  - **Optionale Modell-Stapel-Ansicht („Stapeln“)**: `groupLibraryFilesByModel` fasst gleichnamige Quelle (`.stl`/`.3mf`) + geslicete Druckdateien (`.gcode.3mf`) im selben Ordner mit `+N`-Badge zum Auf-/Zuklappen zusammen.
+  - **Code-Entlastung**: `FileCard`, `FileTypePlaceholderIcon` und `DocumentPreviewIcon` in [`FileManagerCard.tsx`](frontend/src/components/library/FileManagerCard.tsx) ausgelagert (`FileManagerPage.tsx` Budget von `4050` auf `3850` gesenkt).
+- **Browser-Slicer 2.0** (`plate_stl_export.py`, `library_slicing.py`, `browser_endpoints.ts`, `slicerQuickPresets.ts`, `SlicerQuickPresetsBar.tsx`, `SliceModal.tsx`):
+  - **Multi-Platten-3MFs im Browser slicen**: neuer Endpunkt `GET /api/v1/library/files/{id}/plates/{plate_id}/stl` extrahiert per `Metadata/model_settings.config` gezielt die gewählte Bauplatte als STL.
+  - **Eigene Schnell-Voreinstellungen speichern & verwalten**: benutzerdefinierte Quick Presets lassen sich über *„Als Preset speichern“* dauerhaft in `localStorage` sichern und löschen.
+  - **Direkt drucken nach dem Slicen**: neue Footer-Option *„Direkt drucken“* öffnet nach erfolgreichem Browser-Slice direkt das `PrintModal` mit der neuen `.gcode.3mf`.
+- **CI-TypeScript- & Lint-Bereinigung**: `useAutoLibraryThumbnails.ts` (`canModify`-Signatur für `tsc -b` geschärft) und alle 5 verbliebenen `react-hooks/exhaustive-deps`-Warnungen (`SetupGuidePage.tsx`, `SystemSettingsSection.tsx`, `SetupSettingsSection.tsx`, `GeneralSettingsSection.tsx`, `AssistantPanel.tsx`) behoben (`--max-warnings 0`).
+
 ## v2.0.66 (30.11.2026) — Automatische Objekt-Vorschaubilder für `.stl`, `.3mf`, `.gcode.3mf`, `.gcode` & Browser-Slicer
 
 - **Neuer Thumbnail-Dienst [`library_thumbnail_service.py`](backend/app/services/library_thumbnail_service.py)**:

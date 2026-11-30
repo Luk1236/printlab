@@ -26,6 +26,20 @@ export const browserEndpoints = {
     return response.arrayBuffer();
   },
 
+  /** Single-plate binary STL extracted from a multi-plate 3MF for browser slicing. */
+  getLibraryFilePlateStl: async (fileId: number, plateId: number): Promise<ArrayBuffer> => {
+    const headers: Record<string, string> = {};
+    if (authToken) {
+      headers['Authorization'] = `Bearer ${authToken}`;
+    }
+    const response = await fetch(`${API_BASE}/library/files/${fileId}/plates/${plateId}/stl`, { headers });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || `HTTP ${response.status}`);
+    }
+    return response.arrayBuffer();
+  },
+
   /** Same as above for a print-archive source. */
   getArchiveFileBytes: async (archiveId: number): Promise<ArrayBuffer> => {
     const headers: Record<string, string> = {};

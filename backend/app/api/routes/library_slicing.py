@@ -1575,6 +1575,40 @@ async def slice_library_file_browser_result(
     return response
 
 
+@router.get("/files/{file_id}/plates/{plate_id}/stl")
+async def get_library_file_plate_stl(
+    file_id: int,
+    plate_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_READ)),
+):
+    """Export a single build plate from a multi-plate 3MF as binary STL for browser slicing."""
+    from backend.app.services.plate_stl_export import extract_plate_stl_bytes
+
+    if plate_id < 1:
+        raise HTTPException(status_code=400, detail="plate_id must be >= 1")
+
+    result_file = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
+    lib_file = result_file.scalar_one_or_none()
+    can_read_all = current_user is None or current_user.has_permission(Permission.LIBRARY_READ_ALL.value)
+    lib_file = _ensure_library_file_visible(lib_file, current_user, can_read_all)
+
+    if not (lib_file.filename or "").lower().endswith(".3mf"):
+        raise HTTPException(status_code=400, detail="Plate STL export is only supported for 3MF files")
+
+    file_abs = to_absolute_path(lib_file.file_path) if lib_file.file_path else None
+    if not file_abs or not file_abs.exists():
+        raise HTTPException(status_code=404, detail="Library file not found on disk")
+
+    try:
+        raw_bytes = await asyncio.to_thread(file_abs.read_bytes)
+        stl_bytes = await asyncio.to_thread(extract_plate_stl_bytes, raw_bytes, plate_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return Response(content=stl_bytes, media_type="model/stl")
+
+
 @router.post("/files/{file_id}/print")
 async def print_library_file(
     file_id: int,

@@ -84,12 +84,16 @@ export function AssistantPanel({
     onError: (err: Error) => showToast(err.message, 'error'),
   });
 
+  const { mutate: enableAssistant } = saveConfig;
+  const hasConfig = Boolean(config);
+  const configEnabled = config?.enabled;
+
   // Automatically enable assistant in chat-only mode without forcing user to go to settings
   useEffect(() => {
-    if (chatOnly && config && !config.enabled) {
-      saveConfig.mutate({ enabled: true });
+    if (chatOnly && hasConfig && !configEnabled) {
+      enableAssistant({ enabled: true });
     }
-  }, [chatOnly, config?.enabled]);
+  }, [chatOnly, hasConfig, configEnabled, enableAssistant]);
 
   useEffect(() => {
     if (!pending) return;

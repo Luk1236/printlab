@@ -97,8 +97,8 @@ export function SetupGuidePage() {
     const anchor = location.hash.replace('#', '');
     if (!anchor) return;
     const targetTab = ANCHOR_TAB_MAP[anchor];
-    if (targetTab && activeTab !== targetTab && activeTab !== 'all') {
-      setActiveTabState(targetTab);
+    if (targetTab) {
+      setActiveTabState((prev) => (prev !== targetTab && prev !== 'all' ? targetTab : prev));
     }
     const timer = window.setTimeout(() => {
       const el = document.getElementById(anchor);

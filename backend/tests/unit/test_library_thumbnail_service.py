@@ -12,6 +12,7 @@ from PIL import Image
 
 from backend.app.services.archive import ThreeMFParser
 from backend.app.services.library_thumbnail_service import (
+    extract_mesh_dimensions_mm,
     extract_or_render_3mf_thumbnail_png,
     file_stem_for_sibling_match,
     render_gcode_preview_png,
@@ -105,3 +106,11 @@ def test_extract_or_render_3mf_falls_back_to_gcode_preview_when_no_png(tmp_path:
     with Image.open(io.BytesIO(rendered)) as img:
         assert img.format == "PNG"
         assert img.size == (192, 192)
+
+
+def test_extract_mesh_dimensions_mm_returns_bounding_box(tmp_path: Path):
+    stl_path = tmp_path / "block.stl"
+    trimesh.creation.box(extents=(30.0, 20.0, 10.0)).export(stl_path)
+
+    dims = extract_mesh_dimensions_mm(stl_path)
+    assert dims == {"x": 30.0, "y": 20.0, "z": 10.0}

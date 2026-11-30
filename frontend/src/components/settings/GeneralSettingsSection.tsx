@@ -163,8 +163,8 @@ export function GeneralSettingsSection({
     const anchor = location.hash.replace('#', '');
     if (!anchor) return;
     const targetSubTab = ANCHOR_SUBTAB_MAP[anchor];
-    if (targetSubTab && activeSubTab !== targetSubTab && activeSubTab !== 'all') {
-      setActiveSubTab(targetSubTab);
+    if (targetSubTab) {
+      setActiveSubTab((prev) => (prev !== targetSubTab && prev !== 'all' ? targetSubTab : prev));
     }
     const timer = window.setTimeout(() => {
       const el = document.getElementById(anchor);

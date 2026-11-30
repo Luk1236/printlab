@@ -32,7 +32,7 @@ LIMITS = {
     "frontend/src/api/endpoints.ts": 3975,
     "frontend/src/pages/SettingsPage.tsx": 6000,
     "frontend/src/pages/ArchivesPage.tsx": 3600,
-    "frontend/src/pages/FileManagerPage.tsx": 4050,
+    "frontend/src/pages/FileManagerPage.tsx": 3850,
     "frontend/src/pages/QueuePage.tsx": 2750,
     "frontend/src/pages/InventoryPage.tsx": 3267,
     "frontend/src/pages/ProfilesPage.tsx": 2850,

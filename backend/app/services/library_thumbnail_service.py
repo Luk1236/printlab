@@ -526,6 +526,45 @@ def resolve_source_thumbnail_png(
     return None, False
 
 
+def extract_mesh_dimensions_mm(file_path: Path) -> dict[str, float] | None:
+    """Return bounding-box dimensions ``{"x", "y", "z"}`` in mm for `.stl` / `.3mf`."""
+    file_path = Path(file_path)
+    if not file_path.exists():
+        return None
+    lower = file_path.name.lower()
+    if lower.endswith(".stl"):
+        from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES
+
+        try:
+            if file_path.stat().st_size < MIN_USABLE_STL_BYTES:
+                return None
+        except OSError as exc:
+            logger.debug("Could not stat STL %s for dimensions: %s", file_path, exc)
+            return None
+
+    try:
+        import trimesh
+
+        loaded = trimesh.load(str(file_path), force="mesh")
+        if isinstance(loaded, trimesh.Scene):
+            if not loaded.geometry:
+                return None
+            loaded = trimesh.util.concatenate(tuple(loaded.geometry.values()))
+        if loaded is None or not hasattr(loaded, "bounds") or loaded.bounds is None:
+            return None
+        extents = loaded.bounds[1] - loaded.bounds[0]
+        if len(extents) != 3 or any(float(v) <= 0 for v in extents):
+            return None
+        return {
+            "x": round(float(extents[0]), 1),
+            "y": round(float(extents[1]), 1),
+            "z": round(float(extents[2]), 1),
+        }
+    except Exception as exc:
+        logger.debug("Mesh dimension extraction failed for %s: %s", file_path, exc)
+        return None
+
+
 async def generate_thumbnail_for_library_item(
     db,
     target_file,
@@ -548,6 +587,13 @@ async def generate_thumbnail_for_library_item(
     from backend.app.services.pdf_thumbnail import generate_pdf_thumbnail
 
     ftype = (target_file.file_type or "").lower()
+    meta = target_file.file_metadata if isinstance(target_file.file_metadata, dict) else {}
+    if ftype in ("stl", "3mf") and not meta.get("dimensions_mm"):
+        dims = await asyncio.to_thread(extract_mesh_dimensions_mm, file_path)
+        if dims:
+            target_file.file_metadata = {**meta, "dimensions_mm": dims}
+            meta = target_file.file_metadata
+
     if ftype == "pdf":
         return await asyncio.to_thread(generate_pdf_thumbnail, file_path, thumbnails_dir)
     if ftype == "stl":
@@ -557,7 +603,6 @@ async def generate_thumbnail_for_library_item(
 
     if ftype in ("3mf", "gcode.3mf"):
         # 1. Explicit source link saved by slicer intake.
-        meta = target_file.file_metadata if isinstance(target_file.file_metadata, dict) else {}
         src_id = meta.get("sliced_from_library_file_id")
         if isinstance(src_id, int):
             src_row = (await db.execute(LibraryFile.active().where(LibraryFile.id == src_id))).scalar_one_or_none()

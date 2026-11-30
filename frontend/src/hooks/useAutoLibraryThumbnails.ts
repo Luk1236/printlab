@@ -15,7 +15,7 @@ const MAX_AUTO_THUMBNAIL_BATCH = 12;
 
 interface UseAutoLibraryThumbnailsOptions {
   files: LibraryFileListItem[] | undefined;
-  canModify: (resource: string, action: 'update' | 'delete', ownerId?: number | null) => boolean;
+  canModify: (resource: 'library', action: 'update', ownerId?: number | null) => boolean;
   onThumbnailsUpdated: (fileIds: number[]) => void;
 }
 

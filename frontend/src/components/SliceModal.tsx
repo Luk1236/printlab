@@ -51,6 +51,9 @@ interface SliceModalProps {
   // Start with auto-arrange ticked. Set when the source was just built by
   // "Combine to 3MF": its objects only become a sensible plate once arranged.
   defaultAutoArrange?: boolean;
+  // Optional callback invoked after an in-browser slice of a library file when
+  // the user ticks "Print after slice" — opens the PrintModal immediately.
+  onBrowserSlicePrint?: (libraryFileId: number) => void;
 }
 
 function toRefValue(ref: PresetRef | null): string {
@@ -215,9 +218,10 @@ function colourInputValue(raw: string | null | undefined): string {
     : SLICER_DEFAULT_COLOUR;
 }
 
-export function SliceModal({ source, onClose, defaultAutoArrange = false }: SliceModalProps) {
+export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrowserSlicePrint }: SliceModalProps) {
   const { t, i18n } = useTranslation();
   const isDe = i18n.language?.toLowerCase().startsWith('de') ?? false;
+  const [printAfterBrowserSlice, setPrintAfterBrowserSlice] = useState(false);
   const { trackJob } = useSliceJobTracker();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -704,10 +708,10 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       if (effectivePlate === 0) {
         throw new Error(t('slice.browserSingleLayoutOnly'));
       }
-      // Multi-Platten-3MF: der Browser-/Loader-Weg kennt die Platten-Zuordnung
-      // der 3MF nicht — still alle Objekte gemischt zu slicen wäre ein falscher
-      // Druck. Bis zum plate-aware Loader läuft das über den Sidecar.
-      if (totalPlateCount > 1) {
+      const isLibrary = source.kind === 'libraryFile';
+      // Multi-Platten-3MF im Archiv läuft über Sidecar; für Bibliotheks-3MFs
+      // exportiert der Server die ausgewählte Einzelplatte direkt als STL.
+      if (totalPlateCount > 1 && !isLibrary) {
         throw new Error(t('slice.browserSingleLayoutOnly'));
       }
       if (!printerPreset || !processPreset || !filamentPresets[0]) {
@@ -720,9 +724,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
           return (res.values ?? {}) as Record<string, unknown>;
         }),
       );
-      const isLibrary = source.kind === 'libraryFile';
-      const bytes = isLibrary ? await api.getLibraryFileBytes(source.id) : await api.getArchiveFileBytes(source.id);
-      const stl = await prepareInput(source.filename, bytes);
+      const usePlateStl = isLibrary && totalPlateCount > 1;
+      const bytes = usePlateStl
+        ? await api.getLibraryFilePlateStl(source.id, effectivePlate)
+        : isLibrary
+          ? await api.getLibraryFileBytes(source.id)
+          : await api.getArchiveFileBytes(source.id);
+      const stl = await prepareInput(usePlateStl ? 'plate.stl' : source.filename, bytes);
       const mergedOverrides: Record<string, unknown> = {
         ...(!useEmbedded && Object.keys(serializedProcessOverrides).length > 0
           ? serializedProcessOverrides
@@ -757,6 +765,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       queryClient.invalidateQueries({ queryKey: ['archives'] });
       showToast(t('slice.browserFinished', { name: row.name }), 'success');
       onClose();
+      if (printAfterBrowserSlice && 'library_file_id' in row && typeof row.library_file_id === 'number') {
+        onBrowserSlicePrint?.(row.library_file_id);
+      }
     },
     onError: (err: unknown) => {
       setErrorMessage(err instanceof Error ? err.message : String(err));
@@ -1269,6 +1280,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     activePresetId={activeQuickPreset}
                     disabled={isEnqueuing || useEmbedded}
                     hasOverrides={Object.keys(serializedProcessOverrides).length > 0}
+                    currentValues={processOverrides}
+                    currentSerialized={serializedProcessOverrides}
                     onSelect={(preset) => {
                       setActiveQuickPreset(preset.id);
                       setProcessOverrides({ ...preset.values });
@@ -1406,6 +1419,18 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
           >
             {t('common.cancel')}
           </button>
+          {isBrowserEngine && source.kind === 'libraryFile' && onBrowserSlicePrint && (
+            <label className="flex items-center gap-2 mr-auto text-sm text-bambu-gray cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={printAfterBrowserSlice}
+                onChange={(e) => setPrintAfterBrowserSlice(e.target.checked)}
+                disabled={isEnqueuing}
+                className="cursor-pointer"
+              />
+              {isDe ? 'Direkt drucken' : 'Print after slice'}
+            </label>
+          )}
           {canSliceAll && !isBrowserEngine && (
             <label
               className="flex items-center gap-2 mr-auto text-sm text-bambu-gray cursor-pointer select-none"

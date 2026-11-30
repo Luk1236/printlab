@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import processSchemaJson from '../../data/slicer/process-schema.json';
 import { buildKernelParams } from '../../lib/browserSlice';
-import { SLICER_QUICK_PRESETS } from '../../lib/slicerQuickPresets';
+import {
+  deleteCustomQuickPreset,
+  loadCustomQuickPresets,
+  saveCustomQuickPreset,
+  SLICER_QUICK_PRESETS,
+} from '../../lib/slicerQuickPresets';
 import { serializeOverrides } from '../../lib/slicerSettings';
 import type { ProcessSchema } from '../../types/slicerSettings';
 
@@ -49,5 +54,42 @@ describe('SLICER_QUICK_PRESETS', () => {
     });
     expect(Object.keys(withPreset).length).toBeGreaterThan(0);
     expect(withPreset).not.toEqual(baseline);
+  });
+
+  it('persists and deletes custom user quick presets in localStorage', () => {
+    const store = new Map<string, string>();
+    vi.mocked(window.localStorage.getItem).mockImplementation((key: string) => store.get(key) ?? null);
+    vi.mocked(window.localStorage.setItem).mockImplementation((key: string, value: string) => {
+      store.set(key, String(value));
+    });
+    vi.mocked(window.localStorage.removeItem).mockImplementation((key: string) => {
+      store.delete(key);
+    });
+    vi.mocked(window.localStorage.clear).mockImplementation(() => {
+      store.clear();
+    });
+
+    try {
+      expect(loadCustomQuickPresets()).toEqual([]);
+
+      const saved = saveCustomQuickPreset(
+        'Lithophane PLA',
+        { layer_height: '0.12', sparse_infill_density: '100' },
+        { layer_height: '0.12', sparse_infill_density: '100%' },
+      );
+      expect(saved).toHaveLength(1);
+      expect(saved[0].labelDe).toBe('Lithophane PLA');
+      expect(saved[0].isCustom).toBe(true);
+      expect(loadCustomQuickPresets()).toHaveLength(1);
+
+      const remaining = deleteCustomQuickPreset(saved[0].id);
+      expect(remaining).toHaveLength(0);
+      expect(loadCustomQuickPresets()).toEqual([]);
+    } finally {
+      vi.mocked(window.localStorage.getItem).mockReset();
+      vi.mocked(window.localStorage.setItem).mockReset();
+      vi.mocked(window.localStorage.removeItem).mockReset();
+      vi.mocked(window.localStorage.clear).mockReset();
+    }
   });
 });

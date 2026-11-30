@@ -14,7 +14,6 @@ import {
   ChevronRight,
   FolderPlus,
   FileBox,
-  Clock,
   CalendarClock,
   HardDrive,
   File,
@@ -45,8 +44,6 @@ import {
   Lock,
   FolderSymlink,
   Tag as TagIcon,
-  FileText,
-  FileSpreadsheet,
   Info,
   Globe,
   StickyNote,
@@ -86,11 +83,21 @@ import { useToast } from '../contexts/ToastContext';
 import { usePageFileDrop } from '../hooks/usePageFileDrop';
 import { hasServerThumbnail, useAutoLibraryThumbnails } from '../hooks/useAutoLibraryThumbnails';
 import { useAuth } from '../contexts/AuthContext';
-import { formatDuration, parseUTCDate, formatDate } from '../utils/date';
+import { parseUTCDate, formatDate } from '../utils/date';
 import { formatFileSize } from '../utils/file';
 import { assignableProjects } from '../utils/projectTree';
 import { openInSlicer, resolveDesktopSlicer, type SlicerType } from '../utils/slicer';
 import { isSlicedLibraryFile, isSliceableLibraryFile } from '../utils/libraryFiles';
+import {
+  groupLibraryFilesByModel,
+  isModelPreview,
+  isPreviewableImageType,
+  isPreviewableLibraryFile,
+  isSpreadsheetType,
+  isStepType,
+  stopRowActivation,
+} from '../utils/libraryGrouping';
+import { DocumentPreviewIcon, FileCard, FileTypePlaceholderIcon } from '../components/library/FileManagerCard';
 
 type SortField = 'name' | 'date' | 'size' | 'type' | 'prints';
 type SortDirection = 'asc' | 'desc';
@@ -108,46 +115,6 @@ const ImagePreviewModal = lazy(() =>
   import('../components/ImagePreviewModal').then((m) => ({ default: m.ImagePreviewModal }))
 );
 
-function isSpreadsheetType(fileType: string): boolean {
-  return fileType === 'csv' || fileType === 'xlsx' || fileType === 'ods';
-}
-
-function isStepType(fileType: string): boolean {
-  return fileType === 'step' || fileType === 'stp';
-}
-
-// Mirrors IMAGE_EXTENSIONS in routes/library.py — the types the server both
-// stores and renders a thumbnail for, and so the ones that get an image icon.
-const IMAGE_TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tiff', 'tif']);
-
-// The subset ImagePreviewModal can actually show: it hands the bytes to an
-// <img>, and outside Safari no browser decodes TIFF. Offering the preview
-// would download up to 50 MB only to report "cannot be previewed", so TIFF
-// keeps its server-rendered thumbnail and no preview (#2976).
-const PREVIEWABLE_IMAGE_TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']);
-
-function isImageType(fileType: string): boolean {
-  return IMAGE_TYPES.has(fileType.toLowerCase());
-}
-
-function isPreviewableImageType(fileType: string): boolean {
-  return PREVIEWABLE_IMAGE_TYPES.has(fileType.toLowerCase());
-}
-
-// The icon a file without a thumbnail shows. Shared by the grid card, the list
-// row and the columns view so the three never disagree about a type.
-function FileTypePlaceholderIcon({ fileType, className }: { fileType: string; className: string }) {
-  const Icon =
-    fileType === 'pdf'
-      ? FileText
-      : isSpreadsheetType(fileType)
-        ? FileSpreadsheet
-        : isImageType(fileType)
-          ? Image
-          : FileBox;
-  return <Icon className={className} />;
-}
-
 /**
  * The columns view's per-level file queries, plus every file they hold — the
  * files a tick in an earlier column can point at (#3020). Module-level, so its
@@ -157,46 +124,6 @@ function FileTypePlaceholderIcon({ fileType, className }: { fileType: string; cl
 function combineColumnFileQueries(results: UseQueryResult<LibraryFileListItem[]>[]) {
   return { results, files: results.flatMap((result) => result.data ?? []) };
 }
-
-// Which files have a preview at all: what a double-click opens, and what the
-// toolbar's Preview button appears for (#2976). Sliced files go to the
-// full-page gcode viewer, everything else to a modal.
-function isPreviewableLibraryFile(file: LibraryFileListItem): boolean {
-  const type = file.file_type;
-  return (
-    isSlicedLibraryFile(file) ||
-    type === '3mf' ||
-    type === 'stl' ||
-    isStepType(type) ||
-    type === 'pdf' ||
-    isSpreadsheetType(type) ||
-    isPreviewableImageType(type)
-  );
-}
-
-// Spread onto a card/row subtree that is not "the row": its own controls must
-// neither toggle the selection nor open the preview. `dblclick` is a separate
-// native event from `click`, so stopping the click alone still lets the second
-// click of a double-click reach the row's onDoubleClick (#2976).
-const stopRowActivation = {
-  onClick: (e: React.MouseEvent) => e.stopPropagation(),
-  onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
-};
-
-// Whether the preview is the 3D one, which has its own menu label.
-function isModelPreview(file: LibraryFileListItem): boolean {
-  return isSlicedLibraryFile(file) || file.file_type === '3mf' || file.file_type === 'stl' || isStepType(file.file_type);
-}
-
-function documentPreviewIcon(fileType: string) {
-  if (fileType === 'pdf') return <FileText className="w-4 h-4" />;
-  if (isSpreadsheetType(fileType)) return <FileSpreadsheet className="w-4 h-4" />;
-  return <Image className="w-4 h-4" />;
-}
-
-// `hasServerThumbnail` is imported from `../hooks/useAutoLibraryThumbnails`
-// so all printable/document types (stl, 3mf, gcode.3mf, gcode, pdf) stay in
-// lockstep with `batch_generate_stl_thumbnails` on the backend.
 
 // Type badge colours shared by the list row and the columns view. Sliced
 // output shares the gcode blue so users see at a glance that the file is
@@ -992,314 +919,7 @@ function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, 
   );
 }
 
-// File Card
-interface FileCardProps {
-  file: LibraryFileListItem;
-  isSelected: boolean;
-  onSelect: (id: number) => void;
-  onDelete: (id: number) => void;
-  onDownload: (id: number) => void;
-  onPrint?: (file: LibraryFileListItem) => void;
-  onSlice?: (file: LibraryFileListItem) => void;
-  onOpenInSlicer?: (file: LibraryFileListItem) => void;
-  onRunPipeline?: (file: LibraryFileListItem) => void;
-  useSlicerApi?: boolean;
-  // Which slicer the desktop handoff targets. Decides whether an STL or STEP
-  // gets a Slice action at all: Bambu Studio's protocol handler takes 3MF only
-  // (#3029), so offering one there would only ever fail.
-  desktopSlicer: SlicerType;
-  canSlice?: boolean;
-  onPreview?: (file: LibraryFileListItem) => void;
-  onRename?: (file: LibraryFileListItem) => void;
-  onDetails?: (file: LibraryFileListItem) => void;
-  onGenerateThumbnail?: (file: LibraryFileListItem) => void;
-  onTagClick?: (tagId: number) => void;
-  thumbnailVersion?: number;
-  hasPermission: (permission: Permission) => boolean;
-  canModify: (resource: 'queue' | 'archives' | 'library', action: 'update' | 'delete' | 'reprint', createdById: number | null | undefined) => boolean;
-  authEnabled: boolean;
-  showModified: boolean;
-  t: TFunction;
-}
-
-function FileCard({ file, isSelected, onSelect, onDelete, onDownload, onPrint, onSlice, onOpenInSlicer, onRunPipeline, useSlicerApi, desktopSlicer, canSlice, onPreview, onRename, onDetails, onGenerateThumbnail, onTagClick, thumbnailVersion, hasPermission, canModify, authEnabled, showModified, t }: FileCardProps) {
-  // Viewport coordinates rather than a flag, because the menu is rendered by
-  // `ContextMenu` at `position: fixed` and anchored to the button (#2846). The
-  // card it belongs to is only ~270px tall for a bare STL, which is shorter
-  // than the seven-entry menu, so a menu positioned inside the card had its
-  // top entry -- Slice -- cut off. The archive card menu works the same way.
-  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
-
-  const canPreview3d = hasPermission('library:read');
-  const canRename = canModify('library', 'update', file.created_by_id);
-  const canDelete = canModify('library', 'delete', file.created_by_id);
-
-  const menuItems: ContextMenuItem[] = [];
-  if (onPrint && isSlicedLibraryFile(file)) {
-    menuItems.push({
-      label: t('common.print'),
-      // The action stays visually distinct now that the menu component styles
-      // its own labels; only the icon carries the accent.
-      icon: <Printer className="w-4 h-4 text-bambu-green" />,
-      onClick: () => onPrint(file),
-      disabled: !hasPermission('queue:create'),
-      title: !hasPermission('queue:create') ? t('fileManager.noPermissionAddToQueue') : undefined,
-    });
-  }
-  if (isSliceableLibraryFile(file, !!useSlicerApi, desktopSlicer) && (useSlicerApi ? onSlice : onOpenInSlicer)) {
-    menuItems.push({
-      label: t('slice.action'),
-      icon: useSlicerApi ? <Cog className="w-4 h-4" /> : <ExternalLink className="w-4 h-4" />,
-      onClick: () => { if (useSlicerApi) onSlice?.(file); else onOpenInSlicer?.(file); },
-      disabled: !canSlice,
-      title: !canSlice ? (useSlicerApi ? t('fileManager.noPermissionSlice') : t('fileManager.noPermissionDownload')) : undefined,
-    });
-  }
-  if (onRunPipeline && useSlicerApi && isSliceableLibraryFile(file, true, desktopSlicer)) {
-    menuItems.push({
-      label: t('library.runWithPipeline.actionLabel'),
-      icon: <Play className="w-4 h-4" />,
-      onClick: () => onRunPipeline(file),
-      disabled: !hasPermission('pipelines:run'),
-      title: !hasPermission('pipelines:run') ? t('library.runWithPipeline.noPermission') : undefined,
-    });
-  }
-  if (onPreview && isPreviewableLibraryFile(file)) {
-    const modelPreview = isModelPreview(file);
-    menuItems.push({
-      label: modelPreview ? t('fileManager.preview3d') : t('fileManager.preview.open'),
-      icon: modelPreview ? <Box className="w-4 h-4" /> : documentPreviewIcon(file.file_type),
-      onClick: () => onPreview(file),
-      disabled: !canPreview3d,
-      title: !canPreview3d ? t('fileManager.noPermissionPreview') : undefined,
-    });
-  }
-  menuItems.push({
-    label: t('common.download'),
-    icon: <Download className="w-4 h-4" />,
-    onClick: () => onDownload(file.id),
-    disabled: !hasPermission('library:read'),
-    title: !hasPermission('library:read') ? t('fileManager.noPermissionDownload') : undefined,
-  });
-  if (onRename) {
-    menuItems.push({
-      label: t('common.rename'),
-      icon: <Pencil className="w-4 h-4" />,
-      onClick: () => onRename(file),
-      disabled: !canRename,
-      title: !canRename ? t('fileManager.noPermissionRenameFile') : undefined,
-    });
-  }
-  if (onDetails) {
-    menuItems.push({
-      label: t('fileManager.details.title'),
-      icon: <Info className="w-4 h-4" />,
-      onClick: () => onDetails(file),
-      disabled: !canPreview3d,
-      title: !canPreview3d ? t('fileManager.noPermissionPreview') : undefined,
-    });
-  }
-  if (file.external_url) {
-    menuItems.push({
-      label: t('fileManager.details.openLink'),
-      icon: <Globe className="w-4 h-4" />,
-      // The URL is stored by whoever owns the file, so the opened page must
-      // not get a handle on this window (#3077).
-      onClick: () => window.open(file.external_url!, '_blank', 'noopener,noreferrer'),
-    });
-  }
-  if (onGenerateThumbnail && hasServerThumbnail(file.file_type)) {
-    menuItems.push({
-      label: t('fileManager.generateThumbnail'),
-      icon: <Image className="w-4 h-4" />,
-      onClick: () => onGenerateThumbnail(file),
-      disabled: !canRename,
-      title: !canRename ? t('fileManager.noPermissionGenerateThumbnail') : undefined,
-    });
-  }
-  menuItems.push({
-    label: t('common.delete'),
-    icon: <Trash2 className="w-4 h-4" />,
-    onClick: () => onDelete(file.id),
-    danger: true,
-    disabled: !canDelete,
-    title: !canDelete ? t('fileManager.noPermissionDeleteFile') : undefined,
-  });
-
-  return (
-    <div
-      className={`group relative bg-bambu-dark-secondary rounded-lg border transition-all cursor-pointer ${
-        isSelected
-          ? 'border-bambu-green ring-1 ring-bambu-green'
-          : 'border-bambu-dark-tertiary hover:border-bambu-green/50'
-      }`}
-      onClick={() => onSelect(file.id)}
-      // Double-click opens the preview (#2976). The two clicks that precede it
-      // toggle the selection twice, so the selection is left as it was.
-      onDoubleClick={() => onPreview?.(file)}
-    >
-      {/* Thumbnail */}
-      <div className="aspect-square bg-bambu-dark flex items-center justify-center overflow-hidden rounded-t-lg">
-        {file.thumbnail_path ? (
-          <img
-            src={`${api.getLibraryFileThumbnailUrl(file.id)}${thumbnailVersion ? ((api.getLibraryFileThumbnailUrl(file.id).includes('?') ? '&' : '?') + `v=${thumbnailVersion}`) : ''}`}
-            alt={file.filename}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <FileTypePlaceholderIcon fileType={file.file_type} className="w-12 h-12 text-bambu-gray/30" />
-        )}
-        {/* File type badge */}
-        <div className={`absolute top-2 right-2 text-xs px-1.5 py-0.5 rounded font-medium ${
-          file.file_type === '3mf' ? 'bg-bambu-green/90 text-white'
-          // Sliced output — share the gcode blue so users see at a glance
-          // that the file is already sliced and ready to print (#1543).
-          : file.file_type === 'gcode' || file.file_type === 'gcode.3mf' ? 'bg-blue-500/90 text-white'
-          : file.file_type === 'stl' ? 'bg-purple-500/90 text-white'
-          : isStepType(file.file_type) ? 'bg-amber-500/90 text-white'
-          : file.file_type === 'pdf' ? 'bg-red-500/90 text-white'
-          : isSpreadsheetType(file.file_type) ? 'bg-teal-500/90 text-white'
-          : 'bg-bambu-gray/90 text-white'
-        }`}>
-          {file.file_type.toUpperCase()}
-        </div>
-      </div>
-
-      {/* Info */}
-      <div className="p-3">
-        <h3 className="text-sm font-medium text-white truncate" title={file.print_name || file.filename}>
-          {file.print_name || file.filename}
-        </h3>
-        <div className="flex items-center gap-3 mt-1 text-xs text-bambu-gray">
-          <span>{formatFileSize(file.file_size)}</span>
-          {file.print_time_seconds && (
-            <span className="flex items-center gap-1">
-              <Clock className="w-3 h-3" />
-              {formatDuration(file.print_time_seconds)}
-            </span>
-          )}
-        </div>
-        {file.sliced_for_model && (
-          <div className="mt-1 text-xs text-bambu-gray flex items-center gap-1">
-            <Printer className="w-3 h-3" />
-            {file.sliced_for_model}
-          </div>
-        )}
-        {/* Counts the whole group, including members in other folders (#671 /
-            #2570) — printing this file will offer all of them. */}
-        {(file.variant_count ?? 0) > 1 && (
-          <div className="mt-1 text-xs text-bambu-green flex items-center gap-1">
-            <Layers className="w-3 h-3" />
-            {t('fileManager.variants.badge', { count: file.variant_count })}
-          </div>
-        )}
-        {file.print_count > 0 && (
-          <div className="mt-1 text-xs text-bambu-green">
-            {t('fileManager.printedCount', { count: file.print_count })}
-          </div>
-        )}
-        {/* Metadata indicators (#3077): link, notes, photos. The link opens in
-            a new tab like the archive card's globe; the others open Details. */}
-        {(file.external_url || file.has_notes || (file.photo_count ?? 0) > 0) && (
-          <div className="mt-1 flex items-center gap-2 text-xs text-bambu-gray" {...stopRowActivation}>
-            {file.external_url && (
-              <a
-                href={file.external_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-0.5 rounded hover:text-bambu-green"
-                title={t('fileManager.details.openLink')}
-                aria-label={t('fileManager.details.openLink')}
-              >
-                <Globe className="w-3.5 h-3.5" />
-              </a>
-            )}
-            {file.has_notes && (
-              <button
-                type="button"
-                onClick={() => onDetails?.(file)}
-                className="p-0.5 rounded hover:text-bambu-green"
-                title={t('fileManager.details.hasNotes')}
-                aria-label={t('fileManager.details.hasNotes')}
-              >
-                <StickyNote className="w-3.5 h-3.5" />
-              </button>
-            )}
-            {(file.photo_count ?? 0) > 0 && (
-              <button
-                type="button"
-                onClick={() => onDetails?.(file)}
-                className="flex items-center gap-0.5 p-0.5 rounded hover:text-bambu-green"
-                title={t('fileManager.details.photoCount', { count: file.photo_count })}
-                aria-label={t('fileManager.details.photoCount', { count: file.photo_count })}
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>{file.photo_count}</span>
-              </button>
-            )}
-          </div>
-        )}
-        {authEnabled && file.created_by_username && (
-          <div className="mt-1 text-xs text-bambu-gray flex items-center gap-1">
-            <User className="w-3 h-3" />
-            {file.created_by_username}
-          </div>
-        )}
-        {/* #2680: last-modified date, toggled from the toolbar. Uses the real
-            on-disk mtime when known, else the DB created_at. */}
-        {showModified && (
-          <div className="mt-1 text-xs text-bambu-gray flex items-center gap-1" title={t('fileManager.lastModified')}>
-            <CalendarClock className="w-3 h-3" />
-            {formatDate(file.fs_modified_at ?? file.created_at)}
-          </div>
-        )}
-        {(file.tags?.length ?? 0) > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1" {...stopRowActivation}>
-            {file.tags!.map((tg) => (
-              <button
-                key={tg.id}
-                type="button"
-                onClick={() => onTagClick?.(tg.id)}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] bg-bambu-green/10 text-bambu-green hover:bg-bambu-green/20 transition-colors max-w-full"
-                title={tg.name}
-              >
-                <TagIcon className="w-2.5 h-2.5 flex-shrink-0" />
-                <span className="truncate">{tg.name}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Actions - hover-revealed with a mouse, always there without one (#2865) */}
-      <div className="absolute bottom-2 right-2 transition-opacity can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" {...stopRowActivation}>
-        <button
-          onClick={(e) => {
-            // No open/close toggle: the menu's own outside-mousedown handler
-            // has already dismissed it by the time this click lands.
-            const rect = e.currentTarget.getBoundingClientRect();
-            setMenuAnchor({ x: rect.left, y: rect.bottom + 4 });
-          }}
-          className="p-1.5 rounded bg-bambu-dark-secondary/90 hover:bg-bambu-dark-tertiary"
-        >
-          <MoreVertical className="w-4 h-4 text-bambu-gray" />
-        </button>
-        {menuAnchor && (
-          <ContextMenu x={menuAnchor.x} y={menuAnchor.y} items={menuItems} onClose={() => setMenuAnchor(null)} />
-        )}
-      </div>
-
-      {/* Selection checkbox - hover-revealed with a mouse, always there without one (#2865) */}
-      <div className={`absolute top-2 left-2 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${
-        isSelected
-          ? 'bg-bambu-green border-bambu-green'
-          : 'border-white/30 bg-black/30 can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-      }`}>
-        {isSelected && <div className="w-2 h-2 bg-white rounded-sm" />}
-      </div>
-    </div>
-  );
-}
+// `FileCard` & `FileTypePlaceholderIcon` live in `../components/library/FileManagerCard`.
 
 // Per-file icon strip: Print, Slice, Run with pipeline, Preview, Download,
 // Details, Rename, Generate thumbnail, Delete. The list row and the columns view render
@@ -1409,7 +1029,7 @@ function FileActionStrip({ file, onPrint, onSlice, onOpenInSlicer, onRunPipeline
           title={hasPermission('library:read') ? t('fileManager.preview.open') : t('fileManager.noPermissionPreview')}
           disabled={!hasPermission('library:read')}
         >
-          {documentPreviewIcon(file.file_type)}
+          <DocumentPreviewIcon fileType={file.file_type} />
         </button>
       )}
       <button
@@ -1698,6 +1318,18 @@ export function FileManagerPage() {
   const [showModified, setShowModified] = useState<boolean>(
     () => localStorage.getItem('library-show-modified') === 'true'
   );
+  const [stackModels, setStackModels] = useState<boolean>(
+    () => localStorage.getItem('printlab_file_manager_stack_models') === 'true'
+  );
+  const [expandedStacks, setExpandedStacks] = useState<Set<string>>(() => new Set());
+  const toggleStackExpanded = useCallback((key: string) => {
+    setExpandedStacks((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   // Update selectedFolderId when URL parameter changes (e.g., navigating from Project or Archive page)
   useEffect(() => {
@@ -3209,6 +2841,23 @@ export function FileManagerPage() {
                 >
                   <CalendarClock className="w-4 h-4" />
                 </button>
+                {viewMode === 'grid' && (
+                  <button
+                    onClick={() => setStackModels((v) => {
+                      const next = !v;
+                      localStorage.setItem('printlab_file_manager_stack_models', String(next));
+                      return next;
+                    })}
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded bg-bambu-dark border text-xs transition-colors ${
+                      stackModels ? 'border-bambu-green text-bambu-green' : 'border-bambu-dark-tertiary text-white hover:border-bambu-green'
+                    }`}
+                    title="Quelle (.stl/.3mf) & geslicete Datei (.gcode.3mf) zusammenfassen"
+                    aria-pressed={stackModels}
+                  >
+                    <Layers className="w-4 h-4" />
+                    <span className="hidden sm:inline">Stapeln</span>
+                  </button>
+                )}
               </div>
 
               {/* Results count */}
@@ -3586,34 +3235,62 @@ export function FileManagerPage() {
           ) : viewMode === 'grid' ? (
             <div className="flex-1 lg:overflow-y-auto">
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
-                {filteredAndSortedFiles.map((file) => (
-                  <FileCard
-                    key={file.id}
-                    file={file}
-                    isSelected={selectedFiles.includes(file.id)}
-                    t={t}
-                    onSelect={handleFileSelect}
-                    onDelete={(id) => setDeleteConfirm({ type: 'file', id })}
-                    onDownload={handleDownload}
-                    onPrint={setPrintFile}
-                    onSlice={setSliceFile}
-                    onOpenInSlicer={handleOpenInSlicer}
-                    desktopSlicer={preferredSlicer}
-                    onRunPipeline={setRunPipelineFile}
-                    useSlicerApi={settings?.use_slicer_api ?? false}
-                    canSlice={canSlice()}
-                    onPreview={openPreview}
-                    onRename={(f) => setRenameItem({ type: 'file', id: f.id, name: f.filename })}
-                    onDetails={setDetailsFile}
-                    onGenerateThumbnail={(f) => singleThumbnailMutation.mutate(f.id)}
-                    onTagClick={toggleTagFilter}
-                    thumbnailVersion={thumbnailVersions[file.id]}
-                    hasPermission={hasPermission}
-                    canModify={canModify}
-                    authEnabled={authEnabled}
-                    showModified={showModified}
-                  />
-                ))}
+                {(stackModels
+                  ? groupLibraryFilesByModel(filteredAndSortedFiles)
+                  : filteredAndSortedFiles.map((file) => ({
+                      key: `flat-${file.id}`,
+                      primary: file,
+                      variants: [] as LibraryFileListItem[],
+                    }))
+                ).flatMap((stack) => {
+                  const isExpanded = expandedStacks.has(stack.key);
+                  const renderCard = (
+                    item: LibraryFileListItem,
+                    opts?: { stackedVariants?: LibraryFileListItem[]; isNested?: boolean },
+                  ) => (
+                    <FileCard
+                      key={item.id}
+                      file={item}
+                      isSelected={selectedFiles.includes(item.id)}
+                      t={t}
+                      onSelect={handleFileSelect}
+                      onDelete={(id) => setDeleteConfirm({ type: 'file', id })}
+                      onDownload={handleDownload}
+                      onPrint={setPrintFile}
+                      onSlice={setSliceFile}
+                      onOpenInSlicer={handleOpenInSlicer}
+                      desktopSlicer={preferredSlicer}
+                      onRunPipeline={setRunPipelineFile}
+                      useSlicerApi={settings?.use_slicer_api ?? false}
+                      canSlice={canSlice()}
+                      onPreview={openPreview}
+                      onRename={(f) => setRenameItem({ type: 'file', id: f.id, name: f.filename })}
+                      onDetails={setDetailsFile}
+                      onGenerateThumbnail={(f) => singleThumbnailMutation.mutate(f.id)}
+                      onTagClick={toggleTagFilter}
+                      thumbnailVersion={thumbnailVersions[item.id]}
+                      hasPermission={hasPermission}
+                      canModify={canModify}
+                      authEnabled={authEnabled}
+                      showModified={showModified}
+                      stackedVariants={opts?.stackedVariants}
+                      isStackExpanded={isExpanded}
+                      onToggleStack={opts?.stackedVariants ? () => toggleStackExpanded(stack.key) : undefined}
+                      isNestedInStack={opts?.isNested}
+                    />
+                  );
+                  const cards = [
+                    renderCard(stack.primary, {
+                      stackedVariants: stack.variants.length > 0 ? stack.variants : undefined,
+                    }),
+                  ];
+                  if (stackModels && isExpanded && stack.variants.length > 0) {
+                    for (const variant of stack.variants) {
+                      cards.push(renderCard(variant, { isNested: true }));
+                    }
+                  }
+                  return cards;
+                })}
               </div>
             </div>
           ) : (
@@ -3917,6 +3594,24 @@ export function FileManagerPage() {
         <SliceModal
           source={{ kind: 'libraryFile', id: sliceFile.id, filename: sliceFile.filename }}
           onClose={() => setSliceFile(null)}
+          onBrowserSlicePrint={(libraryFileId) => {
+            api
+              .getLibraryFile(libraryFileId)
+              .then((doc) => {
+                setPrintFile({
+                  ...doc,
+                  is_external: doc.is_external ?? false,
+                  fs_modified_at: null,
+                  print_name: doc.print_name ?? null,
+                  print_time_seconds: doc.print_time_seconds ?? null,
+                  filament_used_grams: doc.filament_used_grams ?? null,
+                  sliced_for_model: doc.sliced_for_model ?? null,
+                });
+              })
+              .catch(() => {
+                showToast(t('fileManager.loadFailed', 'Failed to load file details'), 'error');
+              });
+          }}
         />
       )}
 
