@@ -11,7 +11,7 @@ import { mapModelCode } from '../utils/printerModel';
 import { formatPrintName } from '../utils/printName';
 import { computePopoverPosition, type PopoverPosition } from '../utils/popoverPosition';
 import { openCameraWindow, type CameraViewMode } from '../utils/camera';
-import { resolveDryingPresetKey, type DryingPreset } from '../utils/dryingPresets';
+import { resolveDryingPresetKey } from '../utils/dryingPresets';
 import { type DryingStartMode } from '../lib/scheduledDrying';
 import { isExternalSpoolHidden, setExternalSpoolHidden as persistExternalSpoolHidden } from '../utils/printerCardPrefs';
 import { BED_TEMP_DEFAULTS, CHAMBER_TEMP_DEFAULTS, FAN_SPEED_DEFAULTS, NOZZLE_TEMP_DEFAULTS, buildPresetOptions } from '../utils/temperatureFanPresets';
@@ -25,7 +25,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, firmwareApi } from '../api/client';
 import { formatKValue } from '../utils/kValue';
 import { formatDateOnly, formatETA, formatDuration } from '../utils/date';
-import type { Printer, PrinterStatus, AMSUnit, LinkedSpoolInfo, SpoolAssignment, InventorySpool, SmartPlug } from '../api/client';
+import type { PrinterStatus, AMSUnit, SmartPlug } from '../api/client';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
 import { FileManagerModal } from '../components/FileManagerModal';
@@ -33,7 +33,7 @@ import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { MQTTDebugModal } from '../components/MQTTDebugModal';
 import { HMSErrorModal, filterKnownHMSErrors, isSevereHMSError } from '../components/HMSErrorModal';
 import { AiDetectionModal } from '../components/AiDetectionModal';
-import { aiDetectionClass, type AiDetection } from '../utils/aiDetection';
+import { aiDetectionClass } from '../utils/aiDetection';
 import { PrinterQueueWidget } from '../components/PrinterQueueWidget';
 import { PrinterHASensorRow } from '../components/PrinterHASensorRow';
 import { AMSHistoryModal } from '../components/AMSHistoryModal';
@@ -68,10 +68,7 @@ import {
   DRY_START_CONFIRM_MS,
   MODELS_WITH_CHAMBER_FAN,
   MODELS_WITH_EXHAUST_LABEL,
-  type PrinterMaintenanceInfo,
   SCHEDULED_DRYINGS_KEY,
-  type SpoolmanSlotAssignmentRow,
-  type ViewMode,
   amsSideBadge,
   buildCardScaleStyle,
   dryingBlockedKey,
@@ -99,6 +96,7 @@ import {
 } from './PrinterCardModals';
 import { PrinterMovementPopover } from './PrinterMovementPopover';
 import { PrinterConfirmModals } from './PrinterConfirmModals';
+import type { PrinterCardProps } from './printerCardTypes';
 
 export function PrinterCard({
   printer,
@@ -135,49 +133,7 @@ export function PrinterCard({
   aiDetectionEnabled = false,
   aiDetection,
   aiLastError = null,
-}: {
-  printer: Printer;
-  hideIfDisconnected?: boolean;
-  maintenanceInfo?: PrinterMaintenanceInfo;
-  viewMode?: ViewMode;
-  cardSize?: number;
-  amsThresholds?: {
-    humidityGood: number;
-    humidityFair: number;
-    tempGood: number;
-    tempFair: number;
-  };
-  spoolmanEnabled?: boolean;
-  hasUnlinkedSpools?: boolean;
-  linkedSpools?: Record<string, LinkedSpoolInfo>;
-  spoolmanUrl?: string | null;
-  spoolmanSyncMode?: string | null;
-  spoolAssignments?: SpoolAssignment[];
-  onGetAssignment?: (printerId: number, amsId: number, trayId: number) => SpoolAssignment | undefined;
-  onUnassignSpool?: (printerId: number, amsId: number, trayId: number) => void;
-  spoolmanSpools?: InventorySpool[];
-  spoolmanSlotAssignments?: SpoolmanSlotAssignmentRow[];
-  spoolmanLoading?: boolean;
-  onUnassignSpoolmanSpool?: (spoolmanSpoolId: number) => void;
-  timeFormat?: 'system' | '12h' | '24h';
-  cameraViewMode?: CameraViewMode;
-  onOpenEmbeddedCamera?: (printerId: number, printerName: string) => void;
-  onSelectCameraViewMode?: (mode: CameraViewMode) => void;
-  checkPrinterFirmware?: boolean;
-  dryingPresets?: Record<string, DryingPreset>;
-  requirePlateClear?: boolean;
-  selectionMode?: boolean;
-  isSelected?: boolean;
-  onToggleSelect?: (id: number) => void;
-  onOpenCompactCard?: (id: number) => void;
-  nozzleTempPresets?: readonly [number, number, number];
-  bedTempPresets?: readonly [number, number, number];
-  chamberTempPresets?: readonly [number, number, number];
-  fanSpeedPresets?: readonly [number, number, number];
-  aiDetectionEnabled?: boolean;
-  aiDetection?: AiDetection;
-  aiLastError?: string | null;
-}) {
+}: PrinterCardProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const navigate = useNavigate();

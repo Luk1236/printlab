@@ -22,6 +22,8 @@ import { parseUTCDate } from '../utils/date';
 import { Button } from './Button';
 import { BugReportBubble } from './BugReportBubble';
 import { CommandPalette } from './CommandPalette';
+import { MobileBottomNav } from './MobileBottomNav';
+import { SwUpdateBanner } from './SwUpdateBanner';
 import { AnnouncementsPanel } from './AnnouncementsPanel';
 import { AnnouncementBanner } from './AnnouncementBanner';
 import { useAnnouncements } from '../hooks/useAnnouncements';
@@ -1136,7 +1138,7 @@ export function Layout() {
       </aside>
 
       {/* Main content — Tab-Ziel des Skip-Links */}
-      <main id="main-content" tabIndex={-1} className={`flex-1 bg-bambu-dark overflow-auto transition-all duration-300 ${
+      <main id="main-content" tabIndex={-1} className={`flex-1 bg-bambu-dark overflow-auto pb-16 md:pb-0 transition-all duration-300 ${
         isSidebarCompact ? 'mt-14' : sidebarExpanded ? 'ml-64' : 'ml-16'
       }`}>
         {/* Debug logging indicator */}
@@ -1211,6 +1213,7 @@ export function Layout() {
             </div>
           </div>
         )}
+        <SwUpdateBanner />
         <AnnouncementBanner items={bannerItems} onOpen={openAnnouncements} markRead={markAnnouncementRead} />
         {/* Persistent update banner */}
         {showUpdateBanner && (
@@ -1475,6 +1478,7 @@ export function Layout() {
       />}
       {/* Am Wurzelknoten wie der Fehlerbericht: eigene Palette über allen Seiten, Strg+K/⌘K öffnet sie. */}
       <CommandPalette />
+      <MobileBottomNav onOpenMenu={() => setMobileDrawerOpen(true)} />
     </div>
   );
 }

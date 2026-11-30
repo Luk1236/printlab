@@ -14,7 +14,7 @@ from backend.app.core.auth import RequirePermissionIfAuthEnabled, get_current_us
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.models.printer import Printer
-from backend.app.services import audit_log, auto_plate_change
+from backend.app.services import audit_log, auto_plate_change, farm_loop_guard
 from backend.app.services.hardware_extension import get_hardware
 from backend.app.services.printer_manager import printer_manager
 
@@ -69,6 +69,7 @@ async def get_hardware_status(
         "auto_plate_change": {
             **auto_plate_change.read_config(printer_id),
             "last_run": auto_plate_change.last_run(printer_id),
+            "loop_stats": farm_loop_guard.get_printer_stats(printer_id),
         },
     }
 
@@ -179,6 +180,7 @@ async def update_auto_plate_change(
         "auto_plate_change": {
             **cfg,
             "last_run": auto_plate_change.last_run(printer_id),
+            "loop_stats": farm_loop_guard.get_printer_stats(printer_id),
         }
     }
 
@@ -196,6 +198,55 @@ async def cancel_auto_plate_change(
         "auto_plate_change": {
             **auto_plate_change.read_config(printer_id),
             "last_run": auto_plate_change.last_run(printer_id),
+            "loop_stats": farm_loop_guard.get_printer_stats(printer_id),
+        },
+    }
+
+
+@router.post("/{printer_id}/hardware/auto-plate-change/reset-lockout")
+async def reset_auto_plate_change_lockout(
+    printer_id: int,
+    user=Depends(get_current_user_optional),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+):
+    """Hebt eine 24/7 Circuit-Breaker-Sperre nach Kontrolle durch den Betreiber auf."""
+    stats = farm_loop_guard.reset_lockout(printer_id)
+    _audit("farm_loop_reset_lockout", True, "24/7-Schutzsperre manuell aufgehoben.", printer_id, user)
+    return {
+        "success": True,
+        "auto_plate_change": {
+            **auto_plate_change.read_config(printer_id),
+            "last_run": auto_plate_change.last_run(printer_id),
+            "loop_stats": stats,
+        },
+    }
+
+
+@router.post("/{printer_id}/hardware/auto-plate-change/preset/farm-24-7")
+async def apply_farm_24_7_preset(
+    printer_id: int,
+    user=Depends(get_current_user_optional),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+):
+    """Aktiviert bewährte 24/7-Farm-Schutzwerte (Haltezeit, Closed-Loop-Retry, Circuit Breaker)."""
+    cfg = auto_plate_change.write_config(
+        {
+            "cooldown_dwell_seconds": 20,
+            "max_eject_retries": 2,
+            "retry_delay_seconds": 15,
+            "max_consecutive_failures": 3,
+            "auto_confirm_plate_clear": True,
+            "notify": True,
+        },
+        printer_id,
+    )
+    _audit("farm_24_7_preset", True, "24/7-Farm-Preset aktiviert.", printer_id, user)
+    return {
+        "success": True,
+        "auto_plate_change": {
+            **cfg,
+            "last_run": auto_plate_change.last_run(printer_id),
+            "loop_stats": farm_loop_guard.get_printer_stats(printer_id),
         },
     }
 

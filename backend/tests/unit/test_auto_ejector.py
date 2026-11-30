@@ -3,6 +3,7 @@
 import pytest
 from httpx import AsyncClient
 
+from backend.app.services import auto_ejector
 from backend.app.services.auto_ejector import (
     build_toolhead_sweep_gcode,
     can_safely_eject,
@@ -11,6 +12,11 @@ from backend.app.services.auto_ejector import (
     get_material_eject_temp,
     update_ejector_config,
 )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_ejector_cfg(tmp_path, monkeypatch):
+    monkeypatch.setattr(auto_ejector, "_CONFIG_FILE", tmp_path / "auto_ejector.json")
 
 
 def test_ejector_config_defaults_and_updates() -> None:

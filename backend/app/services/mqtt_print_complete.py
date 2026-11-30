@@ -474,6 +474,17 @@ async def on_print_complete(printer_id: int, data: dict):
                     await db.commit()
             except Exception as e:
                 logger.warning("[BATCH] Failed to refresh batch status for queue item %s: %s", queue_item_id, e)
+            if queue_status == "completed":
+                try:
+                    from backend.app.services import ecommerce_fulfillment
+
+                    await ecommerce_fulfillment.on_queue_item_completed(queue_item_id)
+                except Exception as e:
+                    logger.warning(
+                        "[ECOMMERCE] Failed to advance order on queue item %s completion: %s",
+                        queue_item_id,
+                        e,
+                    )
 
             # MQTT relay - publish queue job completed
             try:

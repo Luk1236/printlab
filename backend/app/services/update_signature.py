@@ -17,7 +17,10 @@ import asyncio
 import os
 import re
 import shutil
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 SIGNERS_NAME = "update_allowed_signers"
 ENV_SIGNERS = "PRINTLAB_UPDATE_SIGNERS"
@@ -39,12 +42,44 @@ def signers_file(data_dir: Path | str) -> Path | None:
     return path if path.is_file() else None
 
 
-def has_valid_key(path: Path) -> bool:
+def _valid_key_lines(path: Path) -> list[str]:
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
-        return False
-    return any(KEY_LINE_RX.match(line.strip()) for line in lines if line.strip() and not line.lstrip().startswith("#"))
+        return []
+    return [
+        line.strip()
+        for line in lines
+        if line.strip() and not line.lstrip().startswith("#") and KEY_LINE_RX.match(line.strip())
+    ]
+
+
+def has_valid_key(path: Path) -> bool:
+    return bool(_valid_key_lines(path))
+
+
+@contextmanager
+def _lf_normalized_signers(signers: Path):
+    """Normalisiert Windows-CRLF in temporäre LF-Datei, damit ``ssh-keygen`` unter Linux nicht scheitert."""
+    raw = signers.read_bytes()
+    if b"\r" not in raw:
+        yield signers
+        return
+    clean = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    if clean and not clean.endswith(b"\n"):
+        clean += b"\n"
+    fd, tmp_name = tempfile.mkstemp(prefix="printlab_signers_", suffix=".txt")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(clean)
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        yield tmp_path
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def policy(data_dir: Path | str) -> dict:
@@ -65,26 +100,67 @@ async def verify_tag(git_path: str, app_dir: Path, tag: str, signers: Path) -> t
         return False, "Die Datei mit den erlaubten Schlüsseln enthält keinen gültigen Schlüssel."
     if shutil.which("ssh-keygen") is None:
         return False, "ssh-keygen fehlt (Paket openssh-client); die Signatur kann nicht geprüft werden."
-    process = await asyncio.create_subprocess_exec(
-        git_path,
-        "-c",
-        f"safe.directory={app_dir}",
-        "-c",
-        "gpg.format=ssh",
-        "-c",
-        f"gpg.ssh.allowedSignersFile={signers}",
-        "verify-tag",
-        f"refs/tags/{tag}",
-        cwd=str(app_dir),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
-    except TimeoutError:
-        process.kill()
-        return False, "Die Signaturprüfung hat zu lange gedauert."
+    with _lf_normalized_signers(signers) as eff_signers:
+        process = await asyncio.create_subprocess_exec(
+            git_path,
+            "-c",
+            f"safe.directory={app_dir}",
+            "-c",
+            "gpg.format=ssh",
+            "-c",
+            f"gpg.ssh.allowedSignersFile={eff_signers}",
+            "verify-tag",
+            f"refs/tags/{tag}",
+            cwd=str(app_dir),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+        except TimeoutError:
+            process.kill()
+            return False, "Die Signaturprüfung hat zu lange gedauert."
     if process.returncode != 0:
-        detail = (stderr or b"").decode(errors="replace").strip().splitlines()
-        return False, f"Der Tag {tag} ist nicht gültig signiert ({detail[-1][:160] if detail else 'keine Signatur'})."
+        lines = [ln.strip() for ln in (stderr or b"").decode(errors="replace").splitlines() if ln.strip()]
+        detail = " | ".join(lines[-2:])[:240] if lines else "keine Signatur"
+        return False, f"Der Tag {tag} ist nicht gültig signiert ({detail})."
     return True, ""
+
+
+async def diagnose_signature(
+    git_path: str | None,
+    app_dir: Path,
+    data_dir: Path | str,
+    tag: str | None = None,
+) -> dict[str, Any]:
+    """Liefert eine detaillierte Diagnose der Update-Signaturprüfung für die Einstellungen."""
+    pol = policy(data_dir)
+    path = signers_file(data_dir)
+    has_crlf = False
+    key_count = 0
+    if path is not None:
+        try:
+            has_crlf = b"\r" in path.read_bytes()
+        except OSError:
+            has_crlf = False
+        key_count = len(_valid_key_lines(path))
+
+    tag_valid: bool | None = None
+    detail = pol.get("reason") or ""
+    if tag and path is not None and git_path and has_valid_key(path):
+        tag_valid, err = await verify_tag(git_path, app_dir, tag, path)
+        if not tag_valid:
+            detail = err
+
+    return {
+        "enforced": bool(pol["enforced"]),
+        "signers_path": str(path) if path else None,
+        "has_valid_key": bool(path and key_count > 0),
+        "key_count": key_count,
+        "has_crlf": has_crlf,
+        "ssh_keygen_available": shutil.which("ssh-keygen") is not None,
+        "git_available": bool(git_path),
+        "tag_checked": tag,
+        "tag_valid": tag_valid,
+        "detail": detail or None,
+    }

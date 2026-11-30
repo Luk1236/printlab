@@ -148,3 +148,18 @@ async def delete_backup(
     """Delete a specific backup file."""
     settings = await local_backup_service._load_settings()
     return local_backup_service.delete_backup(settings["path"], filename)
+
+
+@router.post("/backups/{filename}/verify")
+async def verify_backup_integrity(
+    filename: str = Path(..., description="Backup filename to verify"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_BACKUP),
+):
+    """Prüft ZIP-CRC und SQLite ``PRAGMA integrity_check`` einer gespeicherten Sicherung."""
+    from backend.app.services.backup_verify import verify_backup_zip
+
+    settings = await local_backup_service._load_settings()
+    file_path = local_backup_service.resolve_backup_file(settings["path"], filename)
+    if file_path is None:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Backup not found"})
+    return await asyncio.to_thread(verify_backup_zip, file_path)

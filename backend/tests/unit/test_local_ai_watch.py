@@ -157,3 +157,38 @@ class TestConfig:
     def test_printer_list_is_deduplicated(self):
         config = local_ai_watch.save_config({"printers": [3, 3, 1]})
         assert config["printers"] == [1, 3]
+
+    def test_edge_mode_allows_10s_interval_and_runs_without_vlm(self):
+        config = local_ai_watch.save_config({"mode": "edge_fast", "interval_seconds": 5, "edge_threshold": 0.55})
+        assert config["mode"] == "edge_fast"
+        assert config["interval_seconds"] == local_ai_watch.MIN_EDGE_INTERVAL
+        assert config["edge_threshold"] == 0.55
+
+        manager, _client = _printer_manager()
+        local_ai_watch.save_config({"enabled": True, "mode": "edge_fast", "frames": 1, "min_consecutive": 1})
+        with (
+            patch("backend.app.services.printer_manager.printer_manager", manager),
+            patch("backend.app.services.obico_detection.capture_frame_for_printer", AsyncMock(return_value=b"frame")),
+            patch.object(local_ai_watch.assistant_config, "read", lambda _dir: {"vision_model": ""}),
+            patch(
+                "backend.app.services.edge_vision_pipeline.screen_and_classify",
+                AsyncMock(
+                    return_value={
+                        "stage1": {"stage1_engine": "onnx", "confidence": 0.91, "message": "ONNX Spaghetti"},
+                        "escalated": False,
+                        "vlm": None,
+                        "is_failure": True,
+                        "duration_ms": 18.4,
+                    }
+                ),
+            ),
+            patch.object(local_ai_watch.failure_images, "save_failure_image", return_value="edge.jpg"),
+            patch.object(local_ai_watch.ai_error_scan, "record") as record,
+            patch.object(local_ai_watch.ai_error_scan, "announce_finding", AsyncMock()),
+        ):
+            out = asyncio.run(local_ai_watch.check_once())
+        assert out[0]["pattern_id"] == "spaghetti"
+        assert out[0]["engine"] == "onnx"
+        assert out[0]["duration_ms"] < 1000.0
+        assert out[0]["action"] == "notify"
+        record.assert_called_once()

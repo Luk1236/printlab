@@ -101,7 +101,7 @@ class BatchRequest(BaseModel):
 
 class WatchConfigRequest(BaseModel):
     enabled: bool | None = None
-    interval_seconds: int | None = Field(default=None, ge=120, le=86400)
+    interval_seconds: int | None = Field(default=None, ge=10, le=86400)
     min_confidence: int | None = Field(default=None, ge=0, le=100)
     min_consecutive: int | None = Field(default=None, ge=1, le=10)
     action: Literal["notify", "pause"] | None = None
@@ -111,6 +111,8 @@ class WatchConfigRequest(BaseModel):
     frame_gap_seconds: int | None = Field(default=None, ge=1, le=15)
     thresholds: dict[str, int] | None = None
     min_progress_percent: int | None = Field(default=None, ge=0, le=95)
+    mode: Literal["edge_fast", "edge_then_vlm", "vlm_only"] | None = None
+    edge_threshold: float | None = Field(default=None, ge=0.1, le=0.99)
 
 
 class WatchCheckRequest(BaseModel):

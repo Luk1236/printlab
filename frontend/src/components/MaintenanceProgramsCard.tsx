@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FarmLoopCockpit, type ExtendedAutoPlateChange } from './FarmLoopCockpit';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, Check, DoorClosed, DoorOpen, Download, Droplet, ListPlus, RefreshCw, Square, Wrench } from 'lucide-react';
 
@@ -570,6 +571,13 @@ export function MaintenanceProgramsCard({ canControl }: MaintenanceProgramsCardP
               {t('maintenance.programs.autoCancel')}
             </Button>
           </div>
+          <FarmLoopCockpit
+            printerId={printerId}
+            autoPlateChange={autoPlateChange as ExtendedAutoPlateChange | null}
+            canControl={canControl}
+            disabled={autoMutation.isPending}
+            onModeChange={(mode) => autoMutation.mutate({ mode } as unknown as Partial<AutoPlateChange>)}
+          />
         </div>
 
         <div className="border-t border-bambu-dark-tertiary pt-4 flex flex-wrap items-end gap-3">

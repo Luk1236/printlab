@@ -34,6 +34,7 @@ import { useToast } from '../contexts/ToastContext';
 import { MAX_CHAMBER_TEMP_C } from '../utils/printer';
 import { Collapsible } from '../components/Collapsible';
 import { ConnectionDiagnosticModal, DiagnosticChecklist } from '../components/ConnectionDiagnostic';
+import { ExternalFleetSection } from '../components/ExternalFleetSection';
 
 
 // AMS drying popover dimensions — w-[240px] on the popover, estimated height
@@ -1538,6 +1539,8 @@ export function PrintersPage() {
           {t('common.back', 'Back')}
         </button>
       )}
+
+      <ExternalFleetSection />
 
       {showAddModal && (
         <AddPrinterModal

@@ -1,6 +1,6 @@
 # TODO — PrintLab
 
-**Stand:** 29.11.2026, Version 2.0.61 (Pi-LLM `qwen2.5:1.5b`, Edge-Vision, Multi-Printer-Backends, Fertigwarenlager, E-Commerce-Brücke, Plugin-/Hook-System, MCP-Entwurfs-Tools, Werkstatt-Profile, Budget-Schnitte & Folgerunde) · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
+**Stand:** 30.11.2026, Version 2.0.62 (Gemischte Druckerflotte, Printago End-to-End, Obico <1s Edge-Vision, AutoFarm3D 24/7, Update-UX & Signatur-Diagnose, Energie-Tarife, Kundenportal-Embed & Backup-Integrität) · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
 
 Was fertig ist, steht mit Datum im `CHANGELOG.md`. Die ausführliche Bewertung (Risiken R1–R16, Verbesserungen, Erweiterungen)
 steht in `docs/ANALYSE-2026-10-28.md`, die Abnahme in `docs/ABNAHME.md`.

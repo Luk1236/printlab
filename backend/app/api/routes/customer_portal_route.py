@@ -14,16 +14,23 @@ abgelehnt.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.config import settings
 from backend.app.core.database import get_db
-from backend.app.services import company_profile
+from backend.app.core.permissions import Permission
+from backend.app.services import company_profile, plugin_hooks
 from backend.app.services.customer_portal import (
     MATERIAL_PROFILES,
     calculate_instant_quote,
@@ -306,3 +313,89 @@ async def download_shipping_label_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="Paket_Etikett_{quote_id}.pdf"'},
     )
+
+
+_INQUIRIES_FILE: Path = settings.base_dir / "portal_inquiries.json"
+
+
+class PortalInquiryRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=160)
+    quote_id: str | None = Field(default=None, max_length=80)
+    notes: str = Field(default="", max_length=2000)
+
+
+def _load_inquiries() -> list[dict[str, Any]]:
+    try:
+        data = json.loads(_INQUIRIES_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        logger.warning("Kundenanfragen konnten nicht gelesen werden (%s): %s", _INQUIRIES_FILE, exc)
+        return []
+
+
+def _save_inquiries(rows: list[dict[str, Any]]) -> None:
+    _INQUIRIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _INQUIRIES_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(_INQUIRIES_FILE)
+
+
+@router.get("/embed.js")
+async def portal_embed_script(request: Request) -> Response:
+    """Liefert ein einbettbares JavaScript-Snippet für Shop-/Kunden-Websites."""
+    base_url = str(request.base_url).rstrip("/")
+    script = f"""(function(){{
+  var s = document.currentScript;
+  var origin = (s && s.getAttribute('data-origin')) || {json.dumps(base_url)};
+  var targetId = (s && s.getAttribute('data-target')) || 'printlab-quote-widget';
+  var host = document.getElementById(targetId) || (s && s.parentElement) || document.body;
+  var frame = document.createElement('iframe');
+  frame.src = origin.replace(/\\/+$/, '') + '/portal?embed=1';
+  frame.style.width = '100%';
+  frame.style.minHeight = '540px';
+  frame.style.border = '0';
+  frame.setAttribute('loading', 'lazy');
+  frame.setAttribute('title', 'PrintLab Sofortkalkulation');
+  host.appendChild(frame);
+}})();
+"""
+    return Response(content=script, media_type="application/javascript")
+
+
+@router.post("/inquiry", response_model=dict[str, Any])
+async def submit_portal_inquiry(body: PortalInquiryRequest, request: Request) -> dict[str, Any]:
+    """Speichert eine unverbindliche Kunden-Anfrage aus dem Selfservice-Portal oder Embed-Widget."""
+    if not _allow_client(request, "inquiry", 10):
+        raise HTTPException(429, "Zu viele Anfragen. Bitte kurz warten.")
+
+    entry = {
+        "inquiry_id": f"inq_{uuid.uuid4().hex[:12]}",
+        "created_at": datetime.now(UTC).isoformat(),
+        "name": body.name.strip(),
+        "email": body.email.strip(),
+        "quote_id": (body.quote_id or "").strip() or None,
+        "notes": body.notes.strip(),
+        "status": "received",
+    }
+    rows = _load_inquiries()
+    rows.append(entry)
+    _save_inquiries(rows[-500:])
+
+    try:
+        await plugin_hooks.dispatch_event("on_portal_inquiry", entry)
+    except Exception as exc:  # noqa: BLE001 — Hook darf Kundenanfrage nicht blockieren
+        logger.debug("Plugin-Hook on_portal_inquiry fehlgeschlagen: %s", exc)
+
+    return {"inquiry_id": entry["inquiry_id"], "status": "received"}
+
+
+@router.get("/inquiries", response_model=dict[str, Any])
+async def list_portal_inquiries(
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+) -> dict[str, Any]:
+    """Listet eingegangene Kundenportal-Anfragen für das Werkstatt-Team (neueste zuerst)."""
+    rows = _load_inquiries()
+    return {"inquiries": list(reversed(rows)), "count": len(rows)}

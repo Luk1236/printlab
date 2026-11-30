@@ -16,7 +16,7 @@ DEFAULT_LIMIT = 2600
 # Höchstzahl der Zeilen je Datei (Stand 30.10.2026, aufgerundet auf 25). Beim Verkleinern hier senken.
 LIMITS = {
     "backend/app/services/print_scheduler.py": 3850,
-    "backend/app/services/bambu_mqtt.py": 7700,
+    "backend/app/services/bambu_mqtt.py": 7300,
     "backend/app/core/database.py": 6350,
     "backend/app/api/routes/library.py": 4200,
     "backend/app/api/routes/archives.py": 5525,
@@ -25,7 +25,7 @@ LIMITS = {
     "backend/app/services/notification_service.py": 3000,
     "frontend/src/pages/PrintersPage.tsx": 1650,
     "frontend/src/pages/PrinterToolbar.tsx": 520,
-    "frontend/src/pages/PrinterCard.tsx": 5000,
+    "frontend/src/pages/PrinterCard.tsx": 4950,
     "frontend/src/pages/PrinterCardParts.tsx": 1150,
     "frontend/src/api/client.ts": 1050,
     "frontend/src/api/types.ts": 400,

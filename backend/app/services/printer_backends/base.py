@@ -55,3 +55,7 @@ class PrinterBackend(ABC):
     @abstractmethod
     def camera_snapshot_url(self) -> str | None:
         """Optionale URL eines Kamera-Standbildes liefern."""
+
+    async def upload_and_start(self, filename: str, content: bytes) -> bool:
+        """Lädt eine G-Code-/Druckdatei hoch und startet den Druck auf dem Gerät."""
+        return False

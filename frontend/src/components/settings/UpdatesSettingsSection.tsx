@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UseMutationResult } from '@tanstack/react-query';
 import {
@@ -6,8 +7,10 @@ import {
   Loader2,
   ExternalLink,
   Download,
+  ShieldCheck,
 } from 'lucide-react';
 import { api, type AppSettings, type VersionInfo, type UpdateCheckResult, type UpdateStatus } from '../../api/client';
+import { request } from '../../api/core';
 import { Card, CardHeader, CardContent } from '../Card';
 import { Button } from '../Button';
 import { CopyButton } from '../CopyButton';
@@ -41,8 +44,33 @@ export function UpdatesSettingsSection({
   applyUpdateMutation,
   setShowReleaseNotes,
 }: UpdatesSettingsSectionProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isDe = i18n.language.startsWith('de');
   const { hasPermission } = useAuth();
+  const [sigDiag, setSigDiag] = useState<{
+    enforced: boolean;
+    has_valid_key: boolean;
+    key_count: number;
+    has_crlf: boolean;
+    ssh_keygen_available: boolean;
+    tag_valid: boolean | null;
+    detail: string | null;
+  } | null>(null);
+  const [sigChecking, setSigChecking] = useState(false);
+
+  const runSignatureDiag = async () => {
+    setSigChecking(true);
+    try {
+      const tag = updateCheck?.latest_version ? `v${updateCheck.latest_version}` : '';
+      const q = tag ? `?tag=${encodeURIComponent(tag)}` : '';
+      const res = await request<typeof sigDiag>(`/updates/signature-check${q}`);
+      setSigDiag(res);
+    } catch {
+      setSigDiag(null);
+    } finally {
+      setSigChecking(false);
+    }
+  };
 
   const composeDir = localSettings?.docker_compose_dir || updateCheck?.compose_dir_detected;
   const composeUpdateCommand = composeDir
@@ -234,8 +262,36 @@ export function UpdatesSettingsSection({
                       {updateStatus.message}
                     </div>
                   ) : updateStatus?.status === 'error' ? (
-                    <div className="mt-3 p-2 bg-red-100 dark:bg-red-500/20 rounded text-sm text-red-700 dark:text-red-400">
-                      {updateStatus.error || updateStatus.message}
+                    <div className="mt-3 p-3 bg-red-100 dark:bg-red-500/20 rounded text-sm text-red-700 dark:text-red-400 space-y-2">
+                      <p>{updateStatus.error || updateStatus.message}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!updateCheck?.is_ha_addon && !updateCheck?.is_docker && updateCheck?.update_method !== 'windows_installer' && (
+                          <Button
+                            size="sm"
+                            onClick={() => applyUpdateMutation.mutate()}
+                            disabled={applyUpdateMutation.isPending}
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            {isDe ? 'Erneut versuchen' : 'Retry update'}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={runSignatureDiag}
+                          disabled={sigChecking}
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          {isDe ? 'Signatur prüfen' : 'Check signature'}
+                        </Button>
+                      </div>
+                      {sigDiag && (
+                        <div className="text-xs p-2 rounded bg-bambu-dark/70 text-bambu-gray-light font-mono">
+                          enforced={String(sigDiag.enforced)} · keys={sigDiag.key_count} · crlf={String(sigDiag.has_crlf)} · ssh-keygen={String(sigDiag.ssh_keygen_available)}
+                          {sigDiag.tag_valid !== null && ` · tag_valid=${String(sigDiag.tag_valid)}`}
+                          {sigDiag.detail && <div className="text-red-300 mt-1">{sigDiag.detail}</div>}
+                        </div>
+                      )}
                     </div>
                   ) : updateCheck?.is_ha_addon ? (
                     <div className="mt-3 p-3 bg-bambu-dark-tertiary rounded-lg">

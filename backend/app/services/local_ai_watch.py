@@ -39,9 +39,13 @@ DEFAULTS: dict[str, Any] = {
     "frame_gap_seconds": 2,
     "thresholds": {},  # Sicherheit je Fehlerbild, überschreibt min_confidence
     "min_progress_percent": 5,  # erste Schichten/ Aufheizen auslassen
+    "mode": "vlm_only",  # edge_fast (<1s) | edge_then_vlm (<1s + VLM bei Verdacht) | vlm_only
+    "edge_threshold": 0.65,
 }
 ACTIONS = ("notify", "pause")
+MODES = ("edge_fast", "edge_then_vlm", "vlm_only")
 MIN_INTERVAL = 120
+MIN_EDGE_INTERVAL = 10
 
 STATE: dict[str, Any] = {"started": None, "last_run": None, "last_error": None}
 _printer_state: dict[int, dict[str, Any]] = {}
@@ -70,6 +74,12 @@ def load_config() -> dict[str, Any]:
             for key, value in (config.get("thresholds") or {}).items()
             if isinstance(value, int) and not isinstance(value, bool)
         }
+        if config.get("mode") not in MODES:
+            config["mode"] = DEFAULTS["mode"]
+        try:
+            config["edge_threshold"] = max(0.1, min(0.99, float(config.get("edge_threshold", 0.65))))
+        except (TypeError, ValueError):
+            config["edge_threshold"] = DEFAULTS["edge_threshold"]
         return config
 
 
@@ -85,6 +95,12 @@ def save_config(update: dict[str, Any]) -> dict[str, Any]:
                 if value not in ACTIONS:
                     raise ValueError("action muss 'notify' oder 'pause' sein")
                 config[key] = value
+            elif key == "mode":
+                if value not in MODES:
+                    raise ValueError("mode muss 'edge_fast', 'edge_then_vlm' oder 'vlm_only' sein")
+                config[key] = value
+            elif key == "edge_threshold":
+                config[key] = max(0.1, min(0.99, float(value)))
             elif key == "printers":
                 config[key] = sorted({int(p) for p in value or []})
             elif key == "thresholds":
@@ -100,7 +116,8 @@ def save_config(update: dict[str, Any]) -> dict[str, Any]:
             else:
                 value = int(value)
                 config[key] = value
-        config["interval_seconds"] = max(MIN_INTERVAL, int(config["interval_seconds"]))
+        min_iv = MIN_EDGE_INTERVAL if config.get("mode") != "vlm_only" else MIN_INTERVAL
+        config["interval_seconds"] = max(min_iv, int(config["interval_seconds"]))
         config["min_confidence"] = max(0, min(100, int(config["min_confidence"])))
         config["min_consecutive"] = max(1, min(10, int(config["min_consecutive"])))
         config["cooldown_minutes"] = max(0, min(1440, int(config["cooldown_minutes"])))
@@ -151,6 +168,8 @@ def status() -> dict[str, Any]:
                 "last_confidence": state.get("last_confidence"),
                 "last_error": state.get("last_error"),
                 "last_action": state.get("last_action"),
+                "last_duration_ms": state.get("last_duration_ms"),
+                "last_engine": state.get("last_engine"),
             }
         )
     return {"config": load_config(), "state": dict(STATE), "printers": list(by_id.values())}
@@ -182,13 +201,52 @@ async def _pause(printer_id: int) -> bool:
         return False
 
 
+async def _classify_frame_for_watch(
+    frame: bytes,
+    config: dict[str, Any],
+    assistant_cfg: dict[str, Any],
+    has_vision_model: bool,
+) -> dict[str, Any]:
+    mode = str(config.get("mode") or "vlm_only")
+    if mode == "vlm_only":
+        res = await ai_error_scan.classify(frame, assistant_cfg)
+        return {**res, "engine": "vlm", "duration_ms": None}
+
+    from backend.app.services import edge_vision_pipeline
+
+    edge_res = await edge_vision_pipeline.screen_and_classify(
+        frame,
+        threshold=float(config.get("edge_threshold", 0.65)),
+        escalate_to_vlm=(mode == "edge_then_vlm" and has_vision_model),
+        vlm_fn=lambda img: ai_error_scan.classify(img, assistant_cfg),
+    )
+    stage1 = edge_res.get("stage1") or {}
+    s1_engine = str(stage1.get("stage1_engine") or "opencv")
+    duration_ms = edge_res.get("duration_ms")
+    vlm = edge_res.get("vlm")
+    if isinstance(vlm, dict) and vlm.get("pattern_id"):
+        return {**vlm, "engine": f"{s1_engine}+vlm", "duration_ms": duration_ms}
+
+    is_failure = bool(edge_res.get("is_failure"))
+    return {
+        "pattern_id": "spaghetti" if is_failure else None,
+        "confidence": float(stage1.get("confidence", 0.0)),
+        "reason": str(stage1.get("message") or ("Edge-Verdacht" if is_failure else "Normal")),
+        "model": s1_engine,
+        "engine": s1_engine,
+        "duration_ms": duration_ms,
+    }
+
+
 async def check_once(only_printer: int | None = None) -> list[dict[str, Any]]:
     """Eine Runde: alle laufenden Drucker prüfen; Ergebnisse für die Oberfläche."""
     from backend.app.services.printer_manager import printer_manager
 
     config = load_config()
+    mode = str(config.get("mode") or "vlm_only")
     assistant_cfg = assistant_config.read(settings.base_dir)
-    if not str(assistant_cfg.get("vision_model") or assistant_cfg.get("model") or "").strip():
+    has_vision_model = bool(str(assistant_cfg.get("vision_model") or assistant_cfg.get("model") or "").strip())
+    if mode == "vlm_only" and not has_vision_model:
         raise ai_error_scan.AiScanError("Für die laufende Überwachung ist kein Bildmodell eingestellt.")
     allowed = set(config["printers"]) or None
     results: list[dict[str, Any]] = []
@@ -234,7 +292,9 @@ async def check_once(only_printer: int | None = None) -> list[dict[str, Any]]:
             last_exc: Exception | None = None
             for frame in frames:
                 try:
-                    attempts.append((frame, await ai_error_scan.classify(frame, assistant_cfg)))
+                    attempts.append(
+                        (frame, await _classify_frame_for_watch(frame, config, assistant_cfg, has_vision_model))
+                    )
                 except Exception as exc:  # noqa: BLE001 - ein Bild darf die Runde nicht beenden
                     last_exc = exc
             if not attempts:
@@ -244,13 +304,20 @@ async def check_once(only_printer: int | None = None) -> list[dict[str, Any]]:
 
             # Nur Treffer über der Schwelle des jeweiligen Fehlerbilds zählen;
             # danach entscheidet die Mehrheit der aufgenommenen Bilder.
-            qualified = [
-                (frame, result)
-                for frame, result in attempts
-                if result.get("pattern_id")
-                and float(result.get("confidence", 0)) * 100
-                >= int(config["thresholds"].get(result["pattern_id"], config["min_confidence"]))
-            ]
+            qualified = []
+            for frame, result in attempts:
+                pid = result.get("pattern_id")
+                if not pid:
+                    continue
+                if pid in config["thresholds"]:
+                    min_pct = int(config["thresholds"][pid])
+                elif result.get("engine") in ("opencv", "onnx"):
+                    min_pct = int(float(config.get("edge_threshold", 0.65)) * 100)
+                else:
+                    min_pct = int(config["min_confidence"])
+                if float(result.get("confidence", 0)) * 100 >= min_pct:
+                    qualified.append((frame, result))
+
             chosen: tuple[bytes, dict[str, Any]] | None = None
             if qualified:
                 from collections import Counter
@@ -268,6 +335,8 @@ async def check_once(only_printer: int | None = None) -> list[dict[str, Any]]:
             confidence = float(display_result.get("confidence", 0))
             state["last_confidence"] = confidence
             state["last_pattern"] = pattern_id
+            state["last_duration_ms"] = display_result.get("duration_ms")
+            state["last_engine"] = display_result.get("engine")
             entry = {
                 "printer_id": printer_id,
                 "pattern_id": pattern_id,
@@ -275,6 +344,8 @@ async def check_once(only_printer: int | None = None) -> list[dict[str, Any]]:
                 "reason": display_result.get("reason", ""),
                 "action": None,
                 "confirmed": chosen is not None,
+                "engine": display_result.get("engine"),
+                "duration_ms": display_result.get("duration_ms"),
             }
             if chosen is None:
                 state["pattern"] = None

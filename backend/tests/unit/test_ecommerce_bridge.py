@@ -8,7 +8,7 @@ import json
 import pytest
 from httpx import AsyncClient
 
-from backend.app.services import ecommerce_bridge
+from backend.app.services import ecommerce_bridge, ecommerce_fulfillment
 from backend.app.services.ecommerce_bridge import (
     format_fulfillment_payload,
     get_bridge_config,
@@ -312,3 +312,184 @@ async def test_etsy_webhook_finished_goods_coupling_and_dhl_csv(
     assert csv_resp.status_code == 200
     assert csv_resp.text.startswith("\ufeffEmpfaenger;Strasse;")
     assert "'=SUM(A1:A2)" in csv_resp.text
+
+
+@pytest.mark.asyncio
+async def test_printago_end_to_end_stock_reservation_queue_and_shipping(
+    async_client: AsyncClient, db_session, tmp_path, monkeypatch, configured_secrets
+) -> None:
+    from sqlalchemy import select
+
+    from backend.app.models.library import LibraryFile
+    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services import finished_goods
+
+    monkeypatch.setattr(finished_goods, "_STORAGE_FILE", tmp_path / "finished_goods.json")
+    monkeypatch.setattr(ecommerce_fulfillment, "_ORDERS_FILE", tmp_path / "ecommerce_orders.json")
+
+    lib = LibraryFile(
+        filename="bracket.3mf",
+        file_path=str(tmp_path / "bracket.3mf"),
+        file_type="3mf",
+        file_size=1024,
+    )
+    db_session.add(lib)
+    await db_session.commit()
+    await db_session.refresh(lib)
+
+    finished_goods.upsert_item(
+        {
+            "sku": "BRACKET-PRO",
+            "name": "Pro Halterung",
+            "quantity_on_hand": 1,
+            "min_stock": 1,
+            "library_file_id": lib.id,
+            "filament_material": "PETG",
+        }
+    )
+
+    payload = {
+        "id": 991122,
+        "order_number": 2048,
+        "total_price": "59.70",
+        "currency": "EUR",
+        "customer": {"first_name": "Erika", "last_name": "Muster", "email": "erika@example.de"},
+        "shipping_address": {
+            "name": "Erika Muster",
+            "address1": "Druckerstraße",
+            "address2": "12",
+            "zip": "80331",
+            "city": "München",
+            "country_code": "DE",
+        },
+        "line_items": [{"id": 1, "sku": "BRACKET-PRO", "title": "Pro Halterung", "quantity": 3, "price": "19.90"}],
+    }
+    raw = json.dumps(payload).encode("utf-8")
+    resp = await async_client.post(
+        "/api/v1/integrations/ecommerce/shopify/webhook",
+        content=raw,
+        headers={"Content-Type": "application/json", "X-Shopify-Hmac-Sha256": _sign(raw, TEST_SHOPIFY_SECRET)},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["simulated"] is False
+    assert body["order_status"] == "printing"
+    assert body["fulfillment_plan"]["total_from_stock"] == 1
+    assert body["fulfillment_plan"]["total_to_print"] == 2
+    assert len(body["queued_item_ids"]) == 2
+    assert finished_goods.get_item("BRACKET-PRO")["quantity_on_hand"] == 0
+
+    rows = (
+        (await db_session.execute(select(PrintQueueItem).where(PrintQueueItem.library_file_id == lib.id)))
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 2
+
+    orders_resp = await async_client.get("/api/v1/integrations/ecommerce/orders")
+    assert orders_resp.status_code == 200
+    assert orders_resp.json()["count"] == 1
+    oid = body["order_id"]
+
+    csv_resp = await async_client.post(
+        "/api/v1/integrations/ecommerce/orders/shipping-labels/csv",
+        json={"order_ids": [oid]},
+    )
+    assert csv_resp.status_code == 200
+    assert "Erika Muster;Druckerstraße;12;80331;München;DE;Shopify #2048" in csv_resp.text
+
+    ship_resp = await async_client.post(
+        f"/api/v1/integrations/ecommerce/orders/{oid}/ship",
+        json={"tracking_number": "0034043400001122", "carrier": "DHL"},
+    )
+    assert ship_resp.status_code == 200
+    assert ship_resp.json()["order"]["order_status"] == "shipped"
+    assert ship_resp.json()["order"]["tracking"]["tracking_number"] == "0034043400001122"
+
+
+@pytest.mark.asyncio
+async def test_closed_loop_completion_and_tracking_sync(async_client, db_session, monkeypatch, tmp_path):
+    import httpx
+
+    from backend.app.models.library import LibraryFile
+    from backend.app.services import ecommerce_fulfillment, finished_goods
+
+    monkeypatch.setattr(finished_goods, "_STORAGE_FILE", tmp_path / "finished_goods.json")
+    monkeypatch.setattr(ecommerce_fulfillment, "_ORDERS_FILE", tmp_path / "ecommerce_orders.json")
+
+    lib = LibraryFile(
+        filename="clip.3mf",
+        file_path=str(tmp_path / "clip.3mf"),
+        file_type="3mf",
+        file_size=512,
+    )
+    db_session.add(lib)
+    await db_session.commit()
+    await db_session.refresh(lib)
+
+    finished_goods.upsert_item(
+        {
+            "sku": "CLIP-X",
+            "name": "Clip",
+            "quantity_on_hand": 0,
+            "min_stock": 1,
+            "library_file_id": lib.id,
+            "filament_material": "PETG",
+        }
+    )
+
+    order = await ecommerce_fulfillment.fulfill_order_end_to_end(
+        {
+            "source": "shopify",
+            "external_order_id": "9001",
+            "order_id": "shopify-9001",
+            "items": [{"sku": "CLIP-X", "name": "Clip", "quantity": 1}],
+        },
+        db=db_session,
+        shipping={"recipient": "Max Mustermann", "city": "Berlin", "postal_code": "10115", "country": "DE"},
+    )
+    oid = order["order_id"]
+    qid = order["queued_item_ids"][0]
+    assert order["order_status"] == "printing"
+
+    ready_orders = await ecommerce_fulfillment.on_queue_item_completed(qid)
+    assert any(o.get("order_id") == oid for o in ready_orders)
+    updated = ecommerce_fulfillment.get_order(oid)
+    assert updated is not None
+    assert updated["order_status"] == "ready_to_ship"
+    assert updated["completed_item_ids"] == [qid]
+
+    await ecommerce_fulfillment.mark_order_shipped(oid, tracking_number="DHL-998877", carrier="DHL")
+
+    captured: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(
+            {
+                "url": str(request.url),
+                "headers": dict(request.headers),
+                "body": json.loads(request.content.decode("utf-8")),
+            }
+        )
+        return httpx.Response(201, json={"fulfillment": {"id": 555, "status": "success"}})
+
+    orig_validator = ecommerce_fulfillment.assert_safe_public_https_url
+    monkeypatch.setattr(ecommerce_fulfillment, "assert_safe_public_https_url", lambda url, **_kw: url)
+    res = await ecommerce_fulfillment.push_tracking_to_shop(
+        oid,
+        shop_url="https://demo-shop.myshopify.com/webhook",
+        api_token="shpat_secret_123",
+        transport=httpx.MockTransport(handler),
+    )
+    assert res["synced"] is True
+    assert res["status_code"] == 201
+    assert captured[0]["headers"]["authorization"] == "Bearer shpat_secret_123"
+    assert captured[0]["body"]["fulfillment"]["tracking_number"] == "DHL-998877"
+
+    # SSRF-Schutz greift bei lokalem/privatem Ziel über die API-Route
+    monkeypatch.setattr(ecommerce_fulfillment, "assert_safe_public_https_url", orig_validator)
+    bad_sync = await async_client.post(
+        f"/api/v1/integrations/ecommerce/orders/{oid}/sync-tracking",
+        json={"shop_url": "http://127.0.0.1:8080", "api_token": "tok"},
+    )
+    assert bad_sync.status_code == 400

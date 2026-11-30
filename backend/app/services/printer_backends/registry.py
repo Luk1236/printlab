@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -14,14 +15,16 @@ import httpx
 from backend.app.api.routes._url_safety import assert_safe_lan_service_url
 from backend.app.core.config import settings
 from backend.app.services.printer_backends.base import PrinterBackend
+from backend.app.services.printer_backends.creality import CrealityBackend
 from backend.app.services.printer_backends.moonraker import MoonrakerBackend
+from backend.app.services.printer_backends.octoprint import OctoPrintBackend
 from backend.app.services.printer_backends.prusalink import PrusaLinkBackend
 from backend.app.services.secret_codec import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger(__name__)
 
 _REGISTRY_FILE: Path = settings.base_dir / "external_printers.json"
-SUPPORTED_BACKENDS = ("moonraker", "prusalink")
+SUPPORTED_BACKENDS = ("moonraker", "prusalink", "creality", "octoprint")
 
 
 def _load_raw() -> list[dict[str, Any]]:
@@ -145,4 +148,62 @@ def build_backend(
             name=entry["name"],
             transport=transport,
         )
+    if kind == "creality":
+        return CrealityBackend(
+            entry["base_url"],
+            entry.get("api_key", ""),
+            printer_id=entry["id"],
+            name=entry["name"],
+            transport=transport,
+        )
+    if kind == "octoprint":
+        return OctoPrintBackend(
+            entry["base_url"],
+            entry.get("api_key", ""),
+            printer_id=entry["id"],
+            name=entry["name"],
+            transport=transport,
+        )
     raise ValueError(f"Nicht unterstütztes Drucker-Backend: {kind}")
+
+
+async def _fetch_one_status(
+    row: dict[str, Any],
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, Any]:
+    raw = get_external_printer_raw(str(row.get("id") or "")) or row
+    meta = _public_view(row)
+    try:
+        backend = build_backend(raw, transport=transport)
+        status = await backend.get_status()
+        return {
+            **meta,
+            **status.to_dict(),
+            "camera_snapshot_url": backend.camera_snapshot_url(),
+        }
+    except Exception as exc:  # noqa: BLE001 — Ausfall eines Druckers darf nie die ganze Flotte blockieren
+        logger.debug("Flottenstatus für %s fehlgeschlagen: %s", row.get("name"), exc)
+        return {
+            **meta,
+            "connected": False,
+            "state": "OFFLINE",
+            "progress": 0.0,
+            "bed_temp": None,
+            "nozzle_temp": None,
+            "current_file": None,
+            "remaining_seconds": None,
+            "error": str(exc)[:200],
+            "camera_snapshot_url": None,
+        }
+
+
+async def fetch_fleet_statuses(
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[dict[str, Any]]:
+    """Fragt alle registrierten externen Drucker parallel ab (isoliert pro Drucker)."""
+    rows = _load_raw()
+    if not rows:
+        return []
+    return list(await asyncio.gather(*(_fetch_one_status(row, transport=transport) for row in rows)))

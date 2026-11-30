@@ -60,6 +60,7 @@ import { SettingsNavRail } from '../components/settings/SettingsNavRail';
 import { SetupSettingsSection } from '../components/settings/SetupSettingsSection';
 import { SystemSettingsSection } from '../components/settings/SystemSettingsSection';
 import { UpdatesSettingsSection } from '../components/settings/UpdatesSettingsSection';
+import { BackupIntegrityCard } from '../components/settings/BackupIntegrityCard';
 import { GeneralSettingsSection, type GeneralSubTab } from '../components/settings/GeneralSettingsSection';
 
 // T9-Vertiefung: Kartendielen, die nur in ihrem Reiter sichtbar sind, laden
@@ -5694,6 +5695,7 @@ export function SettingsPage() {
             <Shield className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" size={16} />
             <p className="text-sm text-amber-700 dark:text-amber-400">{t('backup.includesEncryptionKey')}</p>
           </div>
+          <BackupIntegrityCard />
           <Suspense fallback={SECTION_FALLBACK}>
             <LazyGitHubBackupSettings />
           </Suspense>

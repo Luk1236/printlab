@@ -6,11 +6,14 @@ import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
+from backend.app.services import ecommerce_fulfillment
 from backend.app.services.ecommerce_bridge import (
     export_shipping_labels_csv,
     format_fulfillment_payload,
@@ -100,12 +103,9 @@ async def update_config(
 async def handle_shopify_webhook(
     request: Request,
     x_shopify_hmac_sha256: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Empfängt Bestellungen aus Shopify ('orders/create') mit Signaturprüfung.
-
-    Echo-Stub (T8g-17): der umgeformte Auftrag wird als Antwort zurückgegeben,
-    es entsteht keine Warteschlangeneintrag — daher ``simulated: true``.
-    """
+    """Empfängt Shopify-Bestellungen, reserviert Fertigwaren und reiht fehlende Teile ein."""
     body_bytes = await request.body()
     # Die Signatur ist Pflicht: ohne sie (oder ohne gesetztes Geheimnis) kann jeder Bestellungen einspeisen.
     if not x_shopify_hmac_sha256 or not verify_shopify_signature(body_bytes, x_shopify_hmac_sha256):
@@ -116,18 +116,24 @@ async def handle_shopify_webhook(
     except Exception:
         raise HTTPException(400, "Ungültiges JSON-Format im Webhook-Body.")
 
-    return process_shopify_order(payload)
+    order = process_shopify_order(payload)
+    cfg = get_bridge_config()
+    return await ecommerce_fulfillment.fulfill_order_end_to_end(
+        order,
+        db=db,
+        shipping=ecommerce_fulfillment.extract_shipping_address("shopify", payload),
+        reserve_stock=True,
+        enqueue_missing=bool(cfg.get("auto_queue_incoming_orders", True)),
+    )
 
 
 @router.post("/woocommerce/webhook", response_model=dict[str, Any])
 async def handle_woocommerce_webhook(
     request: Request,
     x_wc_webhook_signature: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Empfängt Bestellungen aus WooCommerce ('order.created') mit Signaturprüfung.
-
-    Echo-Stub (T8g-17), siehe den Shopify-Empfänger — ``simulated: true``.
-    """
+    """Empfängt WooCommerce-Bestellungen, reserviert Fertigwaren und reiht fehlende Teile ein."""
     body_bytes = await request.body()
     # Die Signatur ist Pflicht (siehe Shopify-Empfänger).
     if not x_wc_webhook_signature or not verify_woocommerce_signature(body_bytes, x_wc_webhook_signature):
@@ -138,7 +144,15 @@ async def handle_woocommerce_webhook(
     except Exception:
         raise HTTPException(400, "Ungültiges JSON-Format im Webhook-Body.")
 
-    return process_woocommerce_order(payload)
+    order = process_woocommerce_order(payload)
+    cfg = get_bridge_config()
+    return await ecommerce_fulfillment.fulfill_order_end_to_end(
+        order,
+        db=db,
+        shipping=ecommerce_fulfillment.extract_shipping_address("woocommerce", payload),
+        reserve_stock=True,
+        enqueue_missing=bool(cfg.get("auto_queue_incoming_orders", True)),
+    )
 
 
 @router.post("/sap-erp/order", response_model=dict[str, Any])
@@ -169,12 +183,30 @@ class ShippingLabelRow(BaseModel):
     tracking_number: str = Field("", max_length=80)
 
 
+class OrderShipRequest(BaseModel):
+    tracking_number: str = Field(..., min_length=1, max_length=120)
+    carrier: str = Field("DHL", max_length=40)
+    tracking_url: str = Field("", max_length=400)
+
+    @field_validator("tracking_url")
+    @classmethod
+    def _http_only(cls, value: str) -> str:
+        if value and not value.lower().startswith(("http://", "https://")):
+            raise ValueError("tracking_url muss mit http:// oder https:// beginnen")
+        return value
+
+
+class OrdersCsvRequest(BaseModel):
+    order_ids: list[str] | None = None
+
+
 @router.post("/etsy/webhook", response_model=dict[str, Any])
 async def handle_etsy_webhook(
     request: Request,
     x_etsy_signature: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Empfängt Bestellungen aus Etsy mit HMAC-SHA256 Signaturprüfung (E4)."""
+    """Empfängt Bestellungen aus Etsy mit HMAC-SHA256 Signaturprüfung & End-to-End Fulfillment (E4)."""
     body_bytes = await request.body()
     if not x_etsy_signature or not verify_etsy_signature(body_bytes, x_etsy_signature):
         raise HTTPException(401, "Ungültige oder fehlende Etsy Webhook Signatur.")
@@ -184,7 +216,82 @@ async def handle_etsy_webhook(
     except Exception:
         raise HTTPException(400, "Ungültiges JSON-Format im Webhook-Body.")
 
-    return process_etsy_order(payload)
+    order = process_etsy_order(payload)
+    cfg = get_bridge_config()
+    return await ecommerce_fulfillment.fulfill_order_end_to_end(
+        order,
+        db=db,
+        shipping=ecommerce_fulfillment.extract_shipping_address("etsy", payload),
+        reserve_stock=True,
+        enqueue_missing=bool(cfg.get("auto_queue_incoming_orders", True)),
+    )
+
+
+@router.get("/orders", response_model=dict[str, Any])
+async def list_ecommerce_orders(
+    status: str | None = Query(None, max_length=32),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+) -> dict[str, Any]:
+    """Listet alle eingegangenen E-Commerce-Aufträge inkl. Lager-/Queue-/Versandstatus."""
+    orders = ecommerce_fulfillment.list_orders(status=status)
+    return {"orders": orders, "count": len(orders)}
+
+
+@router.post("/orders/{order_id}/ship", response_model=dict[str, Any])
+async def ship_ecommerce_order(
+    order_id: str,
+    req: OrderShipRequest,
+    _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+) -> dict[str, Any]:
+    """Markiert einen Auftrag als versendet und erzeugt die Tracking-Rückmeldung."""
+    try:
+        order = await ecommerce_fulfillment.mark_order_shipped(
+            order_id=order_id,
+            tracking_number=req.tracking_number,
+            carrier=req.carrier,
+            tracking_url=req.tracking_url,
+        )
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return {"order": order}
+
+
+class OrderSyncTrackingRequest(BaseModel):
+    shop_url: str = Field(..., min_length=8, max_length=500)
+    api_token: str = Field("", max_length=300)
+
+
+@router.post("/orders/{order_id}/sync-tracking", response_model=dict[str, Any])
+async def sync_order_tracking_to_shop(
+    order_id: str,
+    req: OrderSyncTrackingRequest,
+    _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+) -> dict[str, Any]:
+    """Sendet gespeicherte Sendungsverfolgung aktiv per HTTPS-Webhook/API an den Shop."""
+    try:
+        return await ecommerce_fulfillment.push_tracking_to_shop(
+            order_id,
+            shop_url=req.shop_url,
+            api_token=req.api_token,
+        )
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/orders/shipping-labels/csv")
+async def export_orders_shipping_labels_csv(
+    req: OrdersCsvRequest,
+    _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+) -> Response:
+    """Exportiert DHL-CSV direkt aus gespeicherten Shop-Aufträgen (Standard: versandbereite Aufträge)."""
+    csv_text = ecommerce_fulfillment.build_dhl_csv_for_orders(req.order_ids)
+    return Response(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="dhl_versandlabels_offen.csv"'},
+    )
 
 
 @router.post("/shipping-labels/csv")

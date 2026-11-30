@@ -19,6 +19,7 @@ from backend.app.api.routes import (
     customers,
     ecommerce_bridge_route,
     edge_vision_route,
+    energy_tariff_route,
     error_help,
     external_printers_route,
     failure_images,
@@ -115,3 +116,4 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     app.include_router(finished_goods_route.router, prefix=prefix)
     app.include_router(external_printers_route.router, prefix=prefix)
     app.include_router(plugins_route.router, prefix=prefix)
+    app.include_router(energy_tariff_route.router, prefix=prefix)

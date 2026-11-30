@@ -37,6 +37,7 @@ import type {
 import { Button } from '../components/Button';
 import { Card, CardContent } from '../components/Card';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { EdgeVisionCard } from '../components/error/EdgeVisionCard';
 import { ErrorPatternIllustration } from '../components/error/ErrorPatternIllustration';
 import { Toggle } from '../components/Toggle';
 import { useAuth } from '../contexts/AuthContext';
@@ -1192,6 +1193,8 @@ export function ErrorHelpPage() {
                   )}
                 </details>
               )}
+
+              <EdgeVisionCard canConfigure={canConfigure} />
 
               <div className="border-t border-bambu-dark-tertiary/60 pt-4 space-y-3">
                 <div>

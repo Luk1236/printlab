@@ -131,3 +131,19 @@ class MoonrakerBackend(PrinterBackend):
 
     def camera_snapshot_url(self) -> str | None:
         return f"{self.base_url}/webcam/?action=snapshot"
+
+    async def upload_and_start(self, filename: str, content: bytes) -> bool:
+        from pathlib import Path
+
+        safe_name = Path(filename or "job.gcode").name
+        try:
+            async with self._client() as client:
+                resp = await client.post(
+                    f"{self.base_url}/server/files/upload",
+                    files={"file": (safe_name, content, "application/octet-stream")},
+                    data={"print": "true"},
+                )
+                return 200 <= resp.status_code < 300
+        except httpx.HTTPError as exc:
+            logger.warning("Moonraker Upload+Start fehlgeschlagen: %s", exc)
+            return False

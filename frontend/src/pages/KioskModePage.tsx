@@ -1,282 +1,354 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import {
-  AlertOctagon,
+  Activity,
+  ArrowLeft,
   CheckCircle2,
-  Thermometer,
-  Layers,
-  Clock,
-  Maximize,
-  Minimize,
+  Flame,
+  Lightbulb,
+  Loader2,
+  Lock,
   RefreshCw,
-  Video,
-  Printer,
   ShieldAlert,
+  Unlock,
 } from 'lucide-react';
+import { request } from '../api/core';
+import { useToast } from '../contexts/ToastContext';
 
-interface KioskStatus {
-  state: 'IDLE' | 'PRINTING' | 'PAUSED' | 'ESTOP';
-  nozzleTemp: number;
-  targetNozzleTemp: number;
-  bedTemp: number;
-  targetBedTemp: number;
-  progress: number;
-  remainingMinutes: number;
-  currentLayer: number;
-  totalLayers: number;
-  jobName: string;
-  plateClean: boolean;
+interface KioskPrinterStatus {
+  id: number;
+  name: string;
+  model: string | null;
+  state: string;
+  progress_percent: number;
+  nozzle_temp: number;
+  bed_temp: number;
+  current_layer: number;
+  total_layers: number;
+  current_job: string | null;
+}
+
+interface KioskStatusResponse {
+  printers: KioskPrinterStatus[];
+  total_printers: number;
+  active_printing_count: number;
+  attention_needed_count: number;
+  sd_wear_guard: {
+    active?: boolean;
+    writes_saved?: number;
+  };
+}
+
+interface QuickActionResponse {
+  status: string;
+  printer_id: number;
+  action: string;
+  message: string;
 }
 
 export function KioskModePage() {
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [status, setStatus] = useState<KioskStatus>({
-    state: 'PRINTING',
-    nozzleTemp: 220.5,
-    targetNozzleTemp: 220.0,
-    bedTemp: 55.2,
-    targetBedTemp: 55.0,
-    progress: 48,
-    remainingMinutes: 24,
-    currentLayer: 45,
-    totalLayers: 94,
-    jobName: 'Gehaeuse_P2S_Front_v3.gcode.3mf',
-    plateClean: true,
+  const { i18n } = useTranslation();
+  const isDe = i18n.language.startsWith('de');
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [eStopConfirm, setEStopConfirm] = useState(false);
+
+  const { data, isLoading, isFetching, refetch } = useQuery<KioskStatusResponse>({
+    queryKey: ['kiosk-status'],
+    queryFn: () => request('/kiosk/status'),
+    refetchInterval: 5000,
+    staleTime: 2500,
   });
 
-  const [estopTriggered, setEstopTriggered] = useState(false);
+  const printers = useMemo(() => data?.printers ?? [], [data?.printers]);
+  useEffect(() => {
+    if (printers.length > 0 && (selectedId === null || !printers.some((p) => p.id === selectedId))) {
+      setSelectedId(printers[0].id);
+    }
+  }, [printers, selectedId]);
 
-  // Vollbild-Umschaltung
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-      setIsFullscreen(true);
+  const active = printers.find((p) => p.id === selectedId) ?? printers[0] ?? null;
+
+  const actionMutation = useMutation({
+    mutationFn: async (payload: {
+      printerId: number;
+      action: 'e_stop' | 'plate_clear' | 'toggle_light' | 'preheat' | 'ams_sync';
+      preset?: string;
+      confirmed?: boolean;
+    }) =>
+      request<QuickActionResponse>(`/kiosk/printers/${payload.printerId}/quick-action`, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: payload.action,
+          preset: payload.preset,
+          confirmed: payload.confirmed ?? false,
+        }),
+      }),
+    onSuccess: (res) => {
+      showToast(res.message, res.action === 'e_stop' ? 'warning' : 'success');
+      if (res.action === 'e_stop') setEStopConfirm(false);
+      queryClient.invalidateQueries({ queryKey: ['kiosk-status'] });
+    },
+    onError: (err: unknown) => {
+      showToast(err instanceof Error ? err.message : isDe ? 'Aktion fehlgeschlagen' : 'Action failed', 'error');
+    },
+  });
+
+  const handleExit = () => {
+    if (window.history.length > 1) {
+      window.history.back();
     } else {
-      document.exitFullscreen().catch(() => {});
-      setIsFullscreen(false);
+      window.location.href = '/';
     }
   };
 
-  const handleEmergencyStop = () => {
-    setEstopTriggered(true);
-    setStatus((prev) => ({ ...prev, state: 'ESTOP', progress: prev.progress }));
-  };
-
-  const handleResetEstop = () => {
-    setEstopTriggered(false);
-    setStatus((prev) => ({ ...prev, state: 'IDLE' }));
-  };
-
-  const handleAcknowledgePlateClean = () => {
-    setStatus((prev) => ({ ...prev, plateClean: true }));
-  };
-
-  const stateColors = {
-    IDLE: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
-    PRINTING: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
-    PAUSED: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
-    ESTOP: 'bg-red-500/30 text-red-400 border-red-500/50 animate-pulse',
+  const stateBadgeClass = (state: string) => {
+    const s = state.toUpperCase();
+    if (s === 'RUNNING' || s === 'PRINTING') return 'bg-emerald-500/20 text-emerald-400';
+    if (s === 'PAUSED' || s === 'ERROR' || s === 'FAILED') return 'bg-rose-500/20 text-rose-400';
+    if (s === 'FINISHED' || s === 'FINISH') return 'bg-sky-500/20 text-sky-400';
+    return 'bg-white/10 text-gray-300';
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white p-4 select-none flex flex-col justify-between font-sans">
-      {/* Kiosk Header */}
-      <header className="flex items-center justify-between pb-3 border-b border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-xl">
-            <Printer className="w-8 h-8" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight">PrintLab 2.0 Kiosk</h1>
-              <span className="text-xs uppercase font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-                Pi 5 Touch Engine
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 font-mono">Bambu Lab P2S (Werkstatt #1)</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className={`px-4 py-2 rounded-xl border text-sm font-bold tracking-wide uppercase ${stateColors[status.state]}`}>
-            {status.state === 'ESTOP' ? 'NOT-HALT AKTIV' : status.state}
-          </div>
+    <div className="min-h-screen bg-[#0c0e12] text-gray-100 p-4 md:p-6 select-none flex flex-col justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#151821] px-4 md:px-5 py-3.5 rounded-2xl border border-white/10">
+        <div className="flex items-center gap-3 md:gap-4">
           <button
-            onClick={toggleFullscreen}
-            className="p-3 bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors text-slate-300"
-            title="Vollbild"
+            type="button"
+            onClick={handleExit}
+            className="flex items-center gap-2 px-4 py-3 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 transition text-sm font-medium"
           >
-            {isFullscreen ? <Minimize className="w-6 h-6" /> : <Maximize className="w-6 h-6" />}
+            <ArrowLeft className="w-5 h-5" />
+            {isDe ? 'Zurück' : 'Exit'}
           </button>
-        </div>
-      </header>
-
-      {/* Main Kiosk Dashboard Grid */}
-      <main className="grid grid-cols-1 md:grid-cols-12 gap-4 my-4 flex-1">
-        {/* Left Column: Job & Progress & Camera (7 Cols) */}
-        <div className="md:col-span-7 flex flex-col gap-4">
-          {/* Active Job Card */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between flex-1">
-            <div>
-              <span className="text-xs font-semibold uppercase text-slate-400">Aktueller Druckauftrag</span>
-              <h2 className="text-lg font-bold text-white mt-1 truncate">{status.jobName}</h2>
-
-              {/* Progress Bar */}
-              <div className="mt-4 space-y-1.5">
-                <div className="flex justify-between text-sm font-mono">
-                  <span className="text-slate-400">Fortschritt</span>
-                  <span className="text-emerald-400 font-bold text-base">{status.progress}%</span>
-                </div>
-                <div className="w-full h-5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700">
-                  <div
-                    className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-500"
-                    style={{ width: `${status.progress}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Metrics (3 Big Tiles) */}
-            <div className="grid grid-cols-3 gap-3 mt-4">
-              <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
-                <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                  <Clock className="w-4 h-4 text-sky-400" />
-                  <span>Restzeit</span>
-                </div>
-                <div className="text-xl font-extrabold font-mono mt-1 text-white">
-                  {status.remainingMinutes} <span className="text-xs text-slate-400 font-normal">min</span>
-                </div>
-              </div>
-
-              <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
-                <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                  <Layers className="w-4 h-4 text-emerald-400" />
-                  <span>Schicht</span>
-                </div>
-                <div className="text-xl font-extrabold font-mono mt-1 text-white">
-                  {status.currentLayer} <span className="text-xs text-slate-400 font-normal">/ {status.totalLayers}</span>
-                </div>
-              </div>
-
-              <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
-                <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                  <Video className="w-4 h-4 text-purple-400" />
-                  <span>Kamera</span>
-                </div>
-                <div className="text-sm font-semibold text-emerald-400 mt-1 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping inline-block" />
-                  Live (1080p)
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Temperature Status Card */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 grid grid-cols-2 gap-4">
-            <div className="flex items-center gap-3 bg-slate-800/50 p-3 rounded-xl border border-slate-700/50">
-              <div className="p-2.5 bg-red-500/20 text-red-400 rounded-lg">
-                <Thermometer className="w-6 h-6" />
-              </div>
-              <div>
-                <span className="text-xs text-slate-400">Düse (Nozzle)</span>
-                <div className="text-xl font-extrabold font-mono text-white">
-                  {status.nozzleTemp.toFixed(1)}°C{' '}
-                  <span className="text-xs text-slate-500 font-normal">/ {status.targetNozzleTemp}°C</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 bg-slate-800/50 p-3 rounded-xl border border-slate-700/50">
-              <div className="p-2.5 bg-amber-500/20 text-amber-400 rounded-lg">
-                <Thermometer className="w-6 h-6" />
-              </div>
-              <div>
-                <span className="text-xs text-slate-400">Heizbett (Bed)</span>
-                <div className="text-xl font-extrabold font-mono text-white">
-                  {status.bedTemp.toFixed(1)}°C{' '}
-                  <span className="text-xs text-slate-500 font-normal">/ {status.targetBedTemp}°C</span>
-                </div>
-              </div>
-            </div>
+          <div>
+            <h1 className="text-lg md:text-xl font-bold tracking-tight flex items-center gap-2">
+              <Activity className="w-5 h-5 text-emerald-400" />
+              PrintLab Kiosk
+              {data && (
+                <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-white/10 text-gray-300">
+                  {data.active_printing_count}/{data.total_printers} {isDe ? 'aktiv' : 'active'}
+                </span>
+              )}
+            </h1>
+            <p className="text-xs text-gray-400">
+              {isDe ? 'Touch-Modus · Live-Flottenstatus' : 'Touch mode · Live fleet status'}
+            </p>
           </div>
         </div>
 
-        {/* Right Column: Giant Touch Action Buttons (5 Cols) */}
-        <div className="md:col-span-5 flex flex-col gap-4">
-          {/* Giant Emergency Stop Button */}
-          {!estopTriggered ? (
-            <button
-              onClick={handleEmergencyStop}
-              className="flex-1 min-h-[140px] bg-gradient-to-br from-red-600 to-rose-700 hover:from-red-500 hover:to-rose-600 active:scale-[0.98] rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-white shadow-lg shadow-red-900/40 border border-red-500 transition-all cursor-pointer"
-            >
-              <AlertOctagon className="w-14 h-14 animate-pulse" />
-              <span className="text-2xl font-black uppercase tracking-wider">NOT-HALT</span>
-              <span className="text-xs text-red-200">Sofortige Abschaltung aller Motoren</span>
-            </button>
-          ) : (
-            <button
-              onClick={handleResetEstop}
-              className="flex-1 min-h-[140px] bg-gradient-to-br from-amber-600 to-orange-700 hover:from-amber-500 hover:to-orange-600 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-white shadow-lg border border-amber-400 transition-all cursor-pointer"
-            >
-              <ShieldAlert className="w-12 h-12" />
-              <span className="text-xl font-black uppercase tracking-wider">NOT-HALT QUITTIEREN</span>
-              <span className="text-xs text-amber-200">Sicherheitskreis freigeben</span>
-            </button>
-          )}
-
-          {/* Quick Touch Action: Plate Cleaned */}
+        <div className="flex items-center gap-2.5">
           <button
-            onClick={handleAcknowledgePlateClean}
-            className={`min-h-[85px] rounded-2xl p-4 flex items-center justify-center gap-3 border transition-all text-base font-bold ${
-              status.plateClean
-                ? 'bg-slate-900 border-slate-800 text-slate-300'
-                : 'bg-emerald-600/90 hover:bg-emerald-500 text-white border-emerald-400 animate-bounce'
+            type="button"
+            onClick={() => void refetch()}
+            className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 transition text-sm font-medium"
+            title={isDe ? 'Aktualisieren' : 'Refresh'}
+          >
+            <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setLocked(!locked)}
+            className={`flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold active:scale-95 transition ${
+              locked ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-white/5 hover:bg-white/10'
             }`}
           >
-            <CheckCircle2 className="w-7 h-7 text-emerald-400" />
-            <span>Bauplatte geleert &amp; frei</span>
+            {locked ? <Lock className="w-5 h-5" /> : <Unlock className="w-5 h-5" />}
+            {locked ? (isDe ? 'Gesperrt' : 'Locked') : isDe ? 'Sperren' : 'Lock'}
           </button>
+        </div>
+      </div>
 
-          {/* AMS Filament Quick Slots */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
-            <div className="text-xs text-slate-400 font-semibold uppercase flex items-center justify-between">
-              <span>AMS Slots</span>
-              <span className="text-[10px] text-emerald-400">4 / 4 Bereit</span>
-            </div>
-            <div className="grid grid-cols-4 gap-2">
-              {[
-                { name: 'PLA', color: '#00AE42', label: 'Grün' },
-                { name: 'PLA', color: '#ffffff', label: 'Weiß' },
-                { name: 'PETG', color: '#2563eb', label: 'Blau' },
-                { name: 'PLA-CF', color: '#1e293b', label: 'Carbon' },
-              ].map((s, idx) => (
-                <div key={idx} className="bg-slate-800/80 p-2 rounded-xl border border-slate-700 text-center">
-                  <div
-                    className="w-4 h-4 rounded-full mx-auto mb-1 border border-white/40"
-                    style={{ backgroundColor: s.color }}
-                  />
-                  <div className="text-xs font-bold">{s.name}</div>
-                  <div className="text-[10px] text-slate-400">{s.label}</div>
+      {isLoading ? (
+        <div className="flex-1 flex items-center justify-center bg-[#151821] rounded-3xl border border-white/10 min-h-[320px]">
+          <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
+        </div>
+      ) : !active ? (
+        <div className="flex-1 flex flex-col items-center justify-center bg-[#151821] rounded-3xl border border-white/10 min-h-[320px] p-6 text-center">
+          <p className="text-lg font-semibold text-gray-200">
+            {isDe ? 'Keine Drucker konfiguriert' : 'No printers configured'}
+          </p>
+          <p className="text-sm text-gray-400 mt-1">
+            {isDe
+              ? 'Füge einen Drucker auf der Drucker-Seite hinzu, um den Kiosk zu nutzen.'
+              : 'Add a printer on the Printers page to use Kiosk mode.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 flex-1">
+          <div className="lg:col-span-2 bg-[#151821] rounded-3xl p-6 border border-white/10 flex flex-col justify-between">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span className="text-2xl md:text-3xl font-extrabold truncate">{active.name}</span>
+                  <span className={`px-3 py-1 rounded-full text-xs font-bold ${stateBadgeClass(active.state)}`}>
+                    {active.state}
+                  </span>
                 </div>
-              ))}
+                <p className="text-base md:text-lg text-gray-400 mt-1 truncate">
+                  {active.current_job || (isDe ? 'Kein aktiver Druckauftrag' : 'No active print job')}
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="text-4xl md:text-5xl font-black text-emerald-400">
+                  {Math.round(active.progress_percent)}%
+                </span>
+                {active.total_layers > 0 && (
+                  <div className="text-xs text-gray-400 mt-1">
+                    Layer {active.current_layer}/{active.total_layers}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="w-full h-7 bg-black/50 rounded-full overflow-hidden border border-white/5 my-5">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-500"
+                style={{ width: `${Math.max(0, Math.min(100, active.progress_percent))}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-5">
+              <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
+                <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Düse' : 'Nozzle'}</div>
+                <div className="text-2xl md:text-3xl font-bold mt-1 text-orange-400">
+                  {Math.round(active.nozzle_temp)}°C
+                </div>
+              </div>
+              <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
+                <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Heizbett' : 'Bed'}</div>
+                <div className="text-2xl md:text-3xl font-bold mt-1 text-sky-400">{Math.round(active.bed_temp)}°C</div>
+              </div>
+              <div className="bg-black/30 rounded-2xl p-4 border border-white/5 col-span-2 sm:col-span-1">
+                <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Modell' : 'Model'}</div>
+                <div className="text-lg md:text-xl font-bold mt-1 text-gray-200 truncate">
+                  {active.model || 'PrintLab'}
+                </div>
+              </div>
+            </div>
+
+            {printers.length > 1 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-white/5">
+                {printers.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedId(p.id)}
+                    className={`rounded-xl px-3 py-2.5 text-left border transition active:scale-95 ${
+                      p.id === active.id
+                        ? 'bg-emerald-500/15 border-emerald-500/50 text-white'
+                        : 'bg-black/30 border-white/5 text-gray-300 hover:bg-white/5'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold truncate">{p.name}</div>
+                    <div className="text-[11px] text-gray-400 mt-0.5 flex items-center justify-between">
+                      <span>{p.state}</span>
+                      <span>{Math.round(p.progress_percent)}%</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-3">
+            {eStopConfirm ? (
+              <div className="bg-red-950/80 border-2 border-red-500 rounded-2xl p-4 flex flex-col gap-3">
+                <p className="text-sm font-bold text-red-200 text-center">
+                  {isDe
+                    ? `NOT-HALT für ${active.name} wirklich auslösen?`
+                    : `Trigger E-STOP for ${active.name}?`}
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={locked || actionMutation.isPending}
+                    onClick={() => actionMutation.mutate({ printerId: active.id, action: 'e_stop', confirmed: true })}
+                    className="py-3 rounded-xl bg-red-600 hover:bg-red-500 font-black text-white disabled:opacity-50"
+                  >
+                    {isDe ? 'JA, STOPPEN' : 'YES, STOP'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEStopConfirm(false)}
+                    className="py-3 rounded-xl bg-white/10 hover:bg-white/20 font-semibold text-gray-100"
+                  >
+                    {isDe ? 'Abbrechen' : 'Cancel'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={locked || actionMutation.isPending}
+                onClick={() => setEStopConfirm(true)}
+                className="flex-1 min-h-[76px] rounded-2xl bg-red-600 hover:bg-red-500 active:scale-95 disabled:opacity-40 transition flex items-center justify-center gap-3 font-black text-xl tracking-wide shadow-lg shadow-red-900/30"
+              >
+                <ShieldAlert className="w-7 h-7" />
+                {isDe ? 'NOT-HALT (E-STOP)' : 'EMERGENCY STOP'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={locked || actionMutation.isPending}
+              onClick={() => actionMutation.mutate({ printerId: active.id, action: 'plate_clear' })}
+              className="flex-1 min-h-[68px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 disabled:opacity-40 transition flex items-center justify-center gap-3 font-bold text-lg"
+            >
+              <CheckCircle2 className="w-6 h-6" />
+              {isDe ? 'Bauplatte freigeben' : 'Plate Cleared'}
+            </button>
+
+            <div className="grid grid-cols-2 gap-3 flex-1">
+              <button
+                type="button"
+                disabled={locked || actionMutation.isPending}
+                onClick={() => actionMutation.mutate({ printerId: active.id, action: 'preheat', preset: 'PLA' })}
+                className="min-h-[64px] rounded-2xl bg-amber-600/80 hover:bg-amber-600 active:scale-95 disabled:opacity-40 transition flex flex-col items-center justify-center gap-1 font-bold text-sm"
+              >
+                <Flame className="w-5 h-5" />
+                PLA 220/60
+              </button>
+              <button
+                type="button"
+                disabled={locked || actionMutation.isPending}
+                onClick={() => actionMutation.mutate({ printerId: active.id, action: 'preheat', preset: 'PETG' })}
+                className="min-h-[64px] rounded-2xl bg-orange-600/80 hover:bg-orange-600 active:scale-95 disabled:opacity-40 transition flex flex-col items-center justify-center gap-1 font-bold text-sm"
+              >
+                <Flame className="w-5 h-5" />
+                PETG 250/80
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 flex-1">
+              <button
+                type="button"
+                disabled={locked || actionMutation.isPending}
+                onClick={() => actionMutation.mutate({ printerId: active.id, action: 'toggle_light' })}
+                className="min-h-[64px] rounded-2xl bg-[#1f2430] hover:bg-[#2a3040] border border-white/10 active:scale-95 disabled:opacity-40 transition flex items-center justify-center gap-2 font-semibold text-sm"
+              >
+                <Lightbulb className="w-5 h-5 text-yellow-400" />
+                {isDe ? 'Licht' : 'Light'}
+              </button>
+              <button
+                type="button"
+                disabled={locked || actionMutation.isPending}
+                onClick={() => actionMutation.mutate({ printerId: active.id, action: 'ams_sync' })}
+                className="min-h-[64px] rounded-2xl bg-[#1f2430] hover:bg-[#2a3040] border border-white/10 active:scale-95 disabled:opacity-40 transition flex items-center justify-center gap-2 font-semibold text-sm"
+              >
+                <RefreshCw className="w-5 h-5 text-sky-400" />
+                {isDe ? 'AMS Sync' : 'AMS Sync'}
+              </button>
             </div>
           </div>
         </div>
-      </main>
-
-      {/* Kiosk Footer */}
-      <footer className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs text-slate-500 font-mono">
-        <div>PrintLab 2.0 Enterprise · Touchscreen UI</div>
-        <div className="flex items-center gap-3">
-          <span>Kiosk-Watchdog: OK (30s)</span>
-          <button
-            onClick={() => window.location.reload()}
-            className="flex items-center gap-1 hover:text-white"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Aktualisieren</span>
-          </button>
-        </div>
-      </footer>
+      )}
     </div>
   );
 }
+export default KioskModePage;

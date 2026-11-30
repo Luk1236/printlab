@@ -36,7 +36,9 @@ LIFECYCLE_EVENTS = (
     "on_quote_accepted",
     "on_low_stock",
     "on_order_received",
+    "on_order_ready_to_ship",
     "on_edge_failure_detected",
+    "on_portal_inquiry",
 )
 
 _HOOKS_FILE: Path = settings.base_dir / "plugin_hooks.json"

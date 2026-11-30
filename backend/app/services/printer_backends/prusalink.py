@@ -153,3 +153,20 @@ class PrusaLinkBackend(PrinterBackend):
 
     def camera_snapshot_url(self) -> str | None:
         return f"{self.base_url}/api/v1/cameras/snap"
+
+    async def upload_and_start(self, filename: str, content: bytes) -> bool:
+        from pathlib import Path
+        from urllib.parse import quote
+
+        safe_name = Path(filename or "job.bgcode").name
+        try:
+            async with self._client() as client:
+                resp = await client.put(
+                    f"{self.base_url}/api/v1/files/local/{quote(safe_name)}",
+                    content=content,
+                    headers={"Content-Type": "application/octet-stream", "Print-After-Upload": "?1"},
+                )
+                return 200 <= resp.status_code < 300
+        except httpx.HTTPError as exc:
+            logger.warning("PrusaLink Upload+Start fehlgeschlagen: %s", exc)
+            return False

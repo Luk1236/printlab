@@ -140,3 +140,50 @@ class TestVerifyTag:
         monkeypatch.setattr(us.shutil, "which", lambda name: None)
         ok, message = await us.verify_tag("git", repo, "v1.0.0", allowed(tmp_path, pub))
         assert not ok and "ssh-keygen" in message
+
+    @pytest.mark.asyncio
+    async def test_crlf_allowed_signers_file_verifies_and_diagnoses(self, tmp_path, repo, monkeypatch):
+        key, pub = make_key(tmp_path, "erlaubt")
+        sign_tag(repo, key, "v1.0.1")
+        sig = allowed(tmp_path, pub)
+        sig.write_bytes(sig.read_text(encoding="utf-8").replace("\n", "\r\n").encode("utf-8"))
+
+        ok, message = await us.verify_tag("git", repo, "v1.0.1", sig)
+        assert ok, message
+
+        monkeypatch.setenv(us.ENV_SIGNERS, str(sig))
+        diag = await us.diagnose_signature("git", repo, tmp_path, tag="v1.0.1")
+        assert diag["enforced"] is True
+        assert diag["has_valid_key"] is True
+        assert diag["key_count"] == 1
+        assert diag["has_crlf"] is True
+        assert diag["tag_valid"] is True
+
+
+@pytest.mark.asyncio
+async def test_signature_check_endpoint_returns_diagnostic(async_client, monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        us,
+        "diagnose_signature",
+        lambda *_args, **_kwargs: _fake_diag(tmp_path),
+    )
+    resp = await async_client.get("/api/v1/updates/signature-check")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["has_valid_key"] is True
+    assert body["ssh_keygen_available"] is True
+
+
+async def _fake_diag(tmp_path):
+    return {
+        "enforced": True,
+        "signers_path": str(tmp_path / "update_allowed_signers"),
+        "has_valid_key": True,
+        "key_count": 1,
+        "has_crlf": False,
+        "ssh_keygen_available": True,
+        "git_available": True,
+        "tag_checked": None,
+        "tag_valid": None,
+        "detail": None,
+    }

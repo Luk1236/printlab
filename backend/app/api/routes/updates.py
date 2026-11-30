@@ -1209,6 +1209,20 @@ async def get_update_status(
     return response
 
 
+@router.get("/signature-check")
+async def check_update_signature(
+    tag: str | None = Query(default=None, max_length=100),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SYSTEM_READ),
+):
+    """Diagnose der SSH-Update-Signatur (erlaubte Schlüssel, ssh-keygen, optional Tag-Prüfung)."""
+    return await update_signature.diagnose_signature(
+        _find_executable("git"),
+        settings.app_dir,
+        settings.base_dir,
+        tag=tag,
+    )
+
+
 @router.get("/backups")
 async def list_update_backups(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SYSTEM_READ),
