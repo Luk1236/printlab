@@ -34,7 +34,7 @@ LIMITS = {
     "frontend/src/pages/ArchivesPage.tsx": 3600,
     "frontend/src/pages/FileManagerPage.tsx": 3850,
     "frontend/src/pages/QueuePage.tsx": 2750,
-    "frontend/src/pages/InventoryPage.tsx": 3267,
+    "frontend/src/pages/InventoryPage.tsx": 2750,
     "frontend/src/pages/ProfilesPage.tsx": 2850,
 }
 

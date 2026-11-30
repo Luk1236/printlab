@@ -62,11 +62,14 @@ async def get_printer_wear_status(
 @router.post("/wear/{printer_id}/reset")
 async def reset_printer_component(
     printer_id: str,
-    component: str = Query(..., description="nozzle, ptfe, z_spindle, steel_rods, oder carbon_filter"),
+    component: str = Query(
+        ...,
+        description="nozzle, ptfe, z_spindle, steel_rods, carbon_filter, oder build_plate_clean",
+    ),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> dict[str, Any]:
     """Setzt den Zähler einer gewarteten oder ersetzten Komponente auf 0 zurück."""
-    valid_components = {"nozzle", "ptfe", "z_spindle", "steel_rods", "carbon_filter"}
+    valid_components = {"nozzle", "ptfe", "z_spindle", "steel_rods", "carbon_filter", "build_plate_clean"}
     clean_comp = component.strip().lower()
     if clean_comp not in valid_components:
         raise HTTPException(

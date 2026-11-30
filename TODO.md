@@ -1,6 +1,6 @@
 # TODO — PrintLab
 
-**Stand:** 30.11.2026, Version 2.0.68 (Spulen-Restwarnung + 1-Klick-Ersatzspule & Stromkostenschätzung, Browser-Slicer 3D-Skalierung/Drehung, Foto-als-Kartenbild & CI-Fix) · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
+**Stand:** 30.11.2026, Version 2.0.69 (Edge-Vision Warnbild-Verlauf + Feedback-Schwelle, Druckbett-Reinigung + GF-Faktoren & InventoryPage-Auslagerung) · **Basis:** Bambuddy 1.2.5.7 (AGPL-3.0, Herkunft: `NOTICE`) · **Branch:** `bambu-monitor-port`
 
 Was fertig ist, steht mit Datum im `CHANGELOG.md`. Die ausführliche Bewertung (Risiken R1–R16, Verbesserungen, Erweiterungen)
 steht in `docs/ANALYSE-2026-10-28.md`, die Abnahme in `docs/ABNAHME.md`.

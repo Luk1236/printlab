@@ -44,3 +44,22 @@ class TestWearTracker:
 
         cur = wear_tracker.get_printer_wear("p2s_reset")
         assert cur["nozzle_hours"] == 0.0
+
+    def test_glass_fiber_multipliers_and_material_weighted_build_plate(self, tmp_path, monkeypatch):
+        test_file = tmp_path / "wear_test.json"
+        monkeypatch.setattr(wear_tracker, "WEAR_FILE", test_file)
+
+        # PLA-GF beschleunigt Düsenverschleiß um 5x; PLA gewichtet Druckbett-Reinigung 1.0x
+        wear_tracker.record_print_usage("p2s_plate", 4.0, "PLA-GF")
+        after_gf = wear_tracker.get_printer_wear("p2s_plate")
+        assert after_gf["nozzle_hours"] == 20.0
+        assert after_gf["build_plate_clean_hours"] == 4.0
+
+        # ABS gewichtet Druckbett-Reinigung 1.5x (10h * 1.5 = +15h -> 19h gesamt)
+        overview = wear_tracker.record_print_usage("p2s_plate", 10.0, "ABS")
+        plate = next(c for c in overview["components"] if c["id"] == "build_plate_clean")
+        assert plate["used_hours"] == 19.0
+        assert plate["max_hours"] == 30.0
+
+        assert wear_tracker.reset_wear_component("p2s_plate", "build_plate_clean") is True
+        assert wear_tracker.get_printer_wear("p2s_plate")["build_plate_clean_hours"] == 0.0

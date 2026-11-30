@@ -41,15 +41,32 @@ LIFESPANS = {
     "z_leadscrews": 100.0,
     "steel_rods": 75.0,
     "carbon_filter": 300.0,
+    "build_plate_clean": 30.0,
 }
 
-# Abrasivitäts-Multiplikatoren nach Material
+# Abrasivitäts-Multiplikatoren nach Material (Werte für gemeinsame Keys stimmen mit wear_predictor überein)
 ABRASIVE_MULTIPLIERS = {
     "PLA-CF": 5.0,
     "PETG-CF": 5.0,
     "PA-CF": 6.0,
+    "PLA-GF": 5.0,
+    "PETG-GF": 5.0,
+    "PA-GF": 6.0,
     "GLOW": 4.0,
     "WOOD": 2.0,
+}
+
+# Gewichtungsfaktoren für die Druckbett-Reinigung (Rückstände & Trennschichten je Material)
+BUILD_PLATE_CLEAN_MULTIPLIERS = {
+    "PA-CF": 1.5,
+    "PA-GF": 1.5,
+    "NYLON": 1.5,
+    "ABS": 1.5,
+    "ASA": 1.5,
+    "PC": 1.5,
+    "PA": 1.5,
+    "PETG": 1.3,
+    "TPU": 1.2,
 }
 
 # Faktor für explizit als abrasiv gekennzeichnete Drucke ohne bekanntes Material:
@@ -98,6 +115,7 @@ def _overview_from_data(data: dict[str, Any], printer_id: str = "default") -> di
         "z_spindle_hours": float(printer_data.get("z_spindle_hours", 0.0)),
         "steel_rods_hours": float(printer_data.get("steel_rods_hours", 0.0)),
         "carbon_filter_hours": float(printer_data.get("carbon_filter_hours", 0.0)),
+        "build_plate_clean_hours": float(printer_data.get("build_plate_clean_hours", 0.0)),
         "nozzle_type": printer_data.get("nozzle_type", "hardened_steel"),
     }
     nozzle_type = current["nozzle_type"]
@@ -137,6 +155,13 @@ def _overview_from_data(data: dict[str, Any], printer_id: str = "default") -> di
             "name": "Aktivkohlefilter (VOC/Filterzeit)",
             "used_hours": current["carbon_filter_hours"],
             "max_hours": LIFESPANS["carbon_filter"],
+            "unit": "h",
+        },
+        {
+            "id": "build_plate_clean",
+            "name": "Druckbett-Reinigung (Haftung & Rückstände)",
+            "used_hours": current["build_plate_clean_hours"],
+            "max_hours": LIFESPANS["build_plate_clean"],
             "unit": "h",
         },
     ]
@@ -216,6 +241,12 @@ def record_print_usage(
     if is_abrasive and not matched:
         mult = max(mult, DEFAULT_ABRASIVE_MULTIPLIER)
 
+    plate_mult = 1.0
+    for pattern, pm in sorted(BUILD_PLATE_CLEAN_MULTIPLIERS.items(), key=lambda kv: len(kv[0]), reverse=True):
+        if pattern in fil_upper:
+            plate_mult = max(plate_mult, pm)
+            break
+
     alert_payload: dict[str, Any] | None = None
     with _lock:
         data = _read_data()
@@ -228,6 +259,7 @@ def record_print_usage(
                 "z_spindle_hours": 0.0,
                 "steel_rods_hours": 0.0,
                 "carbon_filter_hours": 0.0,
+                "build_plate_clean_hours": 0.0,
                 "nozzle_type": "hardened_steel",
             }
         p = data[printer_id]
@@ -237,6 +269,7 @@ def record_print_usage(
         p["ptfe_hours"] = round(p.get("ptfe_hours", 0.0) + hours, 2)
         p["z_spindle_hours"] = round(p.get("z_spindle_hours", 0.0) + hours, 2)
         p["steel_rods_hours"] = round(p.get("steel_rods_hours", 0.0) + hours, 2)
+        p["build_plate_clean_hours"] = round(p.get("build_plate_clean_hours", 0.0) + (hours * plate_mult), 2)
 
         # Aktivkohlefilter nur bei ABS/ASA/PA belasten
         if any(voc in fil_upper for voc in ("ABS", "ASA", "PA", "NYLON")):
@@ -292,9 +325,10 @@ def reset_wear_component(printer_id: str = "default", component_key: str = "nozz
             "z_spindle": "z_spindle_hours",
             "steel_rods": "steel_rods_hours",
             "carbon_filter": "carbon_filter_hours",
+            "build_plate_clean": "build_plate_clean_hours",
         }
         field = key_map.get(component_key)
-        if field and field in p:
+        if field:
             p[field] = 0.0
             _write_data(data)
             return True
@@ -312,6 +346,7 @@ def get_printer_wear(printer_id: str = "default") -> dict[str, Any]:
         "z_spindle_hours": float(printer_data.get("z_spindle_hours", 0.0)),
         "steel_rods_hours": float(printer_data.get("steel_rods_hours", 0.0)),
         "carbon_filter_hours": float(printer_data.get("carbon_filter_hours", 0.0)),
+        "build_plate_clean_hours": float(printer_data.get("build_plate_clean_hours", 0.0)),
         "nozzle_type": printer_data.get("nozzle_type", "hardened_steel"),
     }
 

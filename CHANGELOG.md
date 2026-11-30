@@ -3,6 +3,18 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.0.69 (30.11.2026) — Edge-Vision Warnbild-Verlauf & Feedback, Druckbett-Wartung & Inventar-Auslagerung (Welle 2)
+
+- **KI-Überwachung Empfindlichkeit & Warnbild-Feedback (Paket 3A)** ([`edge_vision_history.py`](backend/app/services/edge_vision_history.py), [`edge_vision_route.py`](backend/app/api/routes/edge_vision_route.py), [`local_ai_watch.py`](backend/app/services/local_ai_watch.py), [`EdgeVisionCard.tsx`](frontend/src/components/error/EdgeVisionCard.tsx)):
+  - **Persistenter Warnbild-Ringpuffer (`edge_vision_alerts.json`)**: speichert die letzten 20 Live-Test- und AI-Watch-Alarme atomar mit kompakten JPEG-Thumbnails (`<= 48 KB`).
+  - **Feedback & Schwellen-Kalibrierung**: `GET /api/v1/error-help/edge/alerts` und `POST /api/v1/error-help/edge/alerts/{event_id}/feedback` (*„Echter Fehler“* / *„Fehlalarm“*); schlägt bei wiederkehrenden Fehlalarmen automatisch eine höhere Edge-Schwelle vor (1-Klick-Übernahme in der UI).
+  - **Empfindlichkeits-Regler + 3 Presets** (`Sensibel 45 %`, `Standard 65 %`, `Streng 80 %`) direkt in `EdgeVisionCard`.
+- **Materialgewichtete Druckbett-Reinigung & GF-Faktoren (Paket 3B)** ([`wear_tracker.py`](backend/app/services/wear_tracker.py), [`maintenance_wear.py`](backend/app/api/routes/maintenance_wear.py)):
+  - Neue Wartungskomponente `build_plate_clean` (`30 h` Basisintervall) mit materialgewichteter Belastung (`ABS`/`ASA`/`PA`/`NYLON`/`PC` `1.5×`, `PETG` `1.3×`, `TPU` `1.2×`, `PLA` `1.0×`) inkl. Reset-Support.
+  - Glasfaser-Multiplikatoren (`PLA-GF`, `PETG-GF` `5.0×`, `PA-GF` `6.0×`) im Tracker ergänzt.
+- **Inventar-Auslagerung & Dateigrößen-Budget (Paket 4)** ([`InventorySpoolViews.tsx`](frontend/src/components/inventory/InventorySpoolViews.tsx), [`InventoryPage.tsx`](frontend/src/pages/InventoryPage.tsx), [`test_file_size_budget.py`](backend/tests/unit/test_file_size_budget.py)):
+  - `PaginationBar`, `SpoolCard`, `SpoolLocationFooter`, `SpoolTableRow`, `SpoolTableGroup`, `EmptyFilterState` sowie gemeinsame Sensor-Anzeige (`LocationSensorReadingText`) aus `InventoryPage.tsx` ausgelagert (`3245 -> ~2650` Zeilen) und Budget-Limit von `3267` auf `2750` gesenkt.
+
 ## v2.0.68 (30.11.2026) — Spulen-Restprüfung, Druckkosten-Vorschau, Browser-Slicer 3D-Transform & Foto-Cover (Welle 1)
 
 - **Druckstart-Sicherheit & Kostenblick (Paket 1)**:

@@ -353,6 +353,23 @@ async def check_once(only_printer: int | None = None) -> list[dict[str, Any]]:
                 results.append(entry)
                 continue
             frame, result = chosen
+            try:
+                from backend.app.services import edge_vision_history
+
+                await edge_vision_history.record_edge_alert_async(
+                    printer_id,
+                    confidence=confidence,
+                    threshold=float(config.get("edge_threshold", 0.65)),
+                    is_failure=True,
+                    engine=str(display_result.get("engine") or "unknown"),
+                    pattern_id=str(pattern_id) if pattern_id else None,
+                    message=str(display_result.get("reason") or ""),
+                    source="ai_watch",
+                    image_bytes=frame,
+                    duration_ms=display_result.get("duration_ms"),
+                )
+            except Exception as exc:  # noqa: BLE001 — Verlauf darf Überwachung nicht stören
+                logger.debug("Edge-Vision Verlaufseintrag übersprungen: %s", exc)
             state["count"] = state["count"] + 1 if state.get("pattern") == pattern_id else 1
             state["pattern"] = pattern_id
 

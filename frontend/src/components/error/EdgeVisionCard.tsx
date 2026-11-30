@@ -1,7 +1,20 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Activity, Camera, Cpu, Download, Trash2, Upload, Zap } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  Cpu,
+  Download,
+  SlidersHorizontal,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  Upload,
+  Zap,
+} from 'lucide-react';
 import { API_BASE, getAuthToken, request } from '../../api/core';
 import { Button } from '../Button';
 import { Card, CardContent } from '../Card';
@@ -41,6 +54,7 @@ interface PrinterOption {
 }
 
 interface LiveScreenResult {
+  event_id?: string;
   is_failure: boolean;
   duration_ms: number;
   stage1: {
@@ -52,6 +66,44 @@ interface LiveScreenResult {
     bounding_box?: number[] | null;
   };
 }
+
+type EdgeAlertFeedback = 'true_positive' | 'false_positive' | null;
+
+interface EdgeAlertEntry {
+  event_id: string;
+  printer_id: number | null;
+  created_at: string;
+  confidence: number;
+  threshold: number;
+  is_failure: boolean;
+  engine: string;
+  pattern_id: string | null;
+  message: string;
+  source: string;
+  duration_ms: number | null;
+  thumbnail_b64: string | null;
+  feedback: EdgeAlertFeedback;
+  feedback_at: string | null;
+  note: string;
+}
+
+interface EdgeAlertsPayload {
+  alerts: EdgeAlertEntry[];
+  stats: {
+    total: number;
+    true_positives: number;
+    false_positives: number;
+    unreviewed: number;
+    recommended_threshold: number | null;
+    recommendation_reason: string | null;
+  };
+}
+
+const SENSITIVITY_PRESETS = [
+  { id: 'sensitive', labelDe: 'Sensibel (45 %)', labelEn: 'Sensitive (45%)', threshold: 0.45 },
+  { id: 'standard', labelDe: 'Standard (65 %)', labelEn: 'Standard (65%)', threshold: 0.65 },
+  { id: 'strict', labelDe: 'Streng (80 %)', labelEn: 'Strict (80%)', threshold: 0.80 },
+] as const;
 
 interface EdgeVisionCardProps {
   canConfigure: boolean;
@@ -118,13 +170,30 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
 
   const printersList = printersQuery.data ?? [];
   const activePrinterId = selectedPrinterId || printersList[0]?.id || 0;
+  const watchCfg = watchQuery.data?.config;
+  const serverThreshold = watchCfg?.edge_threshold ?? 0.65;
+  const [thresholdDraftPct, setThresholdDraftPct] = useState<number>(() => Math.round(serverThreshold * 100));
+
+  useEffect(() => {
+    setThresholdDraftPct(Math.round(serverThreshold * 100));
+  }, [serverThreshold]);
+
+  const alertsQuery = useQuery<EdgeAlertsPayload>({
+    queryKey: ['edge-vision-alerts'],
+    queryFn: () => request('/error-help/edge/alerts?limit=8'),
+    staleTime: 10000,
+  });
 
   const liveScreenMutation = useMutation({
     mutationFn: (pid: number) =>
-      request<LiveScreenResult>(`/error-help/edge/screen-printer/${pid}`, { method: 'POST' }),
+      request<LiveScreenResult>(
+        `/error-help/edge/screen-printer/${pid}?threshold=${(thresholdDraftPct / 100).toFixed(2)}`,
+        { method: 'POST' },
+      ),
     onSuccess: (res) => {
       setLivePreview(res);
       queryClient.invalidateQueries({ queryKey: ['edge-vision-status'] });
+      queryClient.invalidateQueries({ queryKey: ['edge-vision-alerts'] });
     },
     onError: (err: unknown) => {
       showToast(err instanceof Error ? err.message : 'Live-Kamera-Prüfung fehlgeschlagen', 'error');
@@ -145,9 +214,25 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
     onSuccess: () => {
       showToast(isDe ? 'Blitz-Überwachung aktualisiert' : 'Edge watch updated', 'success');
       queryClient.invalidateQueries({ queryKey: ['ai-watch'] });
+      queryClient.invalidateQueries({ queryKey: ['edge-vision-alerts'] });
     },
     onError: (err: unknown) => {
       showToast(err instanceof Error ? err.message : 'Speichern fehlgeschlagen', 'error');
+    },
+  });
+
+  const feedbackMutation = useMutation({
+    mutationFn: ({ eventId, feedback }: { eventId: string; feedback: EdgeAlertFeedback }) =>
+      request(`/error-help/edge/alerts/${encodeURIComponent(eventId)}/feedback`, {
+        method: 'POST',
+        body: JSON.stringify({ feedback }),
+      }),
+    onSuccess: () => {
+      showToast(isDe ? 'Feedback gespeichert' : 'Feedback saved', 'success');
+      queryClient.invalidateQueries({ queryKey: ['edge-vision-alerts'] });
+    },
+    onError: (err: unknown) => {
+      showToast(err instanceof Error ? err.message : 'Feedback konnte nicht gespeichert werden', 'error');
     },
   });
 
@@ -184,9 +269,18 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
   };
 
   const status = edgeQuery.data;
-  const watchCfg = watchQuery.data?.config;
   const mode = watchCfg?.mode ?? 'vlm_only';
   const metrics = status?.metrics;
+  const alertsData = alertsQuery.data;
+  const recentAlerts = alertsData?.alerts ?? [];
+  const alertStats = alertsData?.stats;
+  const printerNameMap = new Map(printersList.map((p) => [p.id, p.name]));
+
+  const commitThresholdPct = (nextPct: number) => {
+    const clamped = Math.max(20, Math.min(90, nextPct));
+    setThresholdDraftPct(clamped);
+    saveModeMutation.mutate({ edge_threshold: Number((clamped / 100).toFixed(2)) });
+  };
 
   return (
     <Card className="mb-6">
@@ -263,21 +357,48 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
               </select>
             </label>
 
-            <label className="flex flex-col gap-1 text-bambu-gray-light">
-              <span>Edge-Schwelle ({((watchCfg?.edge_threshold ?? 0.65) * 100).toFixed(0)} %)</span>
+            <div className="flex flex-col gap-1.5 text-bambu-gray-light">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-bambu-green" />
+                  {isDe ? 'Empfindlichkeit / Edge-Schwelle' : 'Sensitivity / Edge threshold'} ({thresholdDraftPct} %)
+                </span>
+              </div>
               <input
                 type="range"
-                min={30}
-                max={95}
+                min={20}
+                max={90}
                 step={5}
                 disabled={!canConfigure}
-                defaultValue={Math.round((watchCfg?.edge_threshold ?? 0.65) * 100)}
-                onMouseUp={(e) =>
-                  saveModeMutation.mutate({ edge_threshold: Number((e.target as HTMLInputElement).value) / 100 })
-                }
-                className="accent-bambu-green"
+                value={thresholdDraftPct}
+                aria-label={isDe ? 'Edge-Empfindlichkeit in Prozent' : 'Edge threshold percentage'}
+                onChange={(e) => setThresholdDraftPct(Number(e.target.value))}
+                onMouseUp={(e) => commitThresholdPct(Number((e.target as HTMLInputElement).value))}
+                onTouchEnd={(e) => commitThresholdPct(Number((e.target as HTMLInputElement).value))}
+                onKeyUp={(e) => commitThresholdPct(Number((e.target as HTMLInputElement).value))}
+                className="accent-bambu-green w-48"
               />
-            </label>
+              <div className="flex flex-wrap gap-1">
+                {SENSITIVITY_PRESETS.map((preset) => {
+                  const active = Math.abs(thresholdDraftPct - Math.round(preset.threshold * 100)) <= 2;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={!canConfigure || saveModeMutation.isPending}
+                      onClick={() => commitThresholdPct(Math.round(preset.threshold * 100))}
+                      className={`px-2 py-0.5 rounded text-[11px] border transition ${
+                        active
+                          ? 'bg-bambu-green/20 border-bambu-green/60 text-bambu-green font-medium'
+                          : 'bg-bambu-dark border-bambu-dark-tertiary text-bambu-gray hover:text-white'
+                      } disabled:opacity-50`}
+                    >
+                      {isDe ? preset.labelDe : preset.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -426,6 +547,127 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
                 className="w-full max-w-md rounded-lg border border-bambu-dark-tertiary"
               />
             )}
+          </div>
+        )}
+
+        {(recentAlerts.length > 0 || alertStats?.recommendation_reason) && (
+          <div className="pt-3 border-t border-bambu-dark-tertiary space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-medium text-white flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                {isDe ? 'Warnbild-Verlauf & Kalibrierungs-Feedback' : 'Alert Snapshot History & Feedback'}
+              </div>
+              {alertStats && (
+                <div className="text-[11px] text-bambu-gray">
+                  {isDe
+                    ? `${alertStats.true_positives} echte Fehler · ${alertStats.false_positives} Fehlalarme`
+                    : `${alertStats.true_positives} true · ${alertStats.false_positives} false alarms`}
+                </div>
+              )}
+            </div>
+
+            {alertStats?.recommended_threshold != null &&
+              alertStats.recommendation_reason &&
+              Math.abs(alertStats.recommended_threshold - serverThreshold) >= 0.02 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200">
+                  <span>{alertStats.recommendation_reason}</span>
+                  {canConfigure && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={saveModeMutation.isPending}
+                      onClick={() =>
+                        commitThresholdPct(Math.round((alertStats.recommended_threshold ?? 0.65) * 100))
+                      }
+                    >
+                      {isDe
+                        ? `Schwelle auf ${Math.round(alertStats.recommended_threshold * 100)} % setzen`
+                        : `Apply ${Math.round(alertStats.recommended_threshold * 100)}%`}
+                    </Button>
+                  )}
+                </div>
+              )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {recentAlerts.slice(0, 6).map((alert) => {
+                const printerLabel =
+                  alert.printer_id != null
+                    ? printerNameMap.get(alert.printer_id) ?? `#${alert.printer_id}`
+                    : isDe
+                      ? 'Upload'
+                      : 'Upload';
+                const nextTp = alert.feedback === 'true_positive' ? null : 'true_positive';
+                const nextFp = alert.feedback === 'false_positive' ? null : 'false_positive';
+                return (
+                  <div
+                    key={alert.event_id}
+                    className="rounded-lg bg-bambu-dark border border-bambu-dark-tertiary p-2 space-y-2"
+                  >
+                    {alert.thumbnail_b64 ? (
+                      <img
+                        src={alert.thumbnail_b64}
+                        alt={`Edge-Snapshot ${printerLabel}`}
+                        className="w-full h-28 object-cover rounded border border-bambu-dark-tertiary"
+                      />
+                    ) : (
+                      <div className="w-full h-28 rounded bg-bambu-dark-secondary flex items-center justify-center text-bambu-gray/60">
+                        {isDe ? 'Kein Vorschaubild' : 'No preview'}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="text-white font-medium truncate">{printerLabel}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-medium ${
+                          alert.is_failure
+                            ? 'bg-red-500/20 text-red-300'
+                            : 'bg-emerald-500/15 text-emerald-300'
+                        }`}
+                      >
+                        {alert.is_failure ? (isDe ? 'Verdacht' : 'Suspect') : 'OK'} · {Math.round(alert.confidence * 100)} %
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 text-[10px] text-bambu-gray">
+                      <span>{alert.engine}</span>
+                      <span>{new Date(alert.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
+                    {canConfigure && (
+                      <div className="grid grid-cols-2 gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          disabled={feedbackMutation.isPending}
+                          onClick={() => feedbackMutation.mutate({ eventId: alert.event_id, feedback: nextTp })}
+                          className={`inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] border transition ${
+                            alert.feedback === 'true_positive'
+                              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-medium'
+                              : 'bg-bambu-dark-secondary border-bambu-dark-tertiary text-bambu-gray hover:text-white'
+                          }`}
+                        >
+                          {alert.feedback === 'true_positive' ? (
+                            <CheckCircle2 className="w-3 h-3" />
+                          ) : (
+                            <ThumbsUp className="w-3 h-3" />
+                          )}
+                          {isDe ? 'Echter Fehler' : 'True failure'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={feedbackMutation.isPending}
+                          onClick={() => feedbackMutation.mutate({ eventId: alert.event_id, feedback: nextFp })}
+                          className={`inline-flex items-center justify-center gap-1 px-2 py-1 rounded text-[11px] border transition ${
+                            alert.feedback === 'false_positive'
+                              ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 font-medium'
+                              : 'bg-bambu-dark-secondary border-bambu-dark-tertiary text-bambu-gray hover:text-white'
+                          }`}
+                        >
+                          <ThumbsDown className="w-3 h-3" />
+                          {isDe ? 'Fehlalarm' : 'False alarm'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </CardContent>
