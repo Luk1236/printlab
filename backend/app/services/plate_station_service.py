@@ -730,6 +730,34 @@ class PlateStationService:
                 self.state.is_washing = False
                 self._save_state()
 
+    async def abort(self) -> dict[str, Any]:
+        """Bricht einen laufenden Wechsel oder Waschgang ab: Motoren stromlos, Bewegung endet an der nächsten Prüfung.
+
+        Die Flags ``is_swapping``/``is_washing`` setzt der laufende Vorgang selbst zurück, sobald er
+        die Abbruchmeldung des Treibers bekommt. Der Not-Halt wird dabei nicht verriegelt.
+        """
+        busy = self.state.is_swapping or self.state.is_washing
+        await self.driver.abort()
+        if busy:
+            self.state.error_message = "Vorgang vom Benutzer abgebrochen — Mechanik prüfen und neu referenzieren."
+        self._save_state()
+        self._broadcast_progress("station_abort", was_busy=busy)
+        message = (
+            "Abbruch gesendet. Motoren sind stromlos; vor der nächsten Bewegung Referenzfahrt ausführen."
+            if busy
+            else "Kein Vorgang aktiv. Motoren wurden trotzdem stromlos geschaltet."
+        )
+        return {"status": "ok", "message": message, "was_busy": busy}
+
+    def refill_ipa(self, level_pct: float = 100.0) -> dict[str, Any]:
+        """Füllstand nach dem Nachfüllen von Isopropanol zurücksetzen (sonst bleibt die Wäsche unter 5 % gesperrt)."""
+        if self.state.is_washing:
+            return {"status": "error", "message": "Während eines Waschgangs nicht möglich."}
+        level = max(0.0, min(100.0, float(level_pct)))
+        self.state.ipa_level_pct = level
+        self._save_state()
+        return {"status": "ok", "message": f"IPA-Füllstand auf {level:.0f} % gesetzt.", "ipa_level_pct": level}
+
     def update_slot(
         self, slot_id: int, status: PlateSlotStatus, plate_type: PlateType | None = None, label: str | None = None
     ) -> dict[str, Any]:

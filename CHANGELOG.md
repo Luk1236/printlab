@@ -26,6 +26,16 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
   - Ein fehlerhaftes lokales Plugin wird protokolliert und übersprungen, statt die Zustellung abzubrechen.
 - **Kundenportal-Widget** ([`customer_portal_route.py`](backend/app/api/routes/customer_portal_route.py), [`PortalInquiriesCard.tsx`](frontend/src/components/settings/PortalInquiriesCard.tsx)): Steht keine Adresse in `TRUSTED_FRAME_ORIGINS`, warnt die Karte, dass der Browser das Widget auf fremden Seiten blockiert, und erklärt die Einstellung. Sonst zeigt sie die erlaubten Adressen.
 - **KI-Modell-Katalog** ([`edge_vision_pipeline.py`](backend/app/services/edge_vision_pipeline.py)): Die beiden Presets zeigten auf nicht erreichbare Hugging-Face-Repositories (HTTP 401) und hatten keine Prüfsumme. Sie sind entfernt. Eigene Modelle lassen sich weiter per HTTPS-Adresse installieren, in der Oberfläche steht ein Hinweis dazu.
+- **Plattenstation** ([`plate_station_service.py`](backend/app/services/plate_station_service.py), [`plate_station_route.py`](backend/app/api/routes/plate_station_route.py), [`PlateStationPanel.tsx`](frontend/src/components/PlateStationPanel.tsx), [`gpio_mechanik.py`](werkzeuge/gpio_mechanik.py)):
+  - **Abbrechen** (`POST /fleet/plate-station/abort`): schaltet die Motoren stromlos und beendet Wechsel oder Waschgang an der nächsten Prüfung, ohne den Not-Halt zu verriegeln.
+  - **IPA nachgefüllt** (`POST /fleet/plate-station/ipa/refill`): setzt den Füllstand zurück. Bisher blieb die Wäsche unter 5 % dauerhaft gesperrt.
+  - **Bedienfeld in den Wartungsprogrammen** (bei „Plattenstation nutzen“) mit folgenden Teilen:
+    - Anzeige: Magazin, IPA-Füllstand, laufende Phase und Fehler.
+    - Knöpfe: Referenzfahrt, Platte wechseln, IPA nachgefüllt und Abbrechen. Abbrechen bleibt auch während eines Wechsels bedienbar.
+  - **CLI `gpio_mechanik.py swap --station`**:
+    - Findet das Backend jetzt auch als Skript gestartet.
+    - Prüft den Not-Halt vor dem Wechsel.
+    - Meldet einen fehlgeschlagenen Wechsel als Fehler; bisher stand dort immer „SWAP:OK“.
 - **Release nur bei grüner CI** ([`release.py`](werkzeuge/release.py)): Das Skript taggt nur, wenn der letzte CI-Lauf auf genau diesem Commit grün ist; `--check-only` prüft das ebenfalls. Für reine „Rebuild static frontend“-Commits zählt die CI des Quell-Commits darunter.
 
 ## v2.0.69 (30.11.2026) — Edge-Vision Warnbild-Verlauf & Feedback, Druckbett-Wartung & Inventar-Auslagerung (Welle 2)

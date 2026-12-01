@@ -169,14 +169,31 @@ def test_swap_with_station(tmp_path, monkeypatch, capsys):
     called = []
 
     class DummyStation:
+        def __init__(self, result):
+            self.result = result
+
         async def swap_plate(self):
             called.append(True)
-            return {"status": "ok"}
+            return self.result
 
-    monkeypatch.setattr(pss, "get_plate_station", lambda: DummyStation())
+    from backend.app.services.gpio_hardware import gpio_service
+
+    monkeypatch.setattr(gpio_service, "is_estop_active", lambda: False)
+    monkeypatch.setattr(pss, "get_plate_station", lambda: DummyStation({"status": "ok", "message": "Fertig."}))
     assert mech.swap(use_station=True) is True
     assert called == [True]
-    assert "SWAP:OK ok" in capsys.readouterr().out
+    assert "SWAP:OK Fertig." in capsys.readouterr().out
+
+    # Ein fehlgeschlagener Wechsel darf nicht als Erfolg zählen.
+    monkeypatch.setattr(pss, "get_plate_station", lambda: DummyStation({"status": "error", "message": "Fach leer."}))
+    assert mech.swap(use_station=True) is False
+    assert "Fach leer." in capsys.readouterr().err
+
+    # Bei aktivem Not-Halt wird die Station gar nicht erst angefahren.
+    monkeypatch.setattr(gpio_service, "is_estop_active", lambda: True)
+    assert mech.swap(use_station=True) is False
+    assert called == [True, True]
+    assert "Not-Halt" in capsys.readouterr().err
 
 
 def test_selftest_reads_the_inputs(tmp_path):

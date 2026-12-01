@@ -131,3 +131,49 @@ async def test_plate_station_api_endpoints(async_client: AsyncClient, isolated_s
     resp_wash = await async_client.post("/api/v1/fleet/plate-station/wash", json={"slot_id": 2})
     assert resp_wash.status_code == 200
     assert resp_wash.json()["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_abort_cuts_motors_and_marks_interrupted_run(fresh_station):
+    srv = fresh_station
+    aborted: list[bool] = []
+
+    async def fake_abort():
+        aborted.append(True)
+
+    srv.driver.abort = fake_abort
+    idle = await srv.abort()
+    assert idle["status"] == "ok"
+    assert idle["was_busy"] is False
+    assert srv.state.error_message in (None, "")
+
+    srv.state.is_swapping = True
+    busy = await srv.abort()
+    assert busy["was_busy"] is True
+    assert "abgebrochen" in srv.state.error_message
+    assert aborted == [True, True]
+
+
+def test_ipa_refill_resets_level_and_unblocks_wash(fresh_station):
+    srv = fresh_station
+    srv.state.ipa_level_pct = 2.0
+    res = srv.refill_ipa()
+    assert res["status"] == "ok"
+    assert srv.state.ipa_level_pct == 100.0
+    assert srv.refill_ipa(250)["ipa_level_pct"] == 100.0
+    assert srv.refill_ipa(-5)["ipa_level_pct"] == 0.0
+
+    srv.state.is_washing = True
+    assert srv.refill_ipa()["status"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_abort_and_ipa_refill_api(async_client: AsyncClient, isolated_singleton):
+    isolated_singleton.state.ipa_level_pct = 3.0
+    resp = await async_client.post("/api/v1/fleet/plate-station/ipa/refill", json={"level_pct": 80})
+    assert resp.status_code == 200
+    assert isolated_singleton.state.ipa_level_pct == 80.0
+
+    resp_abort = await async_client.post("/api/v1/fleet/plate-station/abort")
+    assert resp_abort.status_code == 200
+    assert resp_abort.json()["was_busy"] is False

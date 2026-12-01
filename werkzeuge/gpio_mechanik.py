@@ -250,16 +250,26 @@ class Mechanik:
         if use_station:
             import asyncio
 
-            from backend.app.services.plate_station_service import get_plate_station
-
-            station = get_plate_station()
+            # Als Skript gestartet liegt nur werkzeuge/ im Suchpfad; das Backend liegt eine Ebene höher.
+            repo_root = str(Path(__file__).resolve().parent.parent)
+            if repo_root not in sys.path:
+                sys.path.insert(0, repo_root)
             try:
-                res = asyncio.run(station.swap_plate())
-                print(f"SWAP:OK {res.get('status', 'ok')}")
-                return True
+                from backend.app.services.gpio_hardware import gpio_service
+                from backend.app.services.plate_station_service import get_plate_station
+
+                if gpio_service.is_estop_active():
+                    print("FEHLER: Not-Halt ist aktiv — kein Plattenwechsel.", file=sys.stderr)
+                    return False
+                res = asyncio.run(get_plate_station().swap_plate())
             except Exception as exc:
                 print(f"FEHLER: Schrank-Teleskop-Wechsel fehlgeschlagen: {exc}", file=sys.stderr)
                 return False
+            if res.get("status") != "ok":
+                print(f"FEHLER: {res.get('message', 'Plattenwechsel fehlgeschlagen.')}", file=sys.stderr)
+                return False
+            print(f"SWAP:OK {res.get('message', '')}".rstrip())
+            return True
 
         print(
             "FEHLER: Plattenwechsel ist für die reine GPIO-Variante noch nicht umgesetzt. Nutzen Sie die voll "

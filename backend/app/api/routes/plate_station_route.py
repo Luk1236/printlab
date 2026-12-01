@@ -287,6 +287,32 @@ def update_driver_config(
     return cfg
 
 
+class IpaRefillRequest(BaseModel):
+    level_pct: float = Field(100.0, ge=0.0, le=100.0, description="Füllstand nach dem Nachfüllen in Prozent")
+
+
+@router.post("/abort")
+async def abort_plate_station(
+    printer_id: int | None = Query(None, description="Drucker der Station (Standard: der einzige bekannte)"),
+    user=Depends(get_current_user_optional),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+) -> dict[str, Any]:
+    """Bricht Wechsel oder Waschgang ab und schaltet die Motoren stromlos (ohne Sperren: Abbrechen geht immer)."""
+    return _finish("plate_station_abort", await get_plate_station(printer_id).abort(), printer_id, user)
+
+
+@router.post("/ipa/refill")
+async def refill_plate_station_ipa(
+    req: IpaRefillRequest | None = None,
+    printer_id: int | None = Query(None, description="Drucker der Station (Standard: der einzige bekannte)"),
+    user=Depends(get_current_user_optional),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+) -> dict[str, Any]:
+    """Setzt den IPA-Füllstand nach dem Nachfüllen zurück."""
+    level = req.level_pct if req else 100.0
+    return _finish("plate_station_ipa_refill", get_plate_station(printer_id).refill_ipa(level), printer_id, user)
+
+
 @router.post("/home")
 async def home_plate_station(
     printer_id: int | None = Query(None, description="Drucker der Station (Standard: der einzige bekannte)"),
