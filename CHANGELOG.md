@@ -36,6 +36,7 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
     - Findet das Backend jetzt auch als Skript gestartet.
     - Prüft den Not-Halt vor dem Wechsel.
     - Meldet einen fehlgeschlagenen Wechsel als Fehler; bisher stand dort immer „SWAP:OK“.
+- **Sicherheitsupdate**: `react-router`/`react-router-dom` 7.18.2 → 7.18.5. Das behebt GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj und GHSA-mjj8-rxh9-q8f5, die den Frontend-Sicherheitscheck der CI rot gemacht hatten.
 - **Release nur bei grüner CI** ([`release.py`](werkzeuge/release.py)): Das Skript taggt nur, wenn der letzte CI-Lauf auf genau diesem Commit grün ist; `--check-only` prüft das ebenfalls. Für reine „Rebuild static frontend“-Commits zählt die CI des Quell-Commits darunter.
 
 ## v2.0.69 (30.11.2026) — Edge-Vision Warnbild-Verlauf & Feedback, Druckbett-Wartung & Inventar-Auslagerung (Welle 2)
