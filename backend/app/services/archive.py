@@ -49,6 +49,7 @@ def _emit_lifecycle_hooks(archive: PrintArchive, status: str, failure_reason: st
         if status == "failed":
             payload["reason"] = failure_reason
             outbound_webhooks.dispatch_event("print.failed", payload)
+            _emit_plugin_print_finished(payload, status)
             return
 
         hours = float(archive.print_time_seconds or 0) / 3600.0
@@ -61,8 +62,16 @@ def _emit_lifecycle_hooks(archive: PrintArchive, status: str, failure_reason: st
             )
         payload["print_time_seconds"] = archive.print_time_seconds
         outbound_webhooks.dispatch_event("print.completed", payload)
+        _emit_plugin_print_finished(payload, status)
     except Exception as exc:
         logger.warning("Abschluss-Hooks für Archiv %s (Status %s) fehlgeschlagen: %s", archive.id, status, exc)
+
+
+def _emit_plugin_print_finished(payload: dict[str, object], status: str) -> None:
+    """Plugin-Ereignis ``on_print_finished`` (``status`` = ``completed`` oder ``failed``)."""
+    from backend.app.services import plugin_hooks
+
+    plugin_hooks.emit("on_print_finished", {**payload, "status": status})
 
 
 def _should_emit_status_hooks(previous_status: str | None, new_status: str) -> bool:

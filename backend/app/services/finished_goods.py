@@ -109,6 +109,30 @@ def delete_item(sku: str) -> bool:
     return True
 
 
+def _is_low(qty: int, min_stock: int) -> bool:
+    return min_stock > 0 and qty <= min_stock
+
+
+def _emit_low_stock(item: dict[str, Any], previous_qty: int) -> None:
+    """``on_low_stock`` nur beim Unterschreiten, nicht bei jeder weiteren Entnahme."""
+    min_stock = int(item.get("min_stock", 0))
+    qty = int(item.get("quantity_on_hand", 0))
+    if not _is_low(qty, min_stock) or _is_low(previous_qty, min_stock):
+        return
+    from backend.app.services import plugin_hooks
+
+    plugin_hooks.emit(
+        "on_low_stock",
+        {
+            "sku": item.get("sku"),
+            "name": item.get("name"),
+            "quantity_on_hand": qty,
+            "min_stock": min_stock,
+            "bin_location": item.get("bin_location", ""),
+        },
+    )
+
+
 def adjust_stock(sku: str, delta: int, reason: str = "") -> dict[str, Any]:
     """Bestand um ``delta`` ändern; verhindert negative Bestände."""
     key = _normalize_sku(sku)
@@ -116,7 +140,8 @@ def adjust_stock(sku: str, delta: int, reason: str = "") -> dict[str, Any]:
     item = store.get(key)
     if item is None:
         raise KeyError(f"SKU {key} nicht im Fertigwaren-Lager vorhanden.")
-    new_qty = int(item.get("quantity_on_hand", 0)) + int(delta)
+    previous_qty = int(item.get("quantity_on_hand", 0))
+    new_qty = previous_qty + int(delta)
     if new_qty < 0:
         raise ValueError(f"Negativer Bestand für {key} nicht erlaubt ({item.get('quantity_on_hand', 0)} + {delta}).")
     item["quantity_on_hand"] = new_qty
@@ -125,6 +150,7 @@ def adjust_stock(sku: str, delta: int, reason: str = "") -> dict[str, Any]:
         item["last_adjustment_reason"] = str(reason).strip()[:200]
     store[key] = item
     _save_store(store)
+    _emit_low_stock(item, previous_qty)
     return item
 
 
@@ -186,12 +212,17 @@ def plan_order_fulfillment(order_items: list[dict[str, Any]], *, reserve: bool =
 
     if reserve and total_from_stock > 0:
         now = _now_iso()
+        reserved: list[tuple[dict[str, Any], int]] = []
         for sku, item in store.items():
-            new_qty = remaining_stock.get(sku, int(item.get("quantity_on_hand", 0)))
-            if new_qty != int(item.get("quantity_on_hand", 0)):
+            previous_qty = int(item.get("quantity_on_hand", 0))
+            new_qty = remaining_stock.get(sku, previous_qty)
+            if new_qty != previous_qty:
                 item["quantity_on_hand"] = new_qty
                 item["updated_at"] = now
+                reserved.append((item, previous_qty))
         _save_store(store)
+        for item, previous_qty in reserved:
+            _emit_low_stock(item, previous_qty)
 
     return {
         "pack_list": pack_list,

@@ -186,6 +186,18 @@ async def execute_plate_swap(
     res = await get_plate_station(resolved).swap_plate(
         target_plate_type=p_type, blocked_by=problems, with_parts=with_parts, part_height_mm=part_height
     )
+    if res.get("status") == "ok":
+        from backend.app.services import plugin_hooks
+
+        plugin_hooks.emit(
+            "on_plate_swapped",
+            {
+                "printer_id": resolved,
+                "source": "manual",
+                "active_slot": res.get("active_slot"),
+                "message": res.get("message"),
+            },
+        )
     return _finish("plate_station_swap", res, resolved, user)
 
 

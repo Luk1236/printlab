@@ -131,6 +131,17 @@ async def fulfill_order_end_to_end(
 ) -> dict[str, Any]:
     """Prüft & reserviert Fertigwaren, reiht fehlende Teile in die DB-Queue ein und speichert den Auftrag."""
     items = list(order.get("items") or [])
+    from backend.app.services import plugin_hooks
+
+    plugin_hooks.emit(
+        "on_order_received",
+        {
+            "order_id": order.get("order_id"),
+            "order_reference": order.get("order_reference"),
+            "source": order.get("source"),
+            "item_count": len(items),
+        },
+    )
     plan = finished_goods.plan_order_fulfillment(items, reserve=reserve_stock)
 
     queued_item_ids: list[int] = []

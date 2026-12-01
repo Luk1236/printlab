@@ -12,6 +12,15 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
   - **Überfahrhöhe nach Bauteilhöhe**: Bauteilhöhe + 10 mm (mindestens 25 mm). Ohne bekannte Höhe fährt der Kopf auf 200 mm, bei mehr als 230 mm wird abgelehnt. Bisher fuhr der Kopf immer auf 25 mm über das Bett.
   - **Kein falsches „Erfolgreich“ mehr**: Wenn der Drucker den G-Code nicht annimmt, meldet der Auswurf einen Fehler. Die GPIO-Modi melden ehrlich, dass sie noch nicht an die Hardware angebunden sind.
 - **CI**: Zwei Verschleiß-Tests an die neue Komponente `build_plate_clean` aus v2.0.69 angepasst.
+- **Plugin-Ereignisse kommen jetzt alle an** ([`plugin_hooks.py`](backend/app/services/plugin_hooks.py)):
+  - Neu ausgelöst werden:
+    - `on_print_finished` beim Druckende, mit `status` `completed` oder `failed`.
+    - `on_plate_swapped` beim Wechsel über die Oberfläche und durch die Automatik.
+    - `on_quote_accepted`, wenn ein Angebot angenommen wird. Der Link-Token wird nicht mitgeschickt.
+    - `on_low_stock` einmal beim Unterschreiten des Mindestbestands.
+    - `on_order_received` bei jeder eingehenden Shop-Bestellung.
+  - `on_order_shipped` steht jetzt in der Liste der Ereignisse; bisher scheiterte es still.
+  - Ein fehlerhaftes lokales Plugin wird protokolliert und übersprungen, statt die Zustellung abzubrechen.
 - **Release nur bei grüner CI** ([`release.py`](werkzeuge/release.py)): Das Skript taggt nur, wenn der letzte CI-Lauf auf genau diesem Commit grün ist; `--check-only` prüft das ebenfalls. Für reine „Rebuild static frontend“-Commits zählt die CI des Quell-Commits darunter.
 
 ## v2.0.69 (30.11.2026) — Edge-Vision Warnbild-Verlauf & Feedback, Druckbett-Wartung & Inventar-Auslagerung (Welle 2)

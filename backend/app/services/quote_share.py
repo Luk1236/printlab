@@ -198,6 +198,18 @@ def respond(token: str, decision: str, note: str = "") -> dict[str, Any]:
             current["responded_at"] = _now().isoformat()
             current["note"] = str(note or "").strip()[:MAX_NOTE]
             _write(stored)
+            if decision == "accepted":
+                from backend.app.services import plugin_hooks
+
+                # Ohne Token: der Link ist ein Zugangsschlüssel und gehört nicht in fremde Systeme.
+                plugin_hooks.emit(
+                    "on_quote_accepted",
+                    {
+                        "quote_id": current.get("quote_id"),
+                        "responded_at": current["responded_at"],
+                        "note": current["note"],
+                    },
+                )
             return current
     raise ShareError("Dieser Link wurde inzwischen zurückgezogen.")
 

@@ -453,6 +453,13 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
         )
         if not executed_hardware or not ok:
             break
+        if str(cfg.get("mode") or "plate_changer") == "plate_changer":
+            from backend.app.services import plugin_hooks
+
+            plugin_hooks.emit(
+                "on_plate_swapped",
+                {"printer_id": printer_id, "source": "auto", "job": job_name, "message": message},
+            )
         if cfg.get("auto_confirm_plate_clear"):
             confirmed, note = await _confirm_plate_clear(printer_id, float(cfg["plate_clear_min_confidence"]))
             if confirmed:

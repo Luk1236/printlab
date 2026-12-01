@@ -16,6 +16,7 @@ import importlib.util
 import json
 import logging
 import os
+import threading
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -37,6 +38,7 @@ LIFECYCLE_EVENTS = (
     "on_low_stock",
     "on_order_received",
     "on_order_ready_to_ship",
+    "on_order_shipped",
     "on_edge_failure_detected",
     "on_portal_inquiry",
 )
@@ -156,12 +158,17 @@ def load_local_plugins() -> list[str]:
             continue
         spec = importlib.util.spec_from_file_location(f"printlab_plugin_{path.stem}", path)
         if spec and spec.loader:
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            register = getattr(module, "register", None)
-            if callable(register):
-                register(register_callback)
+            # Als geladen merken, bevor er läuft: ein kaputtes Plugin wird nicht bei jedem Ereignis neu ausgeführt.
             _LOADED_PLUGIN_PATHS.add(str(path))
+            try:
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                register = getattr(module, "register", None)
+                if callable(register):
+                    register(register_callback)
+            except Exception as exc:  # noqa: BLE001 — ein fehlerhaftes Plugin darf PrintLab nicht stören
+                logger.warning("Lokales Plugin %s konnte nicht geladen werden: %s", path.name, exc, exc_info=True)
+                continue
             loaded.append(path.name)
     return loaded
 
@@ -216,6 +223,46 @@ async def dispatch_event(
                     logger.warning("HTTP-Hook %s (%s) fehlgeschlagen: %s", hook.get("name"), event, exc)
 
     return {"event": event, "delivered": delivered, "failed": failed, "errors": errors}
+
+
+_EMIT_TASKS: set[asyncio.Task] = set()
+
+
+async def _dispatch_quietly(event: str, payload: dict[str, Any]) -> None:
+    try:
+        await dispatch_event(event, payload)
+    except Exception as exc:  # noqa: BLE001 — Hooks sind Zusatznutzen
+        logger.warning("Plugin-Ereignis %s nicht zugestellt: %s", event, exc)
+
+
+def emit(event: str, payload: dict[str, Any]) -> None:
+    """Ereignis im Hintergrund zustellen, ohne den Aufrufer aufzuhalten oder je eine Ausnahme zu werfen.
+
+    Aus dem Event-Loop heraus wird eine Aufgabe angelegt (mit gehaltener Referenz), aus einem
+    Arbeits-Thread ohne Loop ein eigener kurzer Thread. Für Aufrufer, die ohnehin ``await`` können
+    und das Ergebnis brauchen, bleibt :func:`dispatch_event`.
+    """
+    if event not in LIFECYCLE_EVENTS:
+        logger.warning("Unbekanntes Plugin-Ereignis %s nicht gesendet.", event)
+        return
+    data = dict(payload)
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    try:
+        if loop is not None:
+            task = loop.create_task(_dispatch_quietly(event, data))
+            _EMIT_TASKS.add(task)
+            task.add_done_callback(_EMIT_TASKS.discard)
+        else:
+            threading.Thread(
+                target=lambda: asyncio.run(_dispatch_quietly(event, data)),
+                name=f"plugin-{event}",
+                daemon=True,
+            ).start()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Plugin-Ereignis %s konnte nicht gestartet werden: %s", event, exc)
 
 
 # ---------------------------------------------------------------------------

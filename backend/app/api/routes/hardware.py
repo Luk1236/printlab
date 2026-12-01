@@ -342,6 +342,11 @@ async def change_plate(
     _audit("plate_change", ok, message, printer_id, user, {"job": job})
     if not ok:
         raise HTTPException(400, message)
+    from backend.app.services import plugin_hooks
+
+    plugin_hooks.emit(
+        "on_plate_swapped", {"printer_id": printer_id, "source": "manual", "job": job, "message": message}
+    )
     return {"success": True, "message": message, **get_hardware(printer_id).status()}
 
 
