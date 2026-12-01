@@ -12,12 +12,35 @@ AsyncMock so the soak phase doesn't actually wait — assertions are on what
 got scheduled, not wall-clock.
 """
 
+import asyncio
+import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from backend.app.services.print_scheduler import PrintScheduler
+
+_REAL_SLEEP = asyncio.sleep
+
+
+class _SchedulerSleeps:
+    """Ersatz für ``asyncio.sleep``, der nur die Aufrufe aus ``print_scheduler`` zählt.
+
+    ``patch("...print_scheduler.asyncio.sleep")`` ersetzt ``asyncio.sleep`` im ganzen Prozess. Läuft
+    nebenher noch eine Hintergrundaufgabe eines anderen Tests, zählte ein schlichtes ``AsyncMock`` deren
+    Schlafaufrufe mit (in der CI einmal 254) und der Test schlug ohne Bezug zum Scheduler fehl.
+    """
+
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    async def __call__(self, delay: float = 0, *args, **kwargs):
+        caller = sys._getframe(1)
+        if caller is not None and caller.f_code.co_filename.endswith("print_scheduler.py"):
+            self.delays.append(delay)
+            return None
+        return await _REAL_SLEEP(0)
 
 
 @pytest.fixture
@@ -215,7 +238,7 @@ async def test_pla_only_derives_zero_chamber_skips_the_whole_stage(scheduler, it
     """
     db = AsyncMock()
     client = _make_client()
-    sleeper = AsyncMock()
+    sleeper = _SchedulerSleeps()
 
     with (
         patch.object(scheduler, "_get_bool_setting", AsyncMock(return_value=True)),
@@ -230,7 +253,7 @@ async def test_pla_only_derives_zero_chamber_skips_the_whole_stage(scheduler, it
 
     client.set_bed_temperature.assert_not_called()
     client.set_chamber_temperature.assert_not_called()
-    sleeper.assert_not_awaited()
+    assert sleeper.delays == []
 
 
 @pytest.mark.asyncio
