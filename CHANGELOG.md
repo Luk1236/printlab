@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
-## Unveröffentlicht — Sicherheitssperren für den automatischen Auswurf, CI wieder grün
+## v2.0.70 (01.12.2026) — Sicherheitssperren für den automatischen Auswurf, Plugin-Ereignisse & Plattenstation-Bedienfeld
 
 - **Automatischer Auswurf abgesichert** ([`auto_ejector.py`](backend/app/services/auto_ejector.py), [`auto_ejector_route.py`](backend/app/api/routes/auto_ejector_route.py), [`auto_plate_change.py`](backend/app/services/auto_plate_change.py)):
   - **Ab Werk aus**: Der Werkzeugkopf-Auswurf muss einmal bewusst eingeschaltet werden. Wer ihn schon nutzt und die Einstellung nie gespeichert hat, schaltet ihn bitte neu ein.
