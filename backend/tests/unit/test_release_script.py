@@ -60,3 +60,63 @@ def test_a_dirty_tree_blocks_the_release(monkeypatch, tmp_path):
 def test_requires_a_semver_tag(tag):
     module = _load()
     assert module.main(["--check-only", tag]) == 1
+
+
+def _fake_ci(module, monkeypatch, runs_by_sha, static_shas=(), parents=None):
+    parents = parents or {}
+
+    def fake_git(*args):
+        if args[:2] == ("remote", "get-url"):
+            return "https://github.com/owner/repo.git\n"
+        if args[:1] == ("rev-parse",):
+            ref = args[1]
+            return (parents[ref[:-1]] if ref.endswith("^") else ref) + "\n"
+        if args[:1] == ("diff-tree",):
+            return "static/index.html\n" if args[-1] in static_shas else "backend/app/main.py\n"
+        raise AssertionError(args)
+
+    monkeypatch.setattr(module, "_git", fake_git)
+    monkeypatch.setattr(module.shutil, "which", lambda _name: "gh")
+    monkeypatch.setattr(module, "_ci_runs", lambda sha, repo: runs_by_sha.get(sha, []))
+
+
+def test_ci_gate_accepts_only_a_green_run():
+    module = _load()
+    mp = pytest.MonkeyPatch()
+    try:
+        _fake_ci(module, mp, {"a" * 40: [{"status": "completed", "conclusion": "success"}]})
+        assert module.ci_problem("a" * 40) is None
+
+        _fake_ci(module, mp, {"a" * 40: [{"status": "completed", "conclusion": "failure"}]})
+        assert "nicht grün" in module.ci_problem("a" * 40)
+
+        _fake_ci(module, mp, {"a" * 40: [{"status": "in_progress", "conclusion": ""}]})
+        assert "läuft noch" in module.ci_problem("a" * 40)
+
+        _fake_ci(module, mp, {})
+        assert "keinen CI-Lauf" in module.ci_problem("a" * 40)
+    finally:
+        mp.undo()
+
+
+def test_ci_gate_follows_static_rebuild_commits_to_their_source(monkeypatch):
+    module = _load()
+    bot, src = "b" * 40, "c" * 40
+    _fake_ci(
+        module,
+        monkeypatch,
+        {src: [{"status": "completed", "conclusion": "failure"}]},
+        static_shas={bot},
+        parents={bot: src},
+    )
+    assert "nicht grün" in module.ci_problem(bot)
+
+
+def test_red_ci_blocks_the_tag(monkeypatch, capsys):
+    module = _load()
+    monkeypatch.setattr(module.gate, "check", lambda tag, root: [])
+    monkeypatch.setattr(module, "_git", lambda *args: "")
+    monkeypatch.setattr(module, "ci_problem", lambda sha=None: "CI auf abc ist nicht grün (failure) — kein Release.")
+    monkeypatch.setattr(module, "tag_exists", lambda tag: pytest.fail("darf ohne grüne CI nicht weiterlaufen"))
+    assert module.main(["v1.13.0"]) == 1
+    assert "nicht grün" in capsys.readouterr().err

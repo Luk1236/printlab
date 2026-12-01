@@ -7,6 +7,10 @@ Release-Gate-Build scheiterte, der Tag blieb ohne Release zurück. Dieses
 Skript dreht die Reihenfolge um — erst prüfen (Version, Changelog, static/),
 dann signiert taggen, dann pushen.
 
+Außerdem wird nur getaggt, wenn die CI auf genau diesem Commit grün ist. Reine
+„Rebuild static frontend“-Commits des Build-Workflows lösen selbst keine CI aus;
+für sie zählt die CI des Quell-Commits darunter (sie ändern nur ``static/``).
+
 Aufruf (im Projektordner):
   python werkzeuge/release.py v1.13.0            prüft, taggt und pusht
   python werkzeuge/release.py v1.13.0 --check-only   nur prüfen (kein Tag)
@@ -16,6 +20,9 @@ Aufruf (im Projektordner):
 from __future__ import annotations
 
 import argparse
+import json
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -48,6 +55,83 @@ def release_title(tag: str) -> str:
     return tag
 
 
+CI_WORKFLOW = "ci.yml"
+_MAX_STATIC_WALK = 5
+
+
+def _repo_slug() -> str | None:
+    """``owner/name`` aus der origin-URL (https oder ssh)."""
+    try:
+        url = _git("remote", "get-url", "origin").strip()
+    except SystemExit:
+        return None
+    match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
+    return match.group(1) if match else None
+
+
+def _ci_runs(sha: str, repo: str) -> list[dict] | None:
+    """CI-Läufe für einen Commit, neueste zuerst; ``None``, wenn ``gh`` nicht antwortet."""
+    result = subprocess.run(  # noqa: S603 - feste Argumentliste, keine Shell
+        [  # noqa: S607
+            "gh",
+            "run",
+            "list",
+            "--repo",
+            repo,
+            "--workflow",
+            CI_WORKFLOW,
+            "--commit",
+            sha,
+            "--limit",
+            "20",
+            "--json",
+            "status,conclusion,databaseId",
+        ],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    try:
+        runs = json.loads(result.stdout or "[]")
+    except ValueError:
+        return None
+    return runs if isinstance(runs, list) else None
+
+
+def _only_static(sha: str) -> bool:
+    files = [f for f in _git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines() if f.strip()]
+    return bool(files) and all(f.startswith("static/") for f in files)
+
+
+def ci_problem(sha: str | None = None) -> str | None:
+    """Grund, warum die CI das Release nicht freigibt (``None`` = grün)."""
+    if shutil.which("gh") is None:
+        return "GitHub CLI 'gh' fehlt — der CI-Stand lässt sich nicht prüfen."
+    repo = _repo_slug()
+    if repo is None:
+        return "origin ist kein GitHub-Repository — der CI-Stand lässt sich nicht prüfen."
+    commit = sha or _git("rev-parse", "HEAD").strip()
+    for _ in range(_MAX_STATIC_WALK + 1):
+        runs = _ci_runs(commit, repo)
+        if runs is None:
+            return "CI-Stand nicht abrufbar ('gh auth status' prüfen)."
+        if runs:
+            latest = runs[0]
+            short = commit[:9]
+            if latest.get("status") != "completed":
+                return f"CI auf {short} läuft noch — erst nach grünem Ergebnis taggen."
+            if latest.get("conclusion") != "success":
+                return f"CI auf {short} ist nicht grün ({latest.get('conclusion')}) — kein Release."
+            return None
+        if not _only_static(commit):
+            return f"Für {commit[:9]} gibt es keinen CI-Lauf — erst pushen und die CI abwarten."
+        commit = _git("rev-parse", f"{commit}^").strip()
+    return "Zu viele reine static/-Commits hintereinander — CI-Stand unklar."
+
+
 def tag_exists(tag: str) -> bool:
     try:
         _git("rev-parse", "--verify", f"refs/tags/{tag}")
@@ -72,12 +156,22 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"{args.tag}: Version, Changelog und static/ passen zusammen.")
     if args.check_only:
+        problem = ci_problem()
+        if problem:
+            print(f"  MANGEL: {problem}", file=sys.stderr)
+            return 1
+        print(f"{args.tag}: CI auf diesem Stand ist grün.")
         return 0
 
     dirty = _git("status", "--porcelain").strip()
     if dirty:
         print("Der Arbeitsbaum ist nicht sauber. Erst committen, dann veröffentlichen:", file=sys.stderr)
         print(dirty, file=sys.stderr)
+        return 1
+    # Kein Release ohne grüne CI auf genau diesem Commit (dann wird auch lokal nicht getaggt).
+    problem = ci_problem()
+    if problem:
+        print(f"{args.tag} wird nicht getaggt: {problem}", file=sys.stderr)
         return 1
     if tag_exists(args.tag):
         if not args.force:

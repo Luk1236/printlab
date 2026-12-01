@@ -12,6 +12,7 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
   - **Überfahrhöhe nach Bauteilhöhe**: Bauteilhöhe + 10 mm (mindestens 25 mm). Ohne bekannte Höhe fährt der Kopf auf 200 mm, bei mehr als 230 mm wird abgelehnt. Bisher fuhr der Kopf immer auf 25 mm über das Bett.
   - **Kein falsches „Erfolgreich“ mehr**: Wenn der Drucker den G-Code nicht annimmt, meldet der Auswurf einen Fehler. Die GPIO-Modi melden ehrlich, dass sie noch nicht an die Hardware angebunden sind.
 - **CI**: Zwei Verschleiß-Tests an die neue Komponente `build_plate_clean` aus v2.0.69 angepasst.
+- **Release nur bei grüner CI** ([`release.py`](werkzeuge/release.py)): Das Skript taggt nur, wenn der letzte CI-Lauf auf genau diesem Commit grün ist; `--check-only` prüft das ebenfalls. Für reine „Rebuild static frontend“-Commits zählt die CI des Quell-Commits darunter.
 
 ## v2.0.69 (30.11.2026) — Edge-Vision Warnbild-Verlauf & Feedback, Druckbett-Wartung & Inventar-Auslagerung (Welle 2)
 
