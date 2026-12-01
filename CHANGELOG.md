@@ -11,6 +11,9 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
   - **Betttemperatur wird am Drucker gemessen**, nicht mehr vom Aufrufer übernommen. Ohne Messwert wird nicht ausgeworfen. `force` überspringt nur noch die Temperaturgrenze.
   - **Überfahrhöhe nach Bauteilhöhe**: Bauteilhöhe + 10 mm (mindestens 25 mm). Ohne bekannte Höhe fährt der Kopf auf 200 mm, bei mehr als 230 mm wird abgelehnt. Bisher fuhr der Kopf immer auf 25 mm über das Bett.
   - **Kein falsches „Erfolgreich“ mehr**: Wenn der Drucker den G-Code nicht annimmt, meldet der Auswurf einen Fehler. Die GPIO-Modi melden ehrlich, dass sie noch nicht an die Hardware angebunden sind.
+  - **Oberfläche** ([`FarmLoopCockpit.tsx`](frontend/src/components/FarmLoopCockpit.tsx)):
+    - Im Modus „Toolhead-Sweep“ gibt es einen Schalter „Werkzeugkopf-Auswurf freigeben“ mit Hinweis auf die Sperren.
+    - „GPIO Servo / Pneumatik“ ist als „noch nicht angebunden“ gekennzeichnet und nicht mehr neu wählbar.
 - **CI**: Zwei Verschleiß-Tests an die neue Komponente `build_plate_clean` aus v2.0.69 angepasst.
 - **Plugin-Ereignisse kommen jetzt alle an** ([`plugin_hooks.py`](backend/app/services/plugin_hooks.py)):
   - Neu ausgelöst werden:

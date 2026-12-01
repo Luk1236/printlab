@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ShieldAlert, ShieldCheck, Unlock } from 'lucide-react';
 import { request } from '../api/core';
+import { maintenanceWearApi } from '../api/hardware_endpoints';
 import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
 import type { AutoPlateChange } from '../api/client';
@@ -70,6 +71,24 @@ export function FarmLoopCockpit({
   const lockedOut = Boolean(stats?.locked_out);
   const mode = autoPlateChange?.mode ?? 'plate_changer';
 
+  // Der Werkzeugkopf-Auswurf ist ab Werk aus und hat einen eigenen Freigabeschalter.
+  const ejectorQuery = useQuery({
+    queryKey: ['ejectorConfig'],
+    queryFn: () => maintenanceWearApi.getEjectorConfig(),
+    enabled: mode === 'toolhead_sweep',
+  });
+  const ejectorMutation = useMutation({
+    mutationFn: (enabled: boolean) => maintenanceWearApi.updateEjectorConfig({ enabled }),
+    onSuccess: (_data, enabled) => {
+      const de = enabled ? 'Werkzeugkopf-Auswurf freigegeben' : 'Werkzeugkopf-Auswurf gesperrt';
+      const en = enabled ? 'Toolhead eject enabled' : 'Toolhead eject disabled';
+      showToast(isDe ? de : en, 'success');
+      queryClient.invalidateQueries({ queryKey: ['ejectorConfig'] });
+    },
+    onError: (err: unknown) => showToast(err instanceof Error ? err.message : 'Fehler', 'error'),
+  });
+  const ejectorEnabled = Boolean(ejectorQuery.data?.enabled);
+
   return (
     <div className="mt-2 pt-2 border-t border-bambu-dark-tertiary/60 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -84,7 +103,10 @@ export function FarmLoopCockpit({
             >
               <option value="plate_changer">{isDe ? 'Plattenwechsler' : 'Plate Changer'}</option>
               <option value="toolhead_sweep">{isDe ? 'Toolhead-Sweep (G-Code)' : 'Toolhead Sweep (G-Code)'}</option>
-              <option value="gpio_ejector">{isDe ? 'GPIO Servo / Pneumatik' : 'GPIO Servo / Pneumatic'}</option>
+              {/* Für Servo/Pneumatik gibt es noch keine Pin-Ansteuerung; nur sichtbar, wenn schon gewählt. */}
+              <option value="gpio_ejector" disabled={mode !== 'gpio_ejector'}>
+                {isDe ? 'GPIO Servo / Pneumatik (noch nicht angebunden)' : 'GPIO Servo / Pneumatic (not wired up yet)'}
+              </option>
             </select>
           </label>
           <Button
@@ -109,6 +131,33 @@ export function FarmLoopCockpit({
           </div>
         )}
       </div>
+
+      {mode === 'toolhead_sweep' && (
+        <div className="p-2.5 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary space-y-1.5 text-xs">
+          <label className="inline-flex items-center gap-2 text-white">
+            <input
+              type="checkbox"
+              checked={ejectorEnabled}
+              disabled={!canControl || disabled || ejectorQuery.isLoading || ejectorMutation.isPending}
+              onChange={(e) => ejectorMutation.mutate(e.target.checked)}
+            />
+            <span>{isDe ? 'Werkzeugkopf-Auswurf freigeben' : 'Enable toolhead eject'}</span>
+          </label>
+          <p className="text-bambu-gray">
+            {isDe
+              ? 'Der Kopf schiebt das Teil nach vorne vom Bett. Gesperrt bei Not-Halt, laufendem Druck oder zu warmem Bett. Ohne angegebene Bauteilhöhe fährt er auf 200 mm über das Bett.'
+              : 'The toolhead pushes the part off the front of the bed. Blocked during an emergency stop, a running print or a warm bed. Without a part height it travels at 200 mm above the bed.'}
+          </p>
+        </div>
+      )}
+
+      {mode === 'gpio_ejector' && (
+        <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-xs text-amber-200">
+          {isDe
+            ? 'Der GPIO-Auswerfer ist noch nicht an die Hardware angebunden. Die Automatik wirft in diesem Modus nichts aus.'
+            : 'The GPIO ejector is not wired to hardware yet. Automation does not eject anything in this mode.'}
+        </div>
+      )}
 
       {lockedOut && (
         <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-red-300">
