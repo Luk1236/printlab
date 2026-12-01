@@ -27,7 +27,7 @@ export function PortalInquiriesCard() {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://printlab.local';
   const embedSnippet = `<div id="printlab-quote-widget"></div>\n<script src="${origin}/api/v1/portal/embed.js" data-origin="${origin}"></script>`;
 
-  const inquiriesQuery = useQuery<{ inquiries: PortalInquiry[]; count: number }>({
+  const inquiriesQuery = useQuery<{ inquiries: PortalInquiry[]; count: number; trusted_frame_origins?: string[] }>({
     queryKey: ['portal-inquiries'],
     queryFn: () => request('/portal/inquiries'),
     staleTime: 10000,
@@ -59,6 +59,7 @@ export function PortalInquiriesCard() {
   };
 
   const rows = inquiriesQuery.data?.inquiries ?? [];
+  const frameOrigins = inquiriesQuery.data?.trusted_frame_origins ?? [];
 
   return (
     <Card className="mt-4">
@@ -84,6 +85,19 @@ export function PortalInquiriesCard() {
           <pre className="p-2.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-[11px] font-mono text-gray-300 overflow-x-auto">
             {embedSnippet}
           </pre>
+          {inquiriesQuery.isSuccess && frameOrigins.length === 0 && (
+            <p className="mt-2 p-2 rounded bg-amber-500/15 border border-amber-500/40 text-xs text-amber-200">
+              {isDe
+                ? 'Auf fremden Seiten blockiert der Browser das Widget noch: PrintLab erlaubt das Einbetten nur für eingetragene Adressen. Die Shop-Adresse in die Umgebungsvariable TRUSTED_FRAME_ORIGINS eintragen (z. B. https://mein-shop.de, mehrere mit Komma) und PrintLab neu starten.'
+                : 'Browsers still block the widget on other sites: PrintLab only allows embedding for listed origins. Add your shop origin to the TRUSTED_FRAME_ORIGINS environment variable (e.g. https://my-shop.com, comma-separated) and restart PrintLab.'}
+            </p>
+          )}
+          {frameOrigins.length > 0 && (
+            <p className="mt-2 text-xs text-bambu-gray">
+              {isDe ? 'Einbetten erlaubt für: ' : 'Embedding allowed for: '}
+              <span className="font-mono text-gray-300">{frameOrigins.join(', ')}</span>
+            </p>
+          )}
         </div>
 
         {rows.length === 0 ? (

@@ -24,6 +24,8 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
     - `on_order_received` bei jeder eingehenden Shop-Bestellung.
   - `on_order_shipped` steht jetzt in der Liste der Ereignisse; bisher scheiterte es still.
   - Ein fehlerhaftes lokales Plugin wird protokolliert und übersprungen, statt die Zustellung abzubrechen.
+- **Kundenportal-Widget** ([`customer_portal_route.py`](backend/app/api/routes/customer_portal_route.py), [`PortalInquiriesCard.tsx`](frontend/src/components/settings/PortalInquiriesCard.tsx)): Steht keine Adresse in `TRUSTED_FRAME_ORIGINS`, warnt die Karte, dass der Browser das Widget auf fremden Seiten blockiert, und erklärt die Einstellung. Sonst zeigt sie die erlaubten Adressen.
+- **KI-Modell-Katalog** ([`edge_vision_pipeline.py`](backend/app/services/edge_vision_pipeline.py)): Die beiden Presets zeigten auf nicht erreichbare Hugging-Face-Repositories (HTTP 401) und hatten keine Prüfsumme. Sie sind entfernt. Eigene Modelle lassen sich weiter per HTTPS-Adresse installieren, in der Oberfläche steht ein Hinweis dazu.
 - **Release nur bei grüner CI** ([`release.py`](werkzeuge/release.py)): Das Skript taggt nur, wenn der letzte CI-Lauf auf genau diesem Commit grün ist; `--check-only` prüft das ebenfalls. Für reine „Rebuild static frontend“-Commits zählt die CI des Quell-Commits darunter.
 
 ## v2.0.69 (30.11.2026) — Edge-Vision Warnbild-Verlauf & Feedback, Druckbett-Wartung & Inventar-Auslagerung (Welle 2)

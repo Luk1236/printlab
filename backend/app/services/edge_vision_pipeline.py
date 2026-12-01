@@ -119,26 +119,12 @@ def delete_onnx_model(target_path: Path | None = None) -> bool:
     return True
 
 
-ONNX_MODEL_CATALOG: list[dict[str, Any]] = [
-    {
-        "id": "obico-yolov8-spaghetti-int8",
-        "name": "Obico / YOLOv8n Spaghetti (CPU-optimiert)",
-        "description": "Leichtgewichtiges Objekterkennungsmodell für Spaghetti & Warping (< 100 ms auf Raspberry Pi 5).",
-        "input_size": "320x320",
-        "license": "AGPL-3.0 / Community",
-        "default_url": "https://huggingface.co/datasets/obico/spaghetti-onnx/resolve/main/yolov8n_spaghetti.onnx",
-        "sha256": None,
-    },
-    {
-        "id": "printlab-mobilenet-defect-v1",
-        "name": "MobileNetV2 Defect Classifier (2-Klassen)",
-        "description": "Schneller Bildklassifizierer (ok vs. failure) für schwächere Hosts (< 40 ms).",
-        "input_size": "224x224",
-        "license": "MIT / Community",
-        "default_url": "https://huggingface.co/datasets/printlab/edge-vision-models/resolve/main/mobilenetv2_defect.onnx",
-        "sha256": None,
-    },
-]
+# Kuratierte Presets für die 1-Klick-Installation. Ein Eintrag gehört nur hierher, wenn die
+# Download-Adresse öffentlich erreichbar ist und die SHA-256-Prüfsumme der Datei feststeht —
+# sonst installiert der Knopf nichts oder ein ungeprüftes Modell. Die beiden bisherigen Einträge
+# zeigten auf Hugging-Face-Repositories, die nicht (öffentlich) existieren (HTTP 401), und hatten
+# keine Prüfsumme; sie sind deshalb entfernt. Eigene Modelle lassen sich weiter per URL installieren.
+ONNX_MODEL_CATALOG: list[dict[str, Any]] = []
 
 
 def get_onnx_model_catalog() -> list[dict[str, Any]]:

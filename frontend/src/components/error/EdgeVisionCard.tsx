@@ -485,6 +485,13 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
 
         {showUrlInstall && canConfigure && (
           <div className="p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary space-y-2.5 text-xs">
+            {catalogQuery.isSuccess && (catalogQuery.data?.models ?? []).length === 0 && (
+              <p className="text-bambu-gray">
+                {isDe
+                  ? 'Noch kein geprüftes Modell hinterlegt. Eigene .onnx-Datei per HTTPS-Adresse installieren, am besten mit SHA-256-Prüfsumme.'
+                  : 'No verified model listed yet. Install your own .onnx file from an HTTPS URL, ideally with its SHA-256 checksum.'}
+              </p>
+            )}
             <div className="flex flex-wrap gap-1.5">
               {(catalogQuery.data?.models ?? []).map((preset) => (
                 <button

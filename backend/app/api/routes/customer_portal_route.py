@@ -396,9 +396,26 @@ async def submit_portal_inquiry(body: PortalInquiryRequest, request: Request) ->
 async def list_portal_inquiries(
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
-    """Listet eingegangene Kundenportal-Anfragen für das Werkstatt-Team (neueste zuerst)."""
+    """Listet eingegangene Kundenportal-Anfragen für das Werkstatt-Team (neueste zuerst).
+
+    ``trusted_frame_origins`` sagt der Oberfläche, ob fremde Seiten das Widget überhaupt
+    einbetten dürfen (``TRUSTED_FRAME_ORIGINS``); ohne Eintrag blockiert der Browser das iframe.
+    """
     rows = _load_inquiries()
-    return {"inquiries": list(reversed(rows)), "count": len(rows)}
+    return {
+        "inquiries": list(reversed(rows)),
+        "count": len(rows),
+        "trusted_frame_origins": _trusted_frame_origins(),
+    }
+
+
+def _trusted_frame_origins() -> list[str]:
+    try:
+        from backend.app import main as app_main  # spät: main bindet diesen Router selbst ein
+
+        return list(app_main._TRUSTED_FRAME_ORIGINS)
+    except Exception:  # noqa: BLE001 — reine Anzeige
+        return []
 
 
 class InquiryStatusUpdate(BaseModel):

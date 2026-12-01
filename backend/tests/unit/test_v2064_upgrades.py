@@ -18,7 +18,11 @@ async def test_onnx_catalog_and_verified_url_installer(async_client, monkeypatch
 
     cat_resp = await async_client.get("/api/v1/error-help/edge/models/catalog")
     assert cat_resp.status_code == 200
-    assert len(cat_resp.json()["models"]) >= 2
+    models = cat_resp.json()["models"]
+    # Nur Einträge mit öffentlicher HTTPS-Adresse und fester Prüfsumme gehören in den Katalog.
+    for model in models:
+        assert str(model["default_url"]).startswith("https://")
+        assert len(str(model["sha256"] or "")) == 64
 
     payload = b"ONNX-BINARY-TEST-MODEL-CONTENT"
     good_sha = hashlib.sha256(payload).hexdigest()

@@ -110,6 +110,8 @@ async def test_customer_portal_embed_and_inquiry_flow(async_client, monkeypatch,
     assert data["count"] == 1
     assert data["inquiries"][0]["name"] == "Anna Kunde"
     assert data["inquiries"][0]["quote_id"] == "q_42"
+    # Ohne TRUSTED_FRAME_ORIGINS darf keine fremde Seite einbetten; die Oberfläche warnt dann.
+    assert isinstance(data["trusted_frame_origins"], list)
 
 
 @pytest.mark.asyncio
