@@ -290,8 +290,6 @@ async def _execute_single_eject_step(
     cfg: dict[str, Any],
     printer_manager: Any,
     get_hardware: Any,
-    *,
-    fallback_bed_temp: float,
 ) -> tuple[bool, str, str | None, bool]:
     """Führt genau einen Auswurf-/Plattenwechsel-Schritt aus.
 
@@ -302,21 +300,20 @@ async def _execute_single_eject_step(
     if mode in ("toolhead_sweep", "gpio_ejector"):
         from backend.app.services import auto_ejector
 
-        state = printer_manager.get_status(printer_id)
-        bed_now = _bed_temp(state)
-        eff_bed = bed_now if bed_now is not None else fallback_bed_temp
+        # Not-Halt, Druckzustand und gemessene Betttemperatur prüft der Auswerfer selbst (fail-closed).
         eject_mode = "toolhead_sweep" if mode == "toolhead_sweep" else "gpio_servo"
+        part_h = cfg.get("part_height_mm")
         res = await asyncio.to_thread(
             auto_ejector.execute_part_ejection,
             printer_id=printer_id,
-            current_bed_temp=eff_bed,
             filament_type=str(cfg.get("filament_type") or "PLA"),
             force=False,
             mode_override=eject_mode,
+            part_height_mm=float(part_h) if part_h is not None else None,
         )
         ok = bool(res.get("success") and res.get("ejected"))
         message = str(res.get("message") or res.get("reason") or "Auswurf ausgeführt.")
-        return ok, message, None, True
+        return ok, message, None, bool(res.get("hardware_executed", ok))
 
     if cfg.get("use_plate_station"):
         from backend.app.services import plate_changer
@@ -393,7 +390,6 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
 
     waited = 0
     dwell_elapsed = 0
-    last_bed = threshold
     while True:
         state = printer_manager.get_status(printer_id)
         if state is None or not getattr(state, "connected", False):
@@ -409,7 +405,6 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
             # Fail-closed: ohne Betttemperatur ist die Abkühlung nicht belegt.
             await record(False, "Betttemperatur unbekannt — Plattenwechsel nicht angetreten (Sicherheit).")
             return
-        last_bed = bed
         if bed <= threshold:
             if dwell_required <= 0 or dwell_elapsed >= dwell_required:
                 break
@@ -455,7 +450,6 @@ async def _wait_and_change(printer_id, job_name, cfg, record, printer_manager, g
             cfg,
             printer_manager,
             get_hardware,
-            fallback_bed_temp=last_bed,
         )
         if not executed_hardware or not ok:
             break

@@ -23,6 +23,9 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(audit_log, "LOG_PATH", tmp_path / "audit_log.jsonl")
     monkeypatch.setattr(farm_loop_guard, "_STATE_FILE", tmp_path / "farm_loop_state.json")
     monkeypatch.setattr(auto_ejector, "_CONFIG_FILE", tmp_path / "auto_ejector.json")
+    # Eigene Kopie der Auswerfer-Einstellungen (Modul-Global); Auswerfer für diese Tests eingeschaltet.
+    monkeypatch.setattr(auto_ejector, "_config", {**auto_ejector._config, "enabled": True})
+    monkeypatch.setattr(auto_ejector, "_estop_active", lambda: False)
 
     async def _no_notify(_pid, _entry):
         return None

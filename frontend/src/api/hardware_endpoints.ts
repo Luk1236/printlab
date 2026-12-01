@@ -620,8 +620,8 @@ export const maintenanceWearApi = {
     }),
   triggerEjection: (payload: {
     printer_id: string;
-    current_bed_temp_c?: number;
     filament_type?: string;
+    part_height_mm?: number;
     force?: boolean;
   }) =>
     request<{
@@ -634,15 +634,15 @@ export const maintenanceWearApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  getEjectorStatus: (printerId: string, currentBedTempC: number = 25.0, filamentType: string = "PLA") =>
+  getEjectorStatus: (printerId: string, filamentType: string = "PLA") =>
     request<{
       printer_id: string;
       can_eject: boolean;
-      current_bed_temp_c: number;
+      current_bed_temp_c: number | null;
       target_bed_temp_c: number;
-      temp_delta_c: number;
+      temp_delta_c: number | null;
       reason: string;
-    }>(`/automation/ejector/status/${printerId}?current_bed_temp_c=${currentBedTempC}&filament_type=${filamentType}`),
+    }>(`/automation/ejector/status/${printerId}?filament_type=${encodeURIComponent(filamentType)}`),
 
   // Phase 23: KI-Druckbett-Räumungsprüfung (Plate Clearance AI)
   inspectPlateClearance: (printerId: string, payload?: {

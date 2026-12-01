@@ -314,19 +314,21 @@ class TestWearTracker:
 
         printer = "p_alert"
         # Buchung 1 (20 h PLA): alle Bauteile im OK-Band
-        #   (z_spindle: 20/100 → 80 %, steel_rods: 20/75 → 73 %) → kein Event
+        #   (z_spindle: 20/100 → 80 %, steel_rods: 20/75 → 73 %,
+        #    build_plate_clean: 20/30 → 33 %) → kein Event
         wear_tracker.record_print_usage(printer, print_time_hours=20.0, filament_type="PLA")
         assert events == []
 
         # Buchung 2 (+60 h PLA): steel_rods jetzt 80/75 h → CRITICAL;
-        # z_spindle 80/100 → Gesund 20 % → WARN. Übergang OK → CRITICAL feuert.
+        # build_plate_clean 80/30 h → CRITICAL; z_spindle 80/100 → Gesund 20 %
+        # → WARN. Übergang OK → CRITICAL feuert genau einmal.
         wear_tracker.record_print_usage(printer, print_time_hours=60.0, filament_type="PLA")
         assert len(events) == 1
         event, payload = events[0]
         assert event == "maintenance.wear_alert"
         assert payload["overall_status"] == "CRITICAL"
         fired = {c["id"]: c["status"] for c in payload["components"]}
-        assert fired == {"steel_rods": "CRITICAL", "z_spindle": "WARN"}
+        assert fired == {"steel_rods": "CRITICAL", "build_plate_clean": "CRITICAL", "z_spindle": "WARN"}
 
         # Buchung 3 (+10 h): Status bleibt CRITICAL → kein erneutes Event
         wear_tracker.record_print_usage(printer, print_time_hours=10.0, filament_type="PLA")

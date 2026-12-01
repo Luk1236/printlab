@@ -153,7 +153,8 @@ class TestMaintenanceWearRoutes:
         assert res.status_code == 200
         body = res.json()
         assert body["overall_status"] == "OK"
-        assert len(body["components"]) == 5
+        # nozzle, ptfe, z_spindle, steel_rods, carbon_filter, build_plate_clean
+        assert len(body["components"]) == 6
 
     async def test_reset_rejects_invalid_component(self, async_client: AsyncClient):
         res = await async_client.post(f"{PREFIX}/maintenance/wear/p1/reset?component=turbo")
