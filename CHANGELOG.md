@@ -3,8 +3,9 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
-## v2.0.70 (01.12.2026) — Sicherheitssperren für den automatischen Auswurf, Plugin-Ereignisse & Plattenstation-Bedienfeld
+## v2.0.70 (01.12.2026) — Drucker verbinden sich wieder, Sicherheitssperren für den automatischen Auswurf, Plugin-Ereignisse & Plattenstation-Bedienfeld
 
+- **Drucker verbinden sich wieder** ([`bambu_mqtt.py`](backend/app/services/bambu_mqtt.py)): Seit v2.0.59 prüfte die MQTT-Verbindung zum Drucker dessen Zertifikat gegen die System-Zertifizierungsstellen (`CERT_REQUIRED`). Bambu-Drucker weisen sich aber mit einem Zertifikat ihrer eigenen Geräte-CA aus, die in keinem System hinterlegt ist. Dadurch scheiterte jeder TLS-Handschlag, bevor der Login überhaupt gesendet wurde. Kein Drucker kam online, auch nicht beim Hinzufügen, und weil der Drucker nie antworten konnte, stand nirgends ein Grund. Die Verbindungsdiagnose zeigte nur „erreichbar, aber nicht verbunden“, obwohl Zugangscode und Seriennummer stimmten. Die Verbindung ist weiter verschlüsselt, prüft das Zertifikat aber wieder nicht, so wie FTPS und Kamera. Die Pflichtprüfung bleibt für selbst betriebene Broker (Smart-Plug-MQTT, MQTT-Relay), für die sie gedacht war. Neuer Test mit echtem TLS-Handschlag gegen einen selbstsignierten Broker ([`test_bambu_mqtt_tls_selfsigned.py`](backend/tests/unit/services/test_bambu_mqtt_tls_selfsigned.py)); mit dem alten Stand bricht er mit genau dem Fehler des Pi ab.
 - **Automatischer Auswurf abgesichert** ([`auto_ejector.py`](backend/app/services/auto_ejector.py), [`auto_ejector_route.py`](backend/app/api/routes/auto_ejector_route.py), [`auto_plate_change.py`](backend/app/services/auto_plate_change.py)):
   - **Ab Werk aus**: Der Werkzeugkopf-Auswurf muss einmal bewusst eingeschaltet werden. Wer ihn schon nutzt und die Einstellung nie gespeichert hat, schaltet ihn bitte neu ein.
   - **Sperren im Auswerfer selbst** (gelten für Knopf und Automatik): Not-Halt, Drucker verbunden, kein laufender Druck (`PREPARE`/`SLICING`/`RUNNING`/`PAUSE`), Zustand bekannt.

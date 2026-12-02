@@ -4828,13 +4828,16 @@ class BambuMQTTClient:
         self._client.on_subscribe = self._on_subscribe
         self._client.on_message = self._on_message
 
-        # TLS setup - Bambu uses self-signed certs, but we enable verification by default.
-        # The ``mqtt_tls_insecure`` setting can be set to ``True`` to opt-in to the
-        # previous behaviour (verification disabled). This is particularly useful for
-        # self‑signed broker certificates in local networks.
+        # TLS setup: the printer's broker presents a certificate signed by Bambu's
+        # own device CA, which is in no system trust store. Verifying it against
+        # the system CAs fails every handshake before the login is even sent — the
+        # printer then never connects and logs no CONNACK refusal (v2.0.59-v2.0.70
+        # regression). Same as FTPS (bambu_ftp.py) and the camera (camera.py):
+        # encrypt, but do not verify. The CERT_REQUIRED default of T8h-03 is meant
+        # for user-run brokers (mqtt_smart_plug.py, mqtt_relay.py), not printers.
         ssl_context = ssl.create_default_context()
         ssl_context.check_hostname = False
-        ssl_context.verify_mode = ssl.CERT_REQUIRED
+        ssl_context.verify_mode = ssl.CERT_NONE  # noqa: S501 - Bambu device CA, see above
         # Same reasoning as ImplicitFTP_TLS in bambu_ftp.py: create_default_context()
         # inherits its protocol floor from the OpenSSL build instead of declaring one.
         # Every Bambu broker measured (X1C, H2D on :8883) speaks TLS 1.2 and refuses
