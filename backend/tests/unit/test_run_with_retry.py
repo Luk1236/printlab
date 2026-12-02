@@ -2,10 +2,33 @@
 
 from __future__ import annotations
 
+import asyncio
+import sys
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy.exc import OperationalError
+
+_REAL_SLEEP = asyncio.sleep
+
+
+class _DatabaseSleeps:
+    """Ersatz für ``asyncio.sleep``, der nur die Aufrufe aus ``database.py`` zählt.
+
+    ``patch("backend.app.core.database.asyncio.sleep")`` ersetzt ``asyncio.sleep`` im ganzen Prozess. Ein
+    schlichtes ``AsyncMock`` zählte deshalb auch Schlafaufrufe von Hintergrundaufgaben anderer Tests mit
+    (in der CI einmal ``sleep(0.1)`` als erster Aufruf), und der Test schlug ohne Bezug zur Retry-Logik fehl.
+    """
+
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    async def __call__(self, delay: float = 0, *args, **kwargs):
+        caller = sys._getframe(1)
+        if caller is not None and caller.f_code.co_filename.endswith("database.py"):
+            self.delays.append(delay)
+            return None
+        return await _REAL_SLEEP(0)
 
 
 @pytest.fixture(autouse=True)
@@ -65,9 +88,11 @@ async def test_retries_on_sqlite_locked():
             raise _make_locked_error()
         return "recovered"
 
+    sleeper = _DatabaseSleeps()
+
     with (
         patch("backend.app.core.database.async_session") as mock_session_factory,
-        patch("backend.app.core.database.asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+        patch("backend.app.core.database.asyncio.sleep", sleeper),
     ):
         mock_db = AsyncMock()
         mock_session_factory.return_value.__aenter__ = AsyncMock(return_value=mock_db)
@@ -77,7 +102,7 @@ async def test_retries_on_sqlite_locked():
 
     assert result == "recovered"
     assert call_count == 2
-    mock_sleep.assert_awaited_once_with(0.5)  # first retry: 0.5s delay
+    assert sleeper.delays == [0.5]  # first retry: 0.5s delay
 
 
 @pytest.mark.asyncio
@@ -112,9 +137,11 @@ async def test_non_lock_error_not_retried():
         call_count += 1
         raise _make_other_error()
 
+    sleeper = _DatabaseSleeps()
+
     with (
         patch("backend.app.core.database.async_session") as mock_session_factory,
-        patch("backend.app.core.database.asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+        patch("backend.app.core.database.asyncio.sleep", sleeper),
     ):
         mock_db = AsyncMock()
         mock_session_factory.return_value.__aenter__ = AsyncMock(return_value=mock_db)
@@ -124,7 +151,7 @@ async def test_non_lock_error_not_retried():
             await run_with_retry(bad_fn, label="test")
 
     assert call_count == 1
-    mock_sleep.assert_not_awaited()
+    assert sleeper.delays == []
 
 
 @pytest.mark.asyncio
@@ -141,9 +168,11 @@ async def test_backoff_increases():
             raise _make_locked_error()
         return "ok"
 
+    sleeper = _DatabaseSleeps()
+
     with (
         patch("backend.app.core.database.async_session") as mock_session_factory,
-        patch("backend.app.core.database.asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+        patch("backend.app.core.database.asyncio.sleep", sleeper),
     ):
         mock_db = AsyncMock()
         mock_session_factory.return_value.__aenter__ = AsyncMock(return_value=mock_db)
@@ -153,8 +182,7 @@ async def test_backoff_increases():
 
     assert result == "ok"
     assert call_count == 3
-    assert mock_sleep.await_args_list[0].args == (0.5,)
-    assert mock_sleep.await_args_list[1].args == (1.0,)
+    assert sleeper.delays == [0.5, 1.0]
 
 
 @pytest.mark.asyncio
