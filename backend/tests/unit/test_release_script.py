@@ -120,3 +120,33 @@ def test_red_ci_blocks_the_tag(monkeypatch, capsys):
     monkeypatch.setattr(module, "tag_exists", lambda tag: pytest.fail("darf ohne grüne CI nicht weiterlaufen"))
     assert module.main(["v1.13.0"]) == 1
     assert "nicht grün" in capsys.readouterr().err
+
+
+def test_ci_runs_falls_back_when_the_commit_filter_lags(monkeypatch):
+    """GitHubs ``head_sha``-Filter findet einen frischen Lauf manchmal noch nicht, die Laufliste schon."""
+    module = _load()
+    sha = "d" * 40
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(cmd)
+        if "--commit" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="[]", stderr="")
+        recent = [
+            {"status": "completed", "conclusion": "success", "databaseId": 2, "headSha": sha},
+            {"status": "completed", "conclusion": "failure", "databaseId": 1, "headSha": "e" * 40},
+        ]
+        return subprocess.CompletedProcess(cmd, 0, stdout=module.json.dumps(recent), stderr="")
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    runs = module._ci_runs(sha, "owner/repo")
+    assert [run["databaseId"] for run in runs] == [2]
+    assert len(calls) == 2
+
+
+def test_ci_runs_reports_gh_failure_as_none(monkeypatch):
+    module = _load()
+    monkeypatch.setattr(
+        module.subprocess, "run", lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="auth")
+    )
+    assert module._ci_runs("f" * 40, "owner/repo") is None

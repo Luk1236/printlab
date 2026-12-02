@@ -69,24 +69,9 @@ def _repo_slug() -> str | None:
     return match.group(1) if match else None
 
 
-def _ci_runs(sha: str, repo: str) -> list[dict] | None:
-    """CI-Läufe für einen Commit, neueste zuerst; ``None``, wenn ``gh`` nicht antwortet."""
+def _gh_runs(repo: str, *extra: str) -> list[dict] | None:
     result = subprocess.run(  # noqa: S603 - feste Argumentliste, keine Shell
-        [  # noqa: S607
-            "gh",
-            "run",
-            "list",
-            "--repo",
-            repo,
-            "--workflow",
-            CI_WORKFLOW,
-            "--commit",
-            sha,
-            "--limit",
-            "20",
-            "--json",
-            "status,conclusion,databaseId",
-        ],
+        ["gh", "run", "list", "--repo", repo, "--workflow", CI_WORKFLOW, *extra],  # noqa: S607
         cwd=str(ROOT),
         capture_output=True,
         text=True,
@@ -99,6 +84,22 @@ def _ci_runs(sha: str, repo: str) -> list[dict] | None:
     except ValueError:
         return None
     return runs if isinstance(runs, list) else None
+
+
+def _ci_runs(sha: str, repo: str) -> list[dict] | None:
+    """CI-Läufe für einen Commit, neueste zuerst; ``None``, wenn ``gh`` nicht antwortet.
+
+    GitHubs Commit-Filter (``head_sha``) hinkt nach einem Push manchmal hinterher: Der Lauf steht schon grün in
+    der Liste, ``--commit`` findet ihn aber noch nicht. Ohne Treffer wird deshalb die Liste der letzten Läufe
+    geholt und selbst nach dem Commit gefiltert.
+    """
+    runs = _gh_runs(repo, "--commit", sha, "--limit", "20", "--json", "status,conclusion,databaseId")
+    if runs:
+        return runs
+    recent = _gh_runs(repo, "--limit", "100", "--json", "status,conclusion,databaseId,headSha")
+    if recent is None:
+        return runs
+    return [run for run in recent if run.get("headSha") == sha]
 
 
 def _only_static(sha: str) -> bool:
