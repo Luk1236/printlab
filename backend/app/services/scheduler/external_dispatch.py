@@ -15,6 +15,7 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.services import external_queue_dispatch
 from backend.app.services.printer_backends import registry
+from backend.app.utils.safe_path import safe_join_under
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +26,12 @@ def _resolve_source_path(raw_path: str | None) -> Path | None:
     if not raw_path:
         return None
     p = Path(raw_path)
-    if p.is_file():
+    if p.is_file():  # SEC-PATH-OK: lokale Archiv-/Bibliotheks-Datei vor Safe-Join
         return p
-    candidate = settings.base_dir / raw_path
+    try:
+        candidate = safe_join_under(settings.base_dir, raw_path, http=False)
+    except ValueError:
+        return None
     if candidate.is_file():
         return candidate
     return None

@@ -1594,7 +1594,39 @@ app.add_middleware(ForkI18nMiddleware)
 
 from starlette.middleware.gzip import GZipMiddleware  # noqa: E402
 
-app.add_middleware(GZipMiddleware, minimum_size=500)
+_GZIP_SKIP_PATH_FRAGMENTS = (
+    "/labels",
+    "/thumbnail",
+    "/plate-thumbnail/",
+    "/photos/",
+    "/project-image/",
+    "/qrcode",
+    "/timelapse",
+    "/cover",
+    "/icon",
+    "/camera/",
+    "/dl/",
+    "/source-dl/",
+)
+
+
+class _SelectiveGZipMiddleware:
+    """Apply GZip only to non-binary responses so PDFs/PNGs/ZIPs preserve Content-Length."""
+
+    def __init__(self, app, minimum_size: int = 500):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            path = scope.get("path", "")
+            if any(frag in path for frag in _GZIP_SKIP_PATH_FRAGMENTS):
+                await self.app(scope, receive, send)
+                return
+        await self.gzip(scope, receive, send)
+
+
+app.add_middleware(_SelectiveGZipMiddleware, minimum_size=500)
 
 
 @app.middleware("http")

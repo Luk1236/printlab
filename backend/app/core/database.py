@@ -615,8 +615,10 @@ async def _migrate_encrypt_legacy_secrets() -> None:
 
 # Re-Exporte fuer Abwaertskompatibilitaet (bestehende Tests & Services)
 from backend.app.core.db_migrations_helpers import (  # noqa: E402, F401
+    _LEGACY_FAILURE_REASON_LABELS,
     _PG_ALREADY_APPLIED,
     _PG_UNDEFINED_COLUMN,
+    _STOCK_ALERT_TEMPLATE_BODIES,
     _api_keys_column_exists,
     _backfill_archive_bed_temperature,
     _is_already_applied,

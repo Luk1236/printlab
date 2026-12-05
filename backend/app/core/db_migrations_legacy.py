@@ -9,12 +9,18 @@ from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from backend.app.core.config import settings
 from backend.app.core.db_migrations_helpers import (
     _migrate_failure_reason_vocabulary,
-    _safe_execute,
     is_sqlite,
 )
 from backend.app.core.db_migrations_legacy_b import run_migrations_part2
 
 logger = logging.getLogger("backend.app.core.database")
+
+
+async def _safe_execute(conn, sql: str) -> None:
+    """Delegate through backend.app.core.database._safe_execute so unit-test patches apply."""
+    import backend.app.core.database as _db
+
+    await _db._safe_execute(conn, sql)
 
 
 async def run_migrations(conn):

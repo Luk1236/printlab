@@ -6,19 +6,18 @@ import pytest
 
 
 def _extract_spoolman_slot_ddl(is_sqlite: bool) -> str:
-    """Extract the spoolman_slot_assignments DDL from database.py."""
+    """Extract the spoolman_slot_assignments DDL across database modules."""
     import inspect
-    from unittest.mock import patch
 
     import backend.app.core.database as db_module
+    from backend.app.core import db_migrations_legacy, db_migrations_legacy_b
 
-    source = inspect.getsource(db_module)
-    # Find the block that creates spoolman_slot_assignments
-    start = source.find("CREATE TABLE IF NOT EXISTS spoolman_slot_assignments")
-    assert start != -1, "spoolman_slot_assignments DDL not found"
-    # Scan forward to find the matching end of the SQL string
-    block = source[start : start + 2000]
-    return block
+    for mod in (db_module, db_migrations_legacy_b, db_migrations_legacy):
+        source = inspect.getsource(mod)
+        start = source.find("CREATE TABLE IF NOT EXISTS spoolman_slot_assignments")
+        if start != -1:
+            return source[start : start + 2000]
+    raise AssertionError("spoolman_slot_assignments DDL not found")
 
 
 class TestSpoolmanSlotDdl:

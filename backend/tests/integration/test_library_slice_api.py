@@ -2477,7 +2477,28 @@ class TestBrowserSliceIntake:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_preset_values_supports_printer_and_filament_slots(self, async_client: AsyncClient):
+    async def test_preset_values_supports_printer_and_filament_slots(
+        self, async_client: AsyncClient, tmp_path, monkeypatch
+    ):
+        from pathlib import Path
+
+        from backend.app.services import slicer_cli
+
+        fake_root = Path(tmp_path) / "bbl_profiles"
+        (fake_root / "machine").mkdir(parents=True, exist_ok=True)
+        (fake_root / "machine" / "Bambu Lab P2S 0.4 nozzle.json").write_text(
+            json.dumps(
+                {
+                    "name": "Bambu Lab P2S 0.4 nozzle",
+                    "type": "machine",
+                    "from": "system",
+                    "machine_start_gcode": "M620 M\nG28\n",
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(slicer_cli, "_find_bbl_profiles_root", lambda: fake_root)
+
         def _handler(req: httpx.Request) -> httpx.Response:
             if req.url.path == "/profiles/resolve":
                 body = json.loads(req.content)

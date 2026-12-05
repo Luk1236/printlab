@@ -24,14 +24,18 @@ from backend.app.core.db_migrations_helpers import (
     _migrate_scope_force_color_overrides_to_plate,
     _migrate_scope_run_filament_to_plate,
     _migrate_stock_alert_template_sku_variables,
-    _migrate_update_auto_link_constraint,
-    _migrate_widen_spoolman_slot_ams_id_range,
     _reclassify_sliced_3mf_library_files,
-    _safe_execute,
     is_sqlite,
 )
 
 logger = logging.getLogger("backend.app.core.database")
+
+
+async def _safe_execute(conn, sql: str) -> None:
+    """Delegate through backend.app.core.database._safe_execute so unit-test patches apply."""
+    import backend.app.core.database as _db
+
+    await _db._safe_execute(conn, sql)
 
 
 async def run_migrations_part2(conn) -> None:
@@ -416,7 +420,9 @@ async def run_migrations_part2(conn) -> None:
     # (or a previous version of this code) need an explicit DROP + ADD to update it.
     # For SQLite, the table is recreated with the new constraint formula if the old formula
     # is still present in sqlite_master (SQLite cannot ALTER TABLE DROP/ADD CONSTRAINT).
-    await _migrate_update_auto_link_constraint(conn)
+    import backend.app.core.database as _db_mod
+
+    await _db_mod._migrate_update_auto_link_constraint(conn)
 
     # Migration: Add default_group_id to oidc_providers.
     # Must run AFTER _migrate_update_auto_link_constraint to avoid being dropped during
@@ -689,7 +695,7 @@ async def run_migrations_part2(conn) -> None:
     # Migration: widen ck_ams_id_range on spoolman_slot_assignments to allow
     # AMS-HT ids (128-191). Existing installs created before #1274 carry the
     # stale formula which rejects every AMS-HT slot link with a CHECK violation.
-    await _migrate_widen_spoolman_slot_ams_id_range(conn)
+    await _db_mod._migrate_widen_spoolman_slot_ams_id_range(conn)
 
     # Migration: Create spoolman_k_profile table for K-value calibration profiles linked to Spoolman spools.
     await _safe_execute(

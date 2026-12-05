@@ -140,7 +140,44 @@ class TestPcSlicerPackagingAndStubs:
         src_stl = tmp_path / "cube.stl"
         src_stl.write_text("solid s\nendsolid s\n", encoding="utf-8")
 
+        bbl_root = tmp_path / "bbl_profiles"
+        (bbl_root / "machine").mkdir(parents=True, exist_ok=True)
+        (bbl_root / "process").mkdir(parents=True, exist_ok=True)
+        (bbl_root / "filament").mkdir(parents=True, exist_ok=True)
+        (bbl_root / "machine" / "Bambu Lab P2S 0.2 nozzle.json").write_text(
+            json.dumps(
+                {
+                    "name": "Bambu Lab P2S 0.2 nozzle",
+                    "type": "machine",
+                    "from": "system",
+                    "setting_id": "GM002",
+                    "nozzle_diameter": ["0.2"],
+                    "machine_start_gcode": "M1002 gcode_claim_action : 1\nM620 M\nG28\n",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (bbl_root / "process" / "0.20mm Standard @BBL P2S.json").write_text(
+            json.dumps(
+                {"name": "0.20mm Standard @BBL P2S", "type": "process", "from": "system", "layer_height": "0.2"}
+            ),
+            encoding="utf-8",
+        )
+        (bbl_root / "filament" / "Bambu PLA Basic @BBL P2S.json").write_text(
+            json.dumps(
+                {
+                    "name": "Bambu PLA Basic @BBL P2S",
+                    "type": "filament",
+                    "from": "system",
+                    "filament_id": "GFL99",
+                    "nozzle_temperature": ["220"],
+                }
+            ),
+            encoding="utf-8",
+        )
+
         monkeypatch.setattr(slicer_cli, "program_path", lambda: str(fake_prog))
+        monkeypatch.setattr(slicer_cli, "_find_bbl_profiles_root", lambda: bbl_root)
         captured: dict = {}
 
         def fake_run(cmd, **kwargs):

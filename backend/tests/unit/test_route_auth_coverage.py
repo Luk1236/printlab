@@ -77,6 +77,9 @@ _PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # 2FA send + verify — issued after password check; pre-auth token in cookie is the auth.
         ("POST", "/api/v1/auth/2fa/email/send"),
         ("POST", "/api/v1/auth/2fa/verify"),
+        # WebAuthn / Passkeys authentication — validates cryptographic FIDO2 assertion inline before issuing JWT.
+        ("POST", "/api/v1/auth/passkeys/login/options"),
+        ("POST", "/api/v1/auth/passkeys/login/verify"),
         # Forgot-password (anonymous request) + confirm (signed token in the URL).
         ("POST", "/api/v1/auth/forgot-password"),
         ("POST", "/api/v1/auth/forgot-password/confirm"),
