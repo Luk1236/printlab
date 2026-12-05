@@ -705,6 +705,16 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
   // aus dem Quell-Archiv. Nur die Alles-Platten-Platte (Sentinel "0")
   // bleibt Sidecar (Multi-Platten-3MF, Wiederslicen aller Platten).
   const [browserProgress, setBrowserProgress] = useState<number | null>(null);
+  const [browserPreflight, setBrowserPreflight] = useState<{
+    status: 'ok' | 'warning' | 'error';
+    hasG28: boolean;
+    hasM620: boolean;
+    hasClaimAction: boolean;
+    hasEndGcode: boolean;
+    nozzleTempC: number | null;
+    bedTempC: number | null;
+    issues: string[];
+  } | null>(null);
   const browserSliceMutation = useMutation({
     mutationFn: async (plate: number | null) => {
       const effectivePlate = plate ?? 1;
@@ -720,13 +730,38 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
       if (!printerPreset || !processPreset || !filamentPresets[0]) {
         throw new Error(t('slice.allPresetsRequired'));
       }
-      const { prepareInput, buildKernelParams, sliceInBrowser } = await import('../lib/browserSlice');
-      const values = await Promise.all(
-        [printerPreset, processPreset, filamentPresets[0] as PresetRef].map(async (ref) => {
-          const res = await api.getSlicerPresetValues(ref);
+      const {
+        prepareInput,
+        buildKernelParams,
+        resolveBrowserCatalogMaps,
+        mergeBrowserProfileMaps,
+        sliceInBrowser,
+      } = await import('../lib/browserSlice');
+
+      const data = presetsQuery.data;
+      const selectedProcPreset = data ? findPreset(data, processPreset, 'process') : null;
+      const selectedFilPreset = data ? findPreset(data, filamentPresets[0] as PresetRef, 'filament') : null;
+      const safePresetValues = async (ref: PresetRef, slot: 'printer' | 'process' | 'filament') => {
+        try {
+          const res = await api.getSlicerPresetValues(ref, slot);
           return (res.values ?? {}) as Record<string, unknown>;
+        } catch {
+          return {} as Record<string, unknown>;
+        }
+      };
+
+      const [serverPrinterValues, serverProcessValues, serverFilamentValues, catalog] = await Promise.all([
+        safePresetValues(printerPreset, 'printer'),
+        safePresetValues(processPreset, 'process'),
+        safePresetValues(filamentPresets[0] as PresetRef, 'filament'),
+        resolveBrowserCatalogMaps({
+          printerName: selectedPrinterName ?? printerPreset.id,
+          processName: selectedProcPreset?.name ?? processPreset.id,
+          filamentName: selectedFilPreset?.name ?? (filamentPresets[0] as PresetRef).id,
+          filamentType: selectedFilPreset?.filament_type ?? filamentSlots[0]?.type ?? null,
         }),
-      );
+      ]);
+
       const usePlateStl = isLibrary && totalPlateCount > 1;
       const bytes = usePlateStl
         ? await api.getLibraryFilePlateStl(source.id, effectivePlate)
@@ -734,19 +769,47 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
           ? await api.getLibraryFileBytes(source.id)
           : await api.getArchiveFileBytes(source.id);
       const stl = await prepareInput(usePlateStl ? 'plate.stl' : source.filename, bytes, modelTransform);
-      const mergedOverrides: Record<string, unknown> = {
-        ...(!useEmbedded && Object.keys(serializedProcessOverrides).length > 0
+      const userOverrides =
+        !useEmbedded && Object.keys(serializedProcessOverrides).length > 0
           ? serializedProcessOverrides
-          : {}),
-        ...(bedType != null ? { curr_bed_type: bedType } : {}),
-      };
-      const params = await buildKernelParams({
-        orcaSettingsMaps: values,
-        overrides: Object.keys(mergedOverrides).length > 0 ? mergedOverrides : undefined,
+          : undefined;
+      const mergedProfile = mergeBrowserProfileMaps({
+        catalog,
+        serverPrinterValues,
+        serverProcessValues,
+        serverFilamentValues,
+        bedType,
+        overrides: userOverrides,
       });
-      const outcome = await sliceInBrowser(stl, params, (p) =>
-        setBrowserProgress(p.total > 0 ? Math.min(100, Math.round((p.done / p.total) * 100)) : null),
+      const params = await buildKernelParams({
+        orcaSettingsMaps: [mergedProfile],
+      });
+      const resolvedPrinterModel = catalog.matchedPrinterName ?? selectedPrinterName ?? printerPreset.id;
+      const isBambuPrinter = /bambu|p2s|p1s|p1p|x1|a1|h2d|h2s|h2c|x2d|a2l/i.test(resolvedPrinterModel);
+      const resolvedFilamentType =
+        catalog.resolvedFilamentType
+        ?? selectedFilPreset?.filament_type
+        ?? filamentSlots[0]?.type
+        ?? 'PLA';
+      const resolvedFilamentColor =
+        filamentColours[0]
+        ?? filamentSlots[0]?.color
+        ?? selectedFilPreset?.filament_colour
+        ?? SLICER_DEFAULT_COLOUR;
+
+      const outcome = await sliceInBrowser(
+        stl,
+        params,
+        (p) => setBrowserProgress(p.total > 0 ? Math.min(100, Math.round((p.done / p.total) * 100)) : null),
+        {
+          filamentType: resolvedFilamentType,
+          filamentColor: resolvedFilamentColor,
+          requireBambuStartGcode: isBambuPrinter,
+        },
       );
+      if (outcome.preflight) {
+        setBrowserPreflight(outcome.preflight);
+      }
       if (outcome.warnings.length > 0) {
         showToast(t('slice.browserWarning', { warnings: outcome.warnings.join('; ') }), 'warning');
       }
@@ -757,7 +820,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
         filament_used_mm: outcome.filamentUsedMm,
         filament_used_g: outcome.filamentUsedG,
         filament_breakdown: outcome.breakdown,
-        bed_type: bedType ?? undefined,
+        bed_type: (typeof mergedProfile.curr_bed_type === 'string' ? mergedProfile.curr_bed_type : bedType) ?? undefined,
+        printer_model: resolvedPrinterModel,
+        nozzle_diameter: typeof params.nozzle_diameter === 'number' ? params.nozzle_diameter : undefined,
       };
       return isLibrary
         ? await api.sliceLibraryFileBrowserResult(source.id, intake)
@@ -1416,6 +1481,31 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
                 {isDe ? 'Stattdessen internen Browser-Slicer nutzen' : 'Use built-in Browser Slicer instead'}
               </button>
             </div>
+          </div>
+        )}
+
+        {browserPreflight && (
+          <div
+            data-testid="browser-gcode-preflight"
+            className={`mx-4 mb-2 rounded-md border px-3 py-2 text-xs ${
+              browserPreflight.status === 'ok'
+                ? 'border-bambu-green/40 bg-bambu-green/10 text-bambu-green'
+                : browserPreflight.status === 'warning'
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                  : 'border-red-500/40 bg-red-500/10 text-red-300'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2 font-medium">
+              <span>{isDe ? 'G-Code Pre-Flight:' : 'G-Code Pre-Flight:'}</span>
+              <span>G28: {browserPreflight.hasG28 ? 'OK' : '—'}</span>
+              <span>M620: {browserPreflight.hasM620 ? 'OK' : '—'}</span>
+              <span>End: {browserPreflight.hasEndGcode ? 'OK' : '—'}</span>
+              {browserPreflight.nozzleTempC != null && <span>{browserPreflight.nozzleTempC}°C</span>}
+              {browserPreflight.bedTempC != null && <span>/ {browserPreflight.bedTempC}°C</span>}
+            </div>
+            {browserPreflight.issues.length > 0 && (
+              <p className="mt-1 text-[11px] opacity-90">{browserPreflight.issues.join(' · ')}</p>
+            )}
           </div>
         )}
 

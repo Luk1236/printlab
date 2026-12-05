@@ -19,7 +19,9 @@ dem Container.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import re
 import zipfile
 from typing import Any
 
@@ -114,6 +116,49 @@ def _slice_info(
     return ("\n".join(lines)).encode("utf-8")
 
 
+def _clean_printer_model(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = str(raw).strip()
+    if cleaned.startswith("# "):
+        cleaned = cleaned[2:].strip()
+    cleaned = re.sub(r"\s+0\.\d+\s+nozzle$", "", cleaned, flags=re.IGNORECASE)
+    return cleaned or None
+
+
+def _extract_start_gcode_head(gcode: str) -> str:
+    """Extrahiert den Startblock vor der ersten Schicht fuer Metadata/project_settings.config."""
+    for marker in ("; LAYER 0", ";LAYER_CHANGE", "; EXECUTABLE_BLOCK_START"):
+        pos = gcode.find(marker)
+        if pos > 0:
+            return gcode[: min(pos, 65536)]
+    return gcode[:16384]
+
+
+def _project_settings_config(
+    *,
+    gcode: str,
+    filament_used_g: list[dict[str, Any]],
+    bed_type: str | None,
+    printer_model: str | None,
+    nozzle_diameter: float | None,
+) -> bytes:
+    payload: dict[str, Any] = {
+        "machine_start_gcode": _extract_start_gcode_head(gcode),
+    }
+    clean_model = _clean_printer_model(printer_model)
+    if clean_model:
+        payload["printer_model"] = clean_model
+    if nozzle_diameter is not None:
+        payload["nozzle_diameter"] = [str(nozzle_diameter)]
+    if bed_type:
+        payload["curr_bed_type"] = bed_type
+    if filament_used_g:
+        payload["filament_type"] = [str(e.get("type") or "") for e in filament_used_g]
+        payload["filament_colour"] = [str(e.get("color") or "#") or "#" for e in filament_used_g]
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+
 def build_gcode_3mf(
     gcode: str,
     *,
@@ -122,6 +167,8 @@ def build_gcode_3mf(
     filament_used_g: list[dict[str, Any]] | None = None,
     bed_type: str | None = None,
     thumbnail_png: bytes | None = None,
+    printer_model: str | None = None,
+    nozzle_diameter: float | None = None,
 ) -> bytes:
     """Pack raw G-code text into a `.gcode.3mf` container; returns the ZIP bytes.
 
@@ -134,6 +181,7 @@ def build_gcode_3mf(
     """
     clean = plate_number if plate_number >= 1 else 1
     gcode_bytes = gcode.encode("utf-8")
+    fil_entries = filament_used_g or []
     members: list[tuple[str, bytes]] = [
         ("[Content_Types].xml", _content_types()),
         ("_rels/.rels", _root_rels()),
@@ -143,13 +191,26 @@ def build_gcode_3mf(
             _slice_info(
                 plate_number=clean,
                 print_time_seconds=print_time_seconds,
-                filament_used_g=filament_used_g or [],
+                filament_used_g=fil_entries,
                 bed_type=bed_type,
             ),
         ),
         (f"Metadata/plate_{clean}.gcode", gcode_bytes),
         (f"Metadata/plate_{clean}.gcode.md5", _md5_sidecar(gcode_bytes)),
     ]
+    if printer_model or nozzle_diameter is not None or bed_type or fil_entries:
+        members.append(
+            (
+                "Metadata/project_settings.config",
+                _project_settings_config(
+                    gcode=gcode,
+                    filament_used_g=fil_entries,
+                    bed_type=bed_type,
+                    printer_model=printer_model,
+                    nozzle_diameter=nozzle_diameter,
+                ),
+            )
+        )
     if thumbnail_png:
         members.append((f"Metadata/plate_{clean}.png", thumbnail_png))
         try:

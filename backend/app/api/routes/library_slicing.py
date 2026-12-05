@@ -73,6 +73,7 @@ from backend.app.services.print_confirmation import confirm_outcome_for_new_queu
 from backend.app.services.process_overrides import apply_process_overrides
 from backend.app.services.slice_dispatch import SliceJobHttpError
 from backend.app.services.slice_output_check import (
+    browser_gcode_missing_start_gcode,
     missing_start_gcode_message,
     start_gcode_is_missing,
     unresolved_filament_message,
@@ -1518,6 +1519,11 @@ async def slice_library_file_browser_result(
         # die Vorschau beim Import — hier zählt die Quellenform für den Namen.
         raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
 
+    bad_start = browser_gcode_missing_start_gcode(intake.gcode, printer_model=intake.printer_model)
+    if bad_start:
+        logger.error("Browser slice for library file %s rejected: %s", file_id, bad_start)
+        raise HTTPException(status_code=422, detail=bad_start)
+
     src_abs = to_absolute_path(lib_file.file_path) if lib_file.file_path else None
     existing_thumb_abs = to_absolute_path(lib_file.thumbnail_path) if lib_file.thumbnail_path else None
     thumb_png, generated_for_source = await asyncio.to_thread(
@@ -1537,6 +1543,8 @@ async def slice_library_file_browser_result(
         filament_used_g=[entry.model_dump() for entry in intake.filament_breakdown],
         bed_type=intake.bed_type,
         thumbnail_png=thumb_png,
+        printer_model=intake.printer_model,
+        nozzle_diameter=intake.nozzle_diameter,
     )
     # Parse-Statistik-Spiegel: die Kernel-Stats sind beim Klienten; der Intake
     # trägt sie als SliceResult so, wie die Persistenz sie aus dem Sidecar liest.
@@ -1660,6 +1668,11 @@ async def persist_browser_slice_archive(
     if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
         raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
 
+    bad_start = browser_gcode_missing_start_gcode(intake.gcode, printer_model=intake.printer_model)
+    if bad_start:
+        logger.error("Browser slice for archive %s rejected: %s", archive_id, bad_start)
+        raise HTTPException(status_code=422, detail=bad_start)
+
     src_rel = archive.source_3mf_path or archive.file_path
     src_abs = to_absolute_path(src_rel) if src_rel else None
     thumb_abs = to_absolute_path(archive.thumbnail_path) if archive.thumbnail_path else None
@@ -1677,6 +1690,8 @@ async def persist_browser_slice_archive(
         filament_used_g=[entry.model_dump() for entry in intake.filament_breakdown],
         bed_type=intake.bed_type,
         thumbnail_png=thumb_png,
+        printer_model=intake.printer_model,
+        nozzle_diameter=intake.nozzle_diameter,
     )
     slice_result = SliceResult(
         content=container_bytes,

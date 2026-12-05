@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { API_BASE, getAuthToken, request } from '../api/core';
 import { api } from '../api/client';
 import type { Invoice } from '../api/client';
 import { Button } from './Button';
@@ -72,13 +73,87 @@ export function InvoicesPanel({ canEdit }: { canEdit: boolean }) {
     }
   };
 
+  const downloadAccountingCsv = async (path: string, fallbackName: string) => {
+    try {
+      const headers: Record<string, string> = {};
+      const token = getAuthToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${API_BASE}${path}`, { credentials: 'include', headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      saveBlob(await res.blob(), fallbackName);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('common.error'), 'error');
+    }
+  };
+
+  const downloadShippingCsv = async (carrier: 'dhl' | 'sendcloud') => {
+    try {
+      const activeInvoices = (data?.invoices ?? []).filter((inv) => inv.status !== 'cancelled');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const token = getAuthToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${API_BASE}/accounting/shipping-csv`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({
+          carrier,
+          orders: activeInvoices.map((inv) => ({
+            number: inv.number,
+            customer: inv.customer,
+            customer_address: '',
+            weight_grams: 250,
+          })),
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      saveBlob(await res.blob(), `shipping_${carrier}.csv`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('common.error'), 'error');
+    }
+  };
+
+  const verifyXRechnung = async (invoice: Invoice) => {
+    try {
+      const res = await request<{ valid: boolean; issues: string[] }>(
+        `/accounting/invoices/${encodeURIComponent(invoice.id)}/verify-xrechnung`,
+        { method: 'POST' },
+      );
+      if (res.valid) {
+        showToast(lang === 'de' ? `XRechnung ${invoice.number} gueltig` : `XRechnung ${invoice.number} valid`, 'success');
+      } else {
+        showToast(res.issues.join(' · ') || 'XRechnung unvollstaendig', 'warning');
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : t('common.error'), 'error');
+    }
+  };
+
   if (!data) return null;
   const overdue = new Set(data.overdue_ids);
   const busy = pay.isPending || reopen.isPending || cancel.isPending;
 
   return (
     <div className="border border-bambu-dark-tertiary rounded-lg p-3 space-y-2" data-testid="invoices-panel">
-      <h3 className="text-sm font-medium text-white">{t('invoices.title')}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium text-white">{t('invoices.title')}</h3>
+        {data.invoices.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            <Button size="sm" variant="ghost" onClick={() => downloadAccountingCsv('/accounting/datev-csv', 'EXTF_Buchungsstapel_SKR03.csv')}>
+              DATEV CSV
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => downloadAccountingCsv('/accounting/lexoffice-csv', 'PrintLab_lexoffice_export.csv')}>
+              lexoffice CSV
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => downloadShippingCsv('dhl')}>
+              DHL CSV
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => downloadShippingCsv('sendcloud')}>
+              Sendcloud CSV
+            </Button>
+          </div>
+        )}
+      </div>
       <p className="text-xs text-bambu-gray">{t('invoices.hint')}</p>
       {Object.entries(data.totals).map(([currency, row]) => (
         <p key={currency} className="text-xs text-bambu-gray">
@@ -119,15 +194,25 @@ export function InvoicesPanel({ canEdit }: { canEdit: boolean }) {
                     {t('invoices.pdf')}
                   </Button>
                   {invoice.status !== 'cancelled' && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`E-Rechnung ${invoice.number}`}
-                      title="XRechnung-XML (Pflichtangaben werden vorher geprüft)"
-                      onClick={() => downloadXml(invoice)}
-                    >
-                      E-Rechnung
-                    </Button>
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`E-Rechnung ${invoice.number}`}
+                        title="XRechnung-XML (Pflichtangaben werden vorher geprüft)"
+                        onClick={() => downloadXml(invoice)}
+                      >
+                        E-Rechnung
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`XRechnung pruefen ${invoice.number}`}
+                        onClick={() => verifyXRechnung(invoice)}
+                      >
+                        {lang === 'de' ? 'Pruefen' : 'Verify'}
+                      </Button>
+                    </>
                   )}
                   {canEdit && invoice.status === 'open' && (
                     <>

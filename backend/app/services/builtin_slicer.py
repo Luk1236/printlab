@@ -24,7 +24,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from backend.app.services.slicer_cli import SliceOutput, slice_file
+from backend.app.services.slicer_cli import SliceOutput, resolve_bbl_profile, slice_file
 from backend.app.services.slicer_manager import find_existing_slicer, install_orca_slicer_from_github
 from backend.app.utils.zip_limits import read_member
 
@@ -169,16 +169,37 @@ def list_bundled_profiles() -> dict[str, list[dict[str, Any]]]:
 
 
 def resolve_profile_values(category: str, profile_dict: dict[str, Any]) -> dict[str, Any]:
-    """Loest Vererbungen ('inherits') gegen die Standard-Profile auf."""
-    category = (category or "process").lower()
-    base_name = profile_dict.get("inherits") or profile_dict.get("from") or profile_dict.get("name")
+    """Loest Vererbungen ('inherits') gegen die echten BBL-Profile und Standard-Profile auf."""
+    norm_cat = (category or "process").lower()
+    if norm_cat == "printer":
+        norm_cat = "machine"
+    bundle_cat = "printer" if norm_cat == "machine" else norm_cat
+
     merged: dict[str, Any] = {}
-    if base_name and category in BUNDLED_PROFILES:
-        for entry in BUNDLED_PROFILES[category]:
+    base_name = profile_dict.get("inherits") or profile_dict.get("from") or profile_dict.get("name")
+    if base_name == "system":
+        base_name = profile_dict.get("name")
+
+    if base_name and bundle_cat in BUNDLED_PROFILES:
+        for entry in BUNDLED_PROFILES[bundle_cat]:
             if entry.get("name") == base_name or entry.get("base_id") == base_name:
                 merged.update(entry)
                 break
-    merged.update({k: v for k, v in profile_dict.items() if v is not None})
+
+    try:
+        bbl_resolved = resolve_bbl_profile(norm_cat, profile_dict)
+        if bbl_resolved:
+            merged.update(bbl_resolved)
+    except Exception:
+        logger.debug("BBL-Profilaufloesung fehlgeschlagen; nutze BUNDLED_PROFILES", exc_info=True)
+
+    merged_name = str(merged.get("name") or profile_dict.get("name") or "").strip()
+    for k, v in profile_dict.items():
+        if v is None:
+            continue
+        if k == "inherits" and str(v).strip() == merged_name and merged:
+            continue
+        merged[k] = v
     return merged
 
 

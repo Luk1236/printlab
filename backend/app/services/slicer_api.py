@@ -521,6 +521,7 @@ class SlicerApiService:
         on_progress: Callable[[dict], None],
         *,
         liveness: "_Liveness | None" = None,
+        base_url: str | None = None,
     ) -> None:
         """Poll the sidecar's progress endpoint at ~1Hz and forward each
         snapshot to ``on_progress``. Runs until cancelled.
@@ -544,7 +545,8 @@ class SlicerApiService:
         every poll, so treating a repeat as progress would leave the watchdog
         unable to detect a stall at all.
         """
-        url = f"{self.base_url}/slice/progress/{request_id}"
+        target_base = (base_url or self.base_url).rstrip("/")
+        url = f"{target_base}/slice/progress/{request_id}"
         last_payload: dict | None = None
         while True:
             try:
@@ -570,45 +572,33 @@ class SlicerApiService:
             except asyncio.CancelledError:
                 return
 
-    async def _post_slice(
+    async def _post_slice_once(
         self,
+        worker_url: str,
         *,
         files: list | dict,
         data: dict,
         request_id: str | None,
         on_progress: Callable[[dict], None] | None,
     ) -> httpx.Response:
-        """POST /slice, supervised by the progress channel rather than a clock.
-
-        Before #2730 this was a plain ``httpx`` call with a flat 300 s timeout on
-        every phase. A genuinely heavy model — the reporter's was a MakerWorld
-        model that Bambu Studio also took a long time over — hit the ceiling
-        while it was still slicing perfectly happily, and because
-        ``httpx.ReadTimeout`` is a ``RequestError`` it was reported as "Slicer
-        sidecar unreachable". Meanwhile PrintLab was polling the sidecar's
-        progress endpoint once a second and could see the thing working.
-
-        So the read timeout comes off the HTTP call and the poller supervises
-        instead: the deadline is pushed forward by every progress update, and
-        only a genuine silence ends the wait. Connect and pool keep short
-        timeouts — a sidecar that won't accept the connection at all is
-        unreachable, and should still say so quickly.
-        """
+        target_base = worker_url.rstrip("/")
         liveness = _Liveness(self.timeout_seconds, self.progress_poll_interval)
 
-        # Poll whenever we have a request_id, even if the caller wants no
-        # progress callbacks: the poll is what makes stall detection possible,
-        # and one GET per second is cheaper than a wrongly-cancelled slice.
         progress_task: asyncio.Task | None = None
         if request_id is not None:
             progress_task = asyncio.create_task(
-                self._poll_progress(request_id, on_progress or (lambda _payload: None), liveness=liveness),
+                self._poll_progress(
+                    request_id,
+                    on_progress or (lambda _payload: None),
+                    liveness=liveness,
+                    base_url=target_base,
+                ),
                 name=f"slicer-progress-{request_id}",
             )
 
         post_task = asyncio.create_task(
             self._client.post(
-                f"{self.base_url}/slice",
+                f"{target_base}/slice",
                 files=files,
                 data=data,
                 headers=sidecar_auth_headers(),
@@ -629,22 +619,54 @@ class SlicerApiService:
                         "available" if liveness.progress_supported else "unavailable",
                     )
                     raise SlicerTimeoutError(liveness.timeout_message())
-                # Re-check at poll granularity so a progress update that lands
-                # mid-wait extends the deadline promptly.
                 done, _pending = await asyncio.wait({post_task}, timeout=min(remaining, self.progress_poll_interval))
                 if post_task in done:
                     break
         finally:
             if progress_task is not None:
                 progress_task.cancel()
-            # Await both so neither is left pending — a cancelled POST still
-            # needs its connection released back to the pool.
             await asyncio.gather(post_task, progress_task or asyncio.sleep(0), return_exceptions=True)
 
         try:
             return post_task.result()
         except httpx.RequestError as exc:
             raise SlicerApiUnavailableError(f"Slicer sidecar unreachable: {_transport_error_reason(exc)}") from exc
+
+    async def _post_slice(
+        self,
+        *,
+        files: list | dict,
+        data: dict,
+        request_id: str | None,
+        on_progress: Callable[[dict], None] | None,
+    ) -> httpx.Response:
+        """POST /slice mit Multi-Worker-Failover ueber ``default_worker_pool`` und Progress-Watchdog."""
+        from backend.app.services.slicer_worker_pool import default_worker_pool
+
+        candidates = default_worker_pool.ordered_candidates(self.base_url) or [self.base_url]
+        last_exc: SlicerApiError | None = None
+        for idx, candidate in enumerate(candidates):
+            t0 = time.monotonic()
+            try:
+                response = await self._post_slice_once(
+                    candidate,
+                    files=files,
+                    data=data,
+                    request_id=request_id,
+                    on_progress=on_progress,
+                )
+                default_worker_pool.record_success(candidate, (time.monotonic() - t0) * 1000.0)
+                return response
+            except (SlicerApiUnavailableError, SlicerTimeoutError) as exc:
+                default_worker_pool.record_failure(candidate, str(exc))
+                last_exc = exc
+                if idx + 1 < len(candidates):
+                    logger.warning("Slicer worker %s failed (%s); failing over to next worker", candidate, exc)
+                    continue
+                raise
+        if last_exc is not None:
+            raise last_exc
+        raise SlicerApiUnavailableError("No slicer worker available")
 
     async def slice_with_profiles(
         self,

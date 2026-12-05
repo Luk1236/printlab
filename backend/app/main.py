@@ -78,6 +78,7 @@ from backend.app.api.routes import (
     user_notifications,
     users,
     virtual_printers,
+    webauthn,
     webhook,
     websocket,
 )
@@ -1414,6 +1415,9 @@ PUBLIC_API_ROUTES = {
     # 2FA routes that are called BEFORE a JWT is issued (pre-auth flow)
     "/api/v1/auth/2fa/verify",  # Exchange pre_auth_token + 2FA code for JWT
     "/api/v1/auth/2fa/email/send",  # Send OTP email (pre_auth_token based)
+    # Passkey / WebAuthn authentication routes (before JWT is issued)
+    "/api/v1/auth/passkeys/login/options",
+    "/api/v1/auth/passkeys/login/verify",
     # OIDC routes that must be reachable without a JWT
     "/api/v1/auth/oidc/providers",  # Public list of enabled providers
     "/api/v1/auth/oidc/callback",  # Redirect target from OIDC provider
@@ -1587,6 +1591,10 @@ _PDF_WORKER_ASSET_RE = re.compile(r"^/assets/pdf\.worker\.min-[\w-]+\.js$")
 from backend.app.i18n.fork_messages import ForkI18nMiddleware  # noqa: E402
 
 app.add_middleware(ForkI18nMiddleware)
+
+from starlette.middleware.gzip import GZipMiddleware  # noqa: E402
+
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 @app.middleware("http")
@@ -1872,6 +1880,11 @@ async def auth_middleware(request, call_next):
     return await call_next(request)
 
 
+from backend.app.core.rate_limit_middleware import GlobalRateLimitMiddleware  # noqa: E402
+
+app.add_middleware(GlobalRateLimitMiddleware)
+
+
 @app.middleware("http")
 async def trace_id_middleware(request, call_next):
     """Stamp every HTTP request with a trace ID and echo it back.
@@ -1924,6 +1937,7 @@ async def trace_id_middleware(request, call_next):
 
 # API routes
 app.include_router(auth.router, prefix=app_settings.api_prefix)
+app.include_router(webauthn.router, prefix=app_settings.api_prefix)
 app.include_router(mfa.router, prefix=app_settings.api_prefix)
 app.include_router(bug_report.router, prefix=app_settings.api_prefix)
 app.include_router(users.router, prefix=app_settings.api_prefix)

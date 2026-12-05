@@ -5,11 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.permissions import Permission
+from backend.app.services import external_queue_dispatch
 from backend.app.services.printer_backends import registry
 from backend.app.utils.upload_limits import read_upload_limited
 
@@ -38,6 +39,53 @@ async def list_external_fleet_statuses(
     """Live-Status aller externen Drucker (Klipper, Prusa, Creality, OctoPrint) in einem Abruf."""
     printers = await registry.fetch_fleet_statuses()
     return {"printers": printers, "count": len(printers)}
+
+
+@router.get("/normalized-statuses")
+async def list_normalized_external_statuses(
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+) -> dict[str, Any]:
+    """Liefert einheitlich normalisierte Statuswerte und einsatzbereite Zielgeraete."""
+    raw_statuses = await registry.fetch_fleet_statuses()
+    normalized = [external_queue_dispatch.normalize_external_status(s) for s in raw_statuses]
+    ready_count = sum(1 for item in normalized if item["ready_for_job"])
+    return {"printers": normalized, "count": len(normalized), "ready_count": ready_count}
+
+
+@router.post("/dispatch-file")
+async def dispatch_external_print_job(
+    file: UploadFile = File(...),
+    printer_id: str | None = Form(None),
+    preferred_backend: str | None = Form(None),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+) -> dict[str, Any]:
+    """Waehlt einen freien externen Drucker (oder ``printer_id``) und startet den Druck."""
+    target_id = (printer_id or "").strip()
+    if not target_id:
+        statuses = await registry.fetch_fleet_statuses()
+        candidate = external_queue_dispatch.find_ready_external_printer(
+            statuses,
+            preferred_backend=preferred_backend,
+        )
+        if not candidate or not candidate.get("id"):
+            raise HTTPException(409, "Kein freier externer Drucker verfuegbar.")
+        target_id = str(candidate["id"])
+
+    entry = registry.get_external_printer_raw(target_id)
+    if entry is None:
+        raise HTTPException(404, "Externer Drucker nicht gefunden.")
+
+    safe_name = Path(str(file.filename or "job.gcode")).name
+    if not safe_name.lower().endswith(_ALLOWED_PRINT_SUFFIXES):
+        raise HTTPException(400, f"Dateiformat nicht unterstuetzt. Erlaubt: {', '.join(_ALLOWED_PRINT_SUFFIXES)}")
+    content = await read_upload_limited(file, _MAX_PRINT_UPLOAD_BYTES)
+    if not content:
+        raise HTTPException(400, "Die hochgeladene Druckdatei ist leer.")
+
+    result = await external_queue_dispatch.dispatch_file_to_external_printer(entry, safe_name, content)
+    if not result["dispatched"]:
+        raise HTTPException(502, f"Druckstart auf '{entry['name']}' fehlgeschlagen.")
+    return result
 
 
 @router.post("/test")

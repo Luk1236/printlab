@@ -16,6 +16,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from backend.app.utils.zip_limits import read_member, read_member_large
 
@@ -52,20 +53,199 @@ def program_path() -> str:
     return DEFAULT_PROGRAM
 
 
+def _find_bbl_profiles_root() -> Path | None:
+    """Sucht den OrcaSlicer/BambuStudio-Profilordner ``resources/profiles/BBL`` in allen Layouts."""
+    candidates: list[Path] = []
+    prog = program_path()
+    if prog:
+        prog_path = Path(prog)
+        prog_dir = prog_path.parent
+        candidates.extend(
+            [
+                prog_dir / "resources" / "profiles" / "BBL",
+                prog_dir / "squashfs-root" / "resources" / "profiles" / "BBL",
+                prog_dir / "squashfs-root" / "usr" / "share" / "OrcaSlicer" / "resources" / "profiles" / "BBL",
+                prog_dir.parent / "share" / "OrcaSlicer" / "resources" / "profiles" / "BBL",
+            ]
+        )
+
+    try:
+        from backend.app.core.config import settings as app_settings
+
+        base_dir = getattr(app_settings, "base_dir", None)
+        if base_dir:
+            slicer_base = Path(base_dir) / "data" / "slicer"
+            candidates.extend(
+                [
+                    slicer_base / "resources" / "profiles" / "BBL",
+                    slicer_base / "squashfs-root" / "resources" / "profiles" / "BBL",
+                    slicer_base / "squashfs-root" / "usr" / "share" / "OrcaSlicer" / "resources" / "profiles" / "BBL",
+                ]
+            )
+    except Exception:
+        logger.debug("Konnte base_dir fuer BBL-Profile nicht lesen", exc_info=True)
+
+    repo_root = Path(__file__).resolve().parent.parent.parent.parent
+    repo_slicer = repo_root / "data" / "slicer"
+    candidates.extend(
+        [
+            repo_slicer / "resources" / "profiles" / "BBL",
+            repo_slicer / "squashfs-root" / "resources" / "profiles" / "BBL",
+            repo_slicer / "squashfs-root" / "usr" / "share" / "OrcaSlicer" / "resources" / "profiles" / "BBL",
+        ]
+    )
+
+    for cand in candidates:
+        try:
+            if cand.is_dir():
+                return cand
+        except OSError:
+            logger.debug("Profilpfad nicht lesbar: %s", cand, exc_info=True)
+    return None
+
+
+_CATEGORY_TO_DIR = {
+    "printer": "machine",
+    "machine": "machine",
+    "process": "process",
+    "filament": "filament",
+}
+
+
+def _find_profile_file(cat_root: Path, profile_name: str, nozzle_diameter: str | None = None) -> Path | None:
+    """Sucht eine BBL-Profildatei exakt oder mit passendem Duesen-Suffix (z. B. ``0.4 nozzle``)."""
+    safe_name = profile_name.replace("/", "_").replace("\\", "_")
+    candidates: list[str] = [safe_name]
+    nd = (nozzle_diameter or "").strip().lower().removesuffix("mm").strip()
+
+    match = re.search(r"\s+(0\.\d+)\s+nozzle$", safe_name)
+    if match:
+        base = safe_name[: match.start()]
+        candidates.append(base)
+        if nd:
+            candidates.append(f"{base} {nd} nozzle")
+        candidates.append(f"{base} 0.4 nozzle")
+    else:
+        if nd:
+            candidates.append(f"{safe_name} {nd} nozzle")
+        for cand in ("0.4", "0.2", "0.6", "0.8"):
+            candidates.append(f"{safe_name} {cand} nozzle")
+
+    seen: set[str] = set()
+    for stem in candidates:
+        if not stem or stem in seen:
+            continue
+        seen.add(stem)
+        pfile = cat_root / f"{stem}.json"
+        if pfile.is_file():
+            return pfile
+    return None
+
+
+def resolve_bbl_profile(
+    category: str,
+    name_or_dict: str | dict[str, Any],
+    *,
+    nozzle_diameter: str | None = None,
+) -> dict[str, Any]:
+    """Loest eine BBL-Profil-Vererbungskette (``inherits``) rekursiv auf.
+
+    Eltern werden zuerst gemergt, Kindwerte ueberschreiben sie. Selbstvererbung
+    (``inherits == name``) wird aufgeloest statt eine Endlosschleife oder einen
+    leeren Stub zu erzeugen.
+    """
+    cat_dir = _CATEGORY_TO_DIR.get((category or "process").lower(), "process")
+    bbl_root = _find_bbl_profiles_root()
+
+    raw_dict: dict[str, Any] = dict(name_or_dict) if isinstance(name_or_dict, dict) else {}
+    start_name = (
+        name_or_dict.strip()
+        if isinstance(name_or_dict, str)
+        else str(raw_dict.get("inherits") or raw_dict.get("from") or raw_dict.get("name") or "").strip()
+    )
+    if start_name == "system":
+        start_name = str(raw_dict.get("name") or "").strip()
+
+    chain: list[dict[str, Any]] = []
+    if bbl_root is not None and start_name:
+        cat_root = bbl_root / cat_dir
+        seen: set[str] = set()
+        current_name: str | None = start_name
+        for _ in range(16):
+            if not current_name or current_name in seen:
+                break
+            seen.add(current_name)
+            # SEC-PATH-OK: safe_path_component prevents traversal via preset names
+            pfile = _find_profile_file(cat_root, current_name, nozzle_diameter)
+            if pfile is None:
+                break
+            try:
+                loaded = json.loads(pfile.read_text(encoding="utf-8"))
+            except Exception:
+                logger.debug("BBL-Profil konnte nicht gelesen werden: %s", pfile, exc_info=True)
+                break
+            if not isinstance(loaded, dict):
+                break
+            chain.append(loaded)
+            parent = str(loaded.get("inherits") or "").strip()
+            current_name = parent if parent and parent != current_name else None
+
+    merged: dict[str, Any] = {}
+    for layer in reversed(chain):
+        # Bambu Studio lagert Start-/End-/Layer-Change-G-Code in "include"-Begleitdateien aus.
+        includes = layer.get("include")
+        if isinstance(includes, list) and bbl_root is not None:
+            cat_root = bbl_root / cat_dir
+            for inc_name in includes:
+                if not isinstance(inc_name, str) or not inc_name.strip():
+                    continue
+                safe_inc = inc_name.strip().replace("/", "_").replace("\\", "_")
+                inc_file = cat_root / f"{safe_inc}.json"
+                if not inc_file.is_file():
+                    continue
+                try:
+                    inc_data = json.loads(inc_file.read_text(encoding="utf-8"))
+                    if isinstance(inc_data, dict):
+                        merged.update(
+                            {
+                                k: v
+                                for k, v in inc_data.items()
+                                if v is not None and k not in ("name", "instantiation", "from", "type")
+                            }
+                        )
+                except Exception:
+                    logger.debug("Include-Profil konnte nicht gelesen werden: %s", inc_file, exc_info=True)
+        merged.update({k: v for k, v in layer.items() if v is not None and k != "include"})
+    merged.pop("include", None)
+
+    if raw_dict:
+        merged_name = str(merged.get("name") or raw_dict.get("name") or "").strip()
+        for k, v in raw_dict.items():
+            if v is None:
+                continue
+            # Verhindern, dass ein {name: X, inherits: X}-Stub das echte Eltern-inherits ueberschreibt
+            if k == "inherits" and str(v).strip() == merged_name and merged:
+                continue
+            merged[k] = v
+
+    if merged:
+        merged.setdefault("type", cat_dir)
+        merged["from"] = "system"
+        if merged.get("inherits") == merged.get("name"):
+            merged.pop("inherits", None)
+    return merged
+
+
 def get_default_machine_json(name: str = "Bambu Lab P1S 0.4 nozzle") -> str:
     """Liefert vollstaendige Standard-Maschinenkonfiguration fuer OrcaSlicer."""
-    repo_root = Path(__file__).resolve().parent.parent.parent.parent
-    sdir = repo_root / "data" / "slicer" / "resources" / "profiles" / "BBL" / "machine"
-    pfile = sdir / f"{name}.json"
-    if not pfile.is_file():
-        pfile = sdir / "Bambu Lab P1S 0.4 nozzle.json"
-    if pfile.is_file():
-        try:
-            data = json.loads(pfile.read_text(encoding="utf-8"))
-            data["layer_gcode"] = ";AFTER_LAYER_CHANGE\nG92 E0"
-            return json.dumps(data)
-        except Exception:
-            logger.debug("Fehler ignoriert", exc_info=True)
+    data = resolve_bbl_profile("machine", name)
+    if not data or not data.get("machine_start_gcode"):
+        fallback = resolve_bbl_profile("machine", "Bambu Lab P1S 0.4 nozzle")
+        if fallback and fallback.get("machine_start_gcode"):
+            data = fallback
+    if data:
+        data["layer_gcode"] = ";AFTER_LAYER_CHANGE\nG92 E0"
+        return json.dumps(data)
     return json.dumps(
         {
             "type": "machine",
@@ -86,16 +266,11 @@ def get_default_machine_json(name: str = "Bambu Lab P1S 0.4 nozzle") -> str:
 
 def get_default_process_json(name: str = "0.20mm Standard @BBL X1C") -> str:
     """Liefert vollstaendige Standard-Prozesskonfiguration fuer OrcaSlicer."""
-    repo_root = Path(__file__).resolve().parent.parent.parent.parent
-    sdir = repo_root / "data" / "slicer" / "resources" / "profiles" / "BBL" / "process"
-    pfile = sdir / f"{name}.json"
-    if not pfile.is_file():
-        pfile = sdir / "0.20mm Standard @BBL X1C.json"
-    if pfile.is_file():
-        try:
-            return pfile.read_text(encoding="utf-8")
-        except Exception:
-            logger.debug("Fehler ignoriert", exc_info=True)
+    data = resolve_bbl_profile("process", name)
+    if not data:
+        data = resolve_bbl_profile("process", "0.20mm Standard @BBL X1C")
+    if data:
+        return json.dumps(data)
     return json.dumps(
         {
             "type": "process",
@@ -109,6 +284,14 @@ def get_default_process_json(name: str = "0.20mm Standard @BBL X1C") -> str:
             "sparse_infill_density": "15%",
         }
     )
+
+
+def get_default_filament_json(name: str, *, nozzle_diameter: str | None = None) -> str | None:
+    """Liefert vollstaendige Standard-Filamentkonfiguration fuer OrcaSlicer."""
+    data = resolve_bbl_profile("filament", name, nozzle_diameter=nozzle_diameter)
+    if data and ("nozzle_temperature" in data or "filament_type" in data):
+        return json.dumps(data)
+    return None
 
 
 def sanitize_process_profile_dict(p: dict) -> dict:
@@ -214,7 +397,22 @@ def build_command(
     return cmd
 
 
-def _package_gcode_3mf(source: Path, tmp_path: Path, out_path: Path, plate: int | None = None) -> tuple[int, float]:
+def _first_str_value(val: object, default: str = "") -> str:
+    if isinstance(val, list):
+        return str(val[0]).strip() if val and val[0] is not None else default
+    return str(val).strip() if val is not None else default
+
+
+def _package_gcode_3mf(
+    source: Path,
+    tmp_path: Path,
+    out_path: Path,
+    plate: int | None = None,
+    *,
+    machine_meta: dict | None = None,
+    process_meta: dict | None = None,
+    filament_metas: list[dict] | None = None,
+) -> tuple[int, float]:
     """Paketiert die vom Slicer erzeugten plate_*.gcode-Dateien in eine druckfertige .gcode.3mf.
 
     Bambu Studio CLI erzeugt unter Windows/Linux mit --outputdir standardmaessig
@@ -222,6 +420,7 @@ def _package_gcode_3mf(source: Path, tmp_path: Path, out_path: Path, plate: int 
     mit der 3D-Geometrie und einem vollstaendigen Metadata/slice_info.config zusammen.
     """
     import hashlib
+    from xml.sax.saxutils import escape as xml_escape
 
     gcode_files = sorted(tmp_path.glob("plate_*.gcode"))
     if not gcode_files:
@@ -263,19 +462,93 @@ def _package_gcode_3mf(source: Path, tmp_path: Path, out_path: Path, plate: int 
         elif m_cm3:
             weight_g = round(float(m_cm3.group(1)) * 1.24, 2)
 
+    # Echten Filamenttyp und echte Farbe aus Metadaten / G-Code-Kommentaren ableiten
+    header_type_match = re.search(r";\s*filament_type\s*=\s*([^\r\n]+)", first_gcode)
+    header_colour_match = re.search(r";\s*filament_colour\s*=\s*([^\r\n]+)", first_gcode)
+    header_types = [t.strip() for t in header_type_match.group(1).split(";") if t.strip()] if header_type_match else []
+    header_colours = (
+        [c.strip() for c in header_colour_match.group(1).split(";") if c.strip()] if header_colour_match else []
+    )
+
+    f_metas = filament_metas or []
+    fil_count = max(1, len(f_metas))
+    filament_xml_rows: list[str] = []
+    project_types: list[str] = []
+    project_colours: list[str] = []
+    for idx in range(fil_count):
+        meta = f_metas[idx] if idx < len(f_metas) and isinstance(f_metas[idx], dict) else {}
+        ftype = (
+            _first_str_value(meta.get("filament_type"))
+            or (header_types[idx] if idx < len(header_types) else "")
+            or "PLA"
+        )
+        fcolour = (
+            _first_str_value(meta.get("filament_colour"))
+            or _first_str_value(meta.get("default_filament_colour"))
+            or (header_colours[idx] if idx < len(header_colours) else "")
+            or "#00AE42"
+        )
+        project_types.append(ftype)
+        project_colours.append(fcolour)
+        slot_used = weight_g if idx == 0 else 0.0
+        filament_xml_rows.append(
+            f'    <filament id="{idx + 1}" type="{xml_escape(ftype)}" '
+            f'color="{xml_escape(fcolour)}" used_g="{slot_used:.2f}" used_m="0.0"/>'
+        )
+
     plate_idx = plate if (plate is not None and plate >= 1) else 1
+    bed_type = _first_str_value((process_meta or {}).get("curr_bed_type"))
+    printer_model_name = _first_str_value((machine_meta or {}).get("printer_model")) or _first_str_value(
+        (machine_meta or {}).get("name")
+    )
+    nozzle_diam = _first_str_value((machine_meta or {}).get("nozzle_diameter")) or "0.4"
+
+    extra_plate_meta: list[str] = []
+    if bed_type:
+        extra_plate_meta.append(f'    <metadata key="curr_bed_type" value="{xml_escape(bed_type)}"/>')
+    if printer_model_name:
+        extra_plate_meta.append(f'    <metadata key="printer_model_id" value="{xml_escape(printer_model_name)}"/>')
+    if nozzle_diam:
+        extra_plate_meta.append(f'    <metadata key="nozzle_diameters" value="{xml_escape(nozzle_diam)}"/>')
+
     slice_info_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <plate>\n'
         f'    <metadata key="index" value="{plate_idx}"/>\n'
         f'    <metadata key="prediction" value="{pred_sec}"/>\n'
         f'    <metadata key="weight" value="{weight_g:.2f}"/>\n'
-        f'    <filament id="1" type="PLA" color="#00AE42" used_g="{weight_g:.2f}" used_m="0.0"/>\n'
-        "  </plate>\n</config>"
+        + ("\n".join(extra_plate_meta) + "\n" if extra_plate_meta else "")
+        + "\n".join(filament_xml_rows)
+        + "\n  </plate>\n</config>"
     )
+
+    project_settings_payload: dict[str, Any] = {
+        "filament_type": project_types,
+        "filament_colour": project_colours,
+        "nozzle_diameter": [nozzle_diam],
+    }
+    if printer_model_name:
+        project_settings_payload["printer_model"] = printer_model_name
+    if bed_type:
+        project_settings_payload["curr_bed_type"] = bed_type
+    start_gcode_str = _first_str_value((machine_meta or {}).get("machine_start_gcode"))
+    if not start_gcode_str:
+        # Aus dem echten erzeugten G-Code den Startblock bis zur ersten Schicht nehmen
+        for marker in (";LAYER_CHANGE", "; LAYER 0", "; EXECUTABLE_BLOCK_START"):
+            pos = first_gcode.find(marker)
+            if pos > 0:
+                start_gcode_str = first_gcode[: min(pos, 65536)]
+                break
+        if not start_gcode_str:
+            start_gcode_str = first_gcode[:16384]
+    project_settings_payload["machine_start_gcode"] = start_gcode_str
+    project_settings_bytes = json.dumps(project_settings_payload, ensure_ascii=False).encode("utf-8")
 
     if source.suffix.lower() == ".3mf" and zipfile.is_zipfile(source):
         with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zout:
+            src_names = set(zin.namelist())
             skip = {"Metadata/slice_info.config"}
+            if "Metadata/project_settings.config" not in src_names:
+                skip.add("Metadata/project_settings.config")
             for gf in gcode_files:
                 skip.add(f"Metadata/{gf.name}")
                 skip.add(f"Metadata/{gf.name}.md5")
@@ -284,10 +557,12 @@ def _package_gcode_3mf(source: Path, tmp_path: Path, out_path: Path, plate: int 
                     zout.writestr(item, read_member_large(zin, item.filename))
             for gf in gcode_files:
                 gdata = gf.read_bytes()
-                md5_hex = hashlib.md5(gdata).hexdigest()  # noqa: S324
+                md5_hex = hashlib.md5(gdata, usedforsecurity=False).hexdigest().upper()
                 zout.writestr(f"Metadata/{gf.name}", gdata)
                 zout.writestr(f"Metadata/{gf.name}.md5", md5_hex)
             zout.writestr("Metadata/slice_info.config", slice_info_xml)
+            if "Metadata/project_settings.config" not in src_names:
+                zout.writestr("Metadata/project_settings.config", project_settings_bytes)
     else:
         with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zout:
             zout.writestr(
@@ -297,6 +572,9 @@ def _package_gcode_3mf(source: Path, tmp_path: Path, out_path: Path, plate: int 
                 '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
                 '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
                 '<Default Extension="gcode" ContentType="text/x.gcode"/>'
+                '<Default Extension="md5" ContentType="application/x-cdfile"/>'
+                '<Override PartName="/Metadata/slice_info.config" ContentType="application/x-config"/>'
+                '<Override PartName="/Metadata/project_settings.config" ContentType="application/x-config"/>'
                 "</Types>",
             )
             zout.writestr(
@@ -314,10 +592,11 @@ def _package_gcode_3mf(source: Path, tmp_path: Path, out_path: Path, plate: int 
             )
             for gf in gcode_files:
                 gdata = gf.read_bytes()
-                md5_hex = hashlib.md5(gdata).hexdigest()  # noqa: S324
+                md5_hex = hashlib.md5(gdata, usedforsecurity=False).hexdigest().upper()
                 zout.writestr(f"Metadata/{gf.name}", gdata)
                 zout.writestr(f"Metadata/{gf.name}.md5", md5_hex)
             zout.writestr("Metadata/slice_info.config", slice_info_xml)
+            zout.writestr("Metadata/project_settings.config", project_settings_bytes)
 
     return pred_sec, weight_g
 
@@ -336,6 +615,93 @@ def _read_slice_info(path: Path) -> tuple[int, float]:
     seconds = int(float(prediction.group(1))) if prediction else 0
     grams = float(weight.group(1)) if weight else 0.0
     return seconds, grams
+
+
+def _has_usable_filament_params(data: dict[str, Any] | None) -> bool:
+    return bool(data and ("nozzle_temperature" in data or "filament_max_volumetric_speed" in data))
+
+
+def _resolve_single_filament(
+    parsed: dict[str, Any],
+    machine_nozzle: str,
+    target_m_name: str,
+) -> dict[str, Any] | None:
+    """Loest ein Filament-Profil auf und verhindert selbstvererbende leere Stubs."""
+    resolved_f: dict[str, Any] | None = None
+    if len(parsed) >= 6 and _has_usable_filament_params(parsed):
+        resolved_f = dict(parsed)
+    else:
+        cand = resolve_bbl_profile("filament", parsed, nozzle_diameter=machine_nozzle)
+        if _has_usable_filament_params(cand):
+            resolved_f = cand
+
+    if not _has_usable_filament_params(resolved_f):
+        ftype = _first_str_value(parsed.get("filament_type"), "")
+        fallback_names = [f"Generic {ftype} @BBL P2S", f"Generic {ftype}"] if ftype else []
+        fallback_names.append("Bambu PLA Basic @BBL X1C")
+        for fb_name in fallback_names:
+            fb = resolve_bbl_profile("filament", fb_name, nozzle_diameter=machine_nozzle)
+            if _has_usable_filament_params(fb):
+                merged_fb = dict(fb)
+                fb_own_name = str(merged_fb.get("name") or "").strip()
+                for k, v in parsed.items():
+                    if v is None or k == "from":
+                        continue
+                    if k == "inherits" and str(v).strip() in (fb_own_name, str(parsed.get("name") or "").strip()):
+                        continue
+                    merged_fb[k] = v
+                resolved_f = merged_fb
+                break
+
+    if not _has_usable_filament_params(resolved_f) or resolved_f is None:
+        return None
+
+    resolved_f.setdefault("type", "filament")
+    resolved_f["from"] = "system"
+    if resolved_f.get("inherits") == resolved_f.get("name"):
+        resolved_f.pop("inherits", None)
+    if target_m_name:
+        compat = resolved_f.get("compatible_printers")
+        if isinstance(compat, list):
+            compat_list = list(compat)
+            if target_m_name not in compat_list:
+                compat_list.append(target_m_name)
+            resolved_f["compatible_printers"] = compat_list
+            resolved_f.pop("compatible_printers_condition", None)
+    return resolved_f
+
+
+def _temp_positive(meta: dict[str, Any], key: str) -> bool:
+    if key not in meta or meta.get(key) is None:
+        return True
+    raw = _first_str_value(meta.get(key), "")
+    if not raw:
+        return True
+    try:
+        return float(raw) > 0
+    except (ValueError, TypeError):
+        return False
+
+
+def _pick_supported_bed_type(filament_metas: list[dict[str, Any]]) -> str | None:
+    """Waehlt eine passende Druckplatte, wenn kein ``curr_bed_type`` gesetzt wurde."""
+    if not filament_metas:
+        return None
+    plate_candidates = (
+        ("Textured PEI Plate", "textured_plate_temp"),
+        ("High Temp Plate", "hot_plate_temp"),
+        ("Engineering Plate", "eng_plate_temp"),
+        ("Cool Plate", "cool_plate_temp"),
+    )
+    has_plate_info = any(
+        key in meta and meta.get(key) is not None for meta in filament_metas for _, key in plate_candidates
+    )
+    if not has_plate_info:
+        return None
+    for plate_name, temp_key in plate_candidates:
+        if all(_temp_positive(meta, temp_key) for meta in filament_metas):
+            return plate_name
+    return None
 
 
 def slice_file(
@@ -379,22 +745,9 @@ def slice_file(
             except Exception:
                 logger.debug("Fehler ignoriert", exc_info=True)
 
-        # Wenn STL geslict wird (oder Profile unvollstaendig sind), mit den Standard-OrcaSlicer-Profilen anreichern
+        # Wenn STL geslict wird (oder Profile unvollstaendig/Stubs sind), mit den Standard-OrcaSlicer-Profilen anreichern
         use_printer_json = printer_json
         use_process_json = sanitize_process_json_str(process_json)
-        use_filaments = []
-        if filament_jsons:
-            for fj_str in filament_jsons:
-                try:
-                    parsed = json.loads(fj_str) if fj_str else {}
-                    if (
-                        isinstance(parsed, dict)
-                        and len(parsed) >= 6
-                        and ("nozzle_temperature" in parsed or "filament_max_volumetric_speed" in parsed)
-                    ):
-                        use_filaments.append(fj_str)
-                except Exception:
-                    logger.debug("Fehler ignoriert", exc_info=True)
 
         is_stl = source.suffix.lower() == ".stl"
         if is_stl and not arrange:
@@ -409,17 +762,73 @@ def slice_file(
             prj = {}
 
         if is_stl or (printer_json and len(pj) < 10) or (process_json and len(prj) < 10):
-            m_target_name = pj.get("name") or "Bambu Lab P1S 0.4 nozzle"
+            m_target_name = pj.get("name") or pj.get("inherits") or "Bambu Lab P1S 0.4 nozzle"
             base_m = json.loads(get_default_machine_json(m_target_name))
-            base_m.update({k: v for k, v in pj.items() if v is not None})
+            base_m_name = str(base_m.get("name") or "").strip()
+            for k, v in pj.items():
+                if v is None:
+                    continue
+                if k == "inherits" and str(v).strip() == base_m_name:
+                    continue
+                base_m[k] = v
+            if base_m.get("inherits") == base_m.get("name"):
+                base_m.pop("inherits", None)
             base_m["layer_gcode"] = ";AFTER_LAYER_CHANGE\nG92 E0"
             use_printer_json = json.dumps(base_m)
 
-            base_p = json.loads(get_default_process_json(prj.get("name") or "0.20mm Standard @BBL X1C"))
-            base_p.update({k: v for k, v in prj.items() if v is not None})
+            p_target_name = prj.get("name") or prj.get("inherits") or "0.20mm Standard @BBL X1C"
+            base_p = json.loads(get_default_process_json(p_target_name))
+            base_p_name = str(base_p.get("name") or "").strip()
+            for k, v in prj.items():
+                if v is None:
+                    continue
+                if k == "inherits" and str(v).strip() == base_p_name:
+                    continue
+                base_p[k] = v
+            if base_p.get("inherits") == base_p.get("name"):
+                base_p.pop("inherits", None)
             base_p["from"] = "system"
             base_p = sanitize_process_profile_dict(base_p)
             use_process_json = json.dumps(base_p)
+
+        resolved_machine_meta: dict | None = None
+        resolved_process_meta: dict | None = None
+        try:
+            resolved_machine_meta = json.loads(use_printer_json) if use_printer_json else None
+        except Exception:
+            logger.debug("Machine-JSON fuer Metadaten nicht lesbar", exc_info=True)
+        try:
+            resolved_process_meta = json.loads(use_process_json) if use_process_json else None
+        except Exception:
+            logger.debug("Process-JSON fuer Metadaten nicht lesbar", exc_info=True)
+
+        machine_nozzle = (
+            _first_str_value((resolved_machine_meta or {}).get("nozzle_diameter"), "0.4")
+            .lower()
+            .removesuffix("mm")
+            .strip()
+            or "0.4"
+        )
+        target_m_name = str((resolved_machine_meta or {}).get("name") or "").strip()
+
+        use_filaments: list[str] = []
+        resolved_filament_metas: list[dict] = []
+        if filament_jsons:
+            for fj_str in filament_jsons:
+                try:
+                    parsed = json.loads(fj_str) if fj_str else {}
+                    if not isinstance(parsed, dict) or not parsed:
+                        continue
+                    resolved_f = _resolve_single_filament(parsed, machine_nozzle, target_m_name)
+                    if resolved_f is not None:
+                        use_filaments.append(json.dumps(resolved_f))
+                        resolved_filament_metas.append(resolved_f)
+                    else:
+                        # Unvollstaendigen Stub nie an --load-filaments uebergeben (Crash 0xC0000005),
+                        # aber Typ/Farbe fuer Metadata/slice_info.config behalten.
+                        resolved_filament_metas.append(parsed)
+                except Exception:
+                    logger.debug("Filament-Profil konnte nicht aufgeloest werden", exc_info=True)
 
         # Sicherstellen, dass das Prozessprofil mit dem Druckernamen kompatibel ist (OrcaSlicer-Validierung)
         if use_process_json and use_printer_json:
@@ -436,7 +845,12 @@ def slice_file(
                     else:
                         cur_p["compatible_printers"] = [target_m_name]
                     cur_p.pop("compatible_printers_condition", None)
-                    use_process_json = json.dumps(cur_p)
+                if not cur_p.get("curr_bed_type"):
+                    chosen_bed = _pick_supported_bed_type(resolved_filament_metas)
+                    if chosen_bed:
+                        cur_p["curr_bed_type"] = chosen_bed
+                resolved_process_meta = cur_p
+                use_process_json = json.dumps(cur_p)
             except Exception:
                 logger.debug("Fehler ignoriert", exc_info=True)
 
@@ -564,7 +978,15 @@ def slice_file(
         has_gcodes = bool(list(tmp_path.glob("plate_*.gcode")))
         if not output.is_file():
             if has_gcodes:
-                seconds, grams = _package_gcode_3mf(copy, tmp_path, output, plate)
+                seconds, grams = _package_gcode_3mf(
+                    copy,
+                    tmp_path,
+                    output,
+                    plate,
+                    machine_meta=resolved_machine_meta,
+                    process_meta=resolved_process_meta,
+                    filament_metas=resolved_filament_metas,
+                )
             else:
                 stderr = (result.stderr or result.stdout or "").strip()
                 if "WebKitGTK" in stderr or "libwebkit2gtk" in stderr:

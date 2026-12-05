@@ -12,7 +12,7 @@ on:
 # Uses PR author instead of triggering actor so rebasing by owner doesn't skip CI
 
 env:
-  PYTHON_VERSION: '3.11'
+  PYTHON_VERSION: '3.13'
   NODE_VERSION: '22'
 
 # Cancel in-progress runs for the same branch

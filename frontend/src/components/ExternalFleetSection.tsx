@@ -140,7 +140,51 @@ export function ExternalFleetSection() {
     }
   };
 
+  const normalizedQuery = useQuery<{ printers: Array<{ id: string; ready_for_job: boolean }>; count: number; ready_count: number }>({
+    queryKey: ['external-printers-normalized'],
+    queryFn: () => request('/external-printers/normalized-statuses'),
+    refetchInterval: 10000,
+    staleTime: 5000,
+  });
+
+  const autoDispatchRef = useRef<HTMLInputElement>(null);
+
+  const handleAutoDispatchSelected = async (file: File) => {
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const headers: Record<string, string> = {};
+      const token = getAuthToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${API_BASE}/external-printers/dispatch-file`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      showToast(
+        isDe
+          ? `Auto-Dispatch gestartet auf ${data.printer_name || 'Drucker'}: ${file.name}`
+          : `Auto-dispatched to ${data.printer_name || 'printer'}: ${file.name}`,
+        'success',
+      );
+      queryClient.invalidateQueries({ queryKey: ['external-printers-fleet'] });
+      queryClient.invalidateQueries({ queryKey: ['external-printers-normalized'] });
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Auto-Dispatch fehlgeschlagen', 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const printers = fleetQuery.data?.printers ?? [];
+  const readyCount = normalizedQuery.data?.ready_count ?? 0;
 
   return (
     <section className="mt-6 space-y-3" aria-label={isDe ? 'Gemischte Druckerflotte' : 'Mixed Printer Fleet'}>
@@ -152,6 +196,17 @@ export function ExternalFleetSection() {
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) handlePrintFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={autoDispatchRef}
+        type="file"
+        accept=".gcode,.bgcode,.gco,.3mf"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleAutoDispatchSelected(f);
           e.target.value = '';
         }}
       />
@@ -168,11 +223,24 @@ export function ExternalFleetSection() {
               {printers.length}
             </span>
           )}
+          {readyCount > 0 && (
+            <span className="text-xs px-2 py-0.5 rounded-full bg-bambu-green/20 text-bambu-green">
+              {readyCount} {isDe ? 'frei' : 'ready'}
+            </span>
+          )}
         </div>
-        <Button size="sm" variant="secondary" onClick={() => setShowAdd(true)}>
-          <Plus className="w-4 h-4" />
-          {isDe ? 'Fremddrucker verbinden' : 'Add external printer'}
-        </Button>
+        <div className="flex items-center gap-2">
+          {readyCount > 0 && (
+            <Button size="sm" variant="primary" disabled={uploading} onClick={() => autoDispatchRef.current?.click()}>
+              <Play className="w-3.5 h-3.5" />
+              Auto-Dispatch
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" onClick={() => setShowAdd(true)}>
+            <Plus className="w-4 h-4" />
+            {isDe ? 'Fremddrucker verbinden' : 'Add external printer'}
+          </Button>
+        </div>
       </div>
 
       {printers.length > 0 && (

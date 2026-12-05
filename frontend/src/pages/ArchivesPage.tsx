@@ -76,6 +76,7 @@ import { assignableProjects } from '../utils/projectTree';
 import { verdictSourceKey } from '../utils/verdictSource';
 import { usePageFileDrop } from '../hooks/usePageFileDrop';
 import { useUrlSearchTerm } from '../hooks/useUrlSearchTerm';
+import { useVirtualList } from '../hooks/useVirtualList';
 import type { Archive, PrintLogEntry, ProjectListItem } from '../api/client';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
@@ -2399,6 +2400,12 @@ export function ArchivesPage() {
     ? filteredArchives
     : filteredArchives?.slice(pageIndex * effectivePageSize, (pageIndex + 1) * effectivePageSize);
 
+  const archiveListVirtual = useVirtualList({
+    itemCount: paginatedArchives?.length ?? 0,
+    itemHeight: 72,
+    threshold: 60,
+  });
+
   // Jump to the page containing the highlighted archive
   useEffect(() => {
     if (highlightedArchiveId && filteredArchives && !showAll) {
@@ -3116,22 +3123,36 @@ export function ArchivesPage() {
                 <div className="col-span-2 text-right">Actions</div>
               </div>
               {/* List Items */}
-              {paginatedArchives?.map((archive) => (
-                <ArchiveListRow
-                  key={archive.id}
-                  archive={archive}
-                  printerName={archive.printer_id ? printerMap.get(archive.printer_id) || 'Unknown' : (archive.sliced_for_model || 'No Printer')}
-                  isSelected={selectedIds.has(archive.id)}
-                  onSelect={toggleSelect}
-                  selectionMode={selectionMode}
-                  projects={projects}
-                  isHighlighted={archive.id === highlightedArchiveId}
-                  preferredSlicer={preferredSlicer}
-                  useSlicerApi={useSlicerApi}
-                  t={t}
-                  onNavigateToArchive={handleNavigateToArchive}
-                />
-              ))}
+              <div
+                ref={archiveListVirtual.containerRef}
+                className={archiveListVirtual.isVirtualized ? 'max-h-[70vh] overflow-y-auto divide-y divide-bambu-dark-tertiary' : 'divide-y divide-bambu-dark-tertiary'}
+              >
+                {archiveListVirtual.paddingTop > 0 && (
+                  <div style={{ height: `${archiveListVirtual.paddingTop}px` }} aria-hidden="true" />
+                )}
+                {(archiveListVirtual.isVirtualized
+                  ? paginatedArchives?.slice(archiveListVirtual.startIndex, archiveListVirtual.endIndex)
+                  : paginatedArchives
+                )?.map((archive) => (
+                  <ArchiveListRow
+                    key={archive.id}
+                    archive={archive}
+                    printerName={archive.printer_id ? printerMap.get(archive.printer_id) || 'Unknown' : (archive.sliced_for_model || 'No Printer')}
+                    isSelected={selectedIds.has(archive.id)}
+                    onSelect={toggleSelect}
+                    selectionMode={selectionMode}
+                    projects={projects}
+                    isHighlighted={archive.id === highlightedArchiveId}
+                    preferredSlicer={preferredSlicer}
+                    useSlicerApi={useSlicerApi}
+                    t={t}
+                    onNavigateToArchive={handleNavigateToArchive}
+                  />
+                ))}
+                {archiveListVirtual.paddingBottom > 0 && (
+                  <div style={{ height: `${archiveListVirtual.paddingBottom}px` }} aria-hidden="true" />
+                )}
+              </div>
             </div>
           </Card>
           <ArchivePaginationBar

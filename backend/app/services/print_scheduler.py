@@ -555,7 +555,15 @@ class PrintScheduler(AvailabilityMixin, PreheatMixin, DryingMixin, WatchdogMixin
         Returns True if this pass dispatched at least one item, so the caller
         can loop again quickly instead of sleeping the full interval (#2555).
         """
-        return await QueuePass(self).run()
+        from backend.app.services.scheduler.external_dispatch import dispatch_external_queue_items
+
+        bambu_dispatched = await QueuePass(self).run()
+        ext_dispatched = 0
+        try:
+            ext_dispatched = await dispatch_external_queue_items(async_session)
+        except Exception:
+            logger.debug("External queue dispatch pass skipped due to error", exc_info=True)
+        return bool(bambu_dispatched or ext_dispatched > 0)
 
     def _launch_uploads(self, item_ids: list[int], item_printers: dict[int, int | None], limit: int) -> None:
         """Launch selected uploads as a refillable pool, capped at ``limit`` (#2602).

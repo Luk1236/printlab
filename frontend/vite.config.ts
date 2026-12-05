@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -49,6 +49,25 @@ function pdfjsRuntimeAssets(): Plugin {
   }
 }
 
+/** Automatischer Cache-Versions-Stempel in static/sw.js je Build. */
+function stampServiceWorkerVersion(): Plugin {
+  const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14)
+  return {
+    name: 'bambuddy:sw-version-stamp',
+    closeBundle() {
+      const swPath = path.resolve(__dirname, '../static/sw.js')
+      if (!existsSync(swPath)) return
+      const orig = readFileSync(swPath, 'utf-8')
+      const updated = orig
+        .replace(/const CACHE_NAME = 'printlab-[^']+'/, `const CACHE_NAME = 'printlab-v${stamp}'`)
+        .replace(/const STATIC_CACHE = 'printlab-static-[^']+'/, `const STATIC_CACHE = 'printlab-static-v${stamp}'`)
+      if (updated !== orig) {
+        writeFileSync(swPath, updated, 'utf-8')
+      }
+    },
+  }
+}
+
 export default defineConfig({
   // Default base ('/') emits absolute asset URLs (/assets/...). Required so
   // deep SPA routes (camera popup at /camera/<id>, /projects/<id>, kiosk
@@ -59,7 +78,7 @@ export default defineConfig({
   // fix for subpath reverse proxies (#1195, wontfix) is reverted — that
   // audience uses NPM + Cloudflare Tunnel at a real domain per the
   // documented workaround, which doesn't depend on this setting.
-  plugins: [react(), pdfjsRuntimeAssets()],
+  plugins: [react(), pdfjsRuntimeAssets(), stampServiceWorkerVersion()],
   // In-browser slicing (three-slicer, 0.4.4): the kernel runs in an ES-module
   // worker and chunks it dynamically imports must survive the build — the
   // classic `new Worker(new URL('./slicer.worker.js', import.meta.url))`

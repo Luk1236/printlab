@@ -27,6 +27,7 @@ import { BulkEditSpoolsModal } from '../components/BulkEditSpoolsModal';
 import { SpoolPresetMatchControl } from '../components/SpoolPresetMatchControl';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useVirtualList } from '../hooks/useVirtualList';
 import { colorSortKey, resolveSpoolColorName } from '../utils/colors';
 import { useColorCatalogVersion } from '../hooks/useColorCatalogVersion';
 import { getCurrencySymbol } from '../utils/currency';
@@ -1524,6 +1525,12 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
   const pagedItems = showAll
     ? displayItems
     : displayItems.slice(safePageIndex * effectivePageSize, (safePageIndex + 1) * effectivePageSize);
+
+  const inventoryTableVirtual = useVirtualList({
+    itemCount: pagedItems.length,
+    itemHeight: 56,
+    threshold: 60,
+  });
   const toggleGroupSimilar = () => {
     const next = !groupSimilar;
     setGroupSimilar(next);
@@ -2289,7 +2296,10 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
         /* Table view */
         pagedItems.length > 0 ? (
           <div className="bg-bambu-dark-secondary rounded-lg overflow-hidden border border-bambu-dark-tertiary">
-            <div className="overflow-x-auto">
+            <div
+              ref={inventoryTableVirtual.containerRef}
+              className={inventoryTableVirtual.isVirtualized ? 'overflow-x-auto overflow-y-auto max-h-[70vh]' : 'overflow-x-auto'}
+            >
               <table className="w-full">
                 <thead>
                   <tr className="border-b border-bambu-dark-tertiary bg-bambu-dark-tertiary/30">
@@ -2349,7 +2359,15 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
                   </tr>
                 </thead>
                 <tbody>
-                  {pagedItems.map((item) => {
+                  {inventoryTableVirtual.paddingTop > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={99} style={{ height: `${inventoryTableVirtual.paddingTop}px` }} />
+                    </tr>
+                  )}
+                  {(inventoryTableVirtual.isVirtualized
+                    ? pagedItems.slice(inventoryTableVirtual.startIndex, inventoryTableVirtual.endIndex)
+                    : pagedItems
+                  ).map((item) => {
                     if (item.type === 'group') {
                       const { key, spools: groupSpools } = item;
                       const isExpanded = expandedGroups.has(key);
@@ -2435,6 +2453,11 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
                       />
                     );
                   })}
+                  {inventoryTableVirtual.paddingBottom > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={99} style={{ height: `${inventoryTableVirtual.paddingBottom}px` }} />
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

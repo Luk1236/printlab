@@ -712,6 +712,8 @@ export interface BrowserSliceIntakeBody {
   filament_breakdown?: Array<{ tool: number; used_g: number; type: string; color: string }>;
   bed_type?: string | null;
   output_name?: string | null;
+  printer_model?: string | null;
+  nozzle_diameter?: number | null;
 }
 export interface SliceResultResponse {
   library_file_id: number;

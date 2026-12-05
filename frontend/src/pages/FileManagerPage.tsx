@@ -81,6 +81,7 @@ import { LibraryFileDetailsModal } from '../components/LibraryFileDetailsModal';
 import { PurgeOldFilesModal } from '../components/PurgeOldFilesModal';
 import { useToast } from '../contexts/ToastContext';
 import { usePageFileDrop } from '../hooks/usePageFileDrop';
+import { useVirtualList } from '../hooks/useVirtualList';
 import { hasServerThumbnail, useAutoLibraryThumbnails } from '../hooks/useAutoLibraryThumbnails';
 import { useAuth } from '../contexts/AuthContext';
 import { formatDate, parseUTCDate } from '../utils/date';
@@ -1542,6 +1543,12 @@ export function FileManagerPage() {
       }),
     [files, searchQuery, filterType, filterUsername, sortField, sortDirection],
   );
+
+  const fileListVirtual = useVirtualList({
+    itemCount: filteredAndSortedFiles.length,
+    itemHeight: 64,
+    threshold: 60,
+  });
 
   // Check if disk space is low
   const isDiskSpaceLow = useMemo(() => {
@@ -3298,7 +3305,7 @@ export function FileManagerPage() {
               </div>
             </div>
           ) : (
-            <div className="flex-1 lg:overflow-y-auto">
+            <div ref={fileListVirtual.containerRef} className="flex-1 lg:overflow-y-auto">
               {/* The wrapper has overflow-x-auto so a narrow viewport scrolls
                   horizontally instead of clipping the actions column off the
                   right edge. The previous `overflow-hidden` was there for the
@@ -3322,7 +3329,13 @@ export function FileManagerPage() {
                   <div />
                 </div>
                 {/* List rows */}
-                {filteredAndSortedFiles.map((file) => (
+                {fileListVirtual.paddingTop > 0 && (
+                  <div style={{ height: `${fileListVirtual.paddingTop}px` }} aria-hidden="true" />
+                )}
+                {(fileListVirtual.isVirtualized
+                  ? filteredAndSortedFiles.slice(fileListVirtual.startIndex, fileListVirtual.endIndex)
+                  : filteredAndSortedFiles
+                ).map((file) => (
                   <div
                     key={file.id}
                     className={`grid ${authEnabled ? 'grid-cols-[auto_1fr_120px_100px_100px_100px_minmax(0,200px)_220px]' : 'grid-cols-[auto_1fr_100px_100px_100px_minmax(0,200px)_220px]'} gap-4 px-4 py-3 items-center border-b border-bambu-dark-tertiary last:border-b-0 cursor-pointer hover:bg-bambu-dark/50 transition-colors ${
@@ -3459,6 +3472,9 @@ export function FileManagerPage() {
                     <FileActionStrip file={file} {...fileActionProps} />
                   </div>
                 ))}
+                {fileListVirtual.paddingBottom > 0 && (
+                  <div style={{ height: `${fileListVirtual.paddingBottom}px` }} aria-hidden="true" />
+                )}
               </div>
             </div>
           )}

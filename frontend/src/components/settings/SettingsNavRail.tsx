@@ -40,24 +40,25 @@ export type SettingsTabType =
   | 'users'
   | 'backup';
 
-export interface SettingsNavRailProps {
-  activeTab: SettingsTabType;
-  onTabChange: (tab: SettingsTabType) => void;
-  smartPlugsCount?: number;
-  sensorsCount?: number;
-  notificationsCount?: number;
-  apiKeysCount?: number;
-  spoolbuddyDeviceCount?: number;
-  mqttEnabled?: boolean;
-  virtualPrinterRunning?: boolean;
-  spoolbuddyAnyOnline?: boolean;
-  obicoActive?: boolean;
-  authEnabled?: boolean;
-  backupConfigured?: boolean;
-  updateAvailable?: boolean;
-}
+  export interface SettingsNavRailProps {
+    activeTab: SettingsTabType;
+    onTabChange: (tab: SettingsTabType) => void;
+    smartPlugsCount?: number;
+    sensorsCount?: number;
+    notificationsCount?: number;
+    apiKeysCount?: number;
+    spoolbuddyDeviceCount?: number;
+    mqttEnabled?: boolean;
+    virtualPrinterRunning?: boolean;
+    spoolbuddyAnyOnline?: boolean;
+    obicoActive?: boolean;
+    authEnabled?: boolean;
+    backupConfigured?: boolean;
+    updateAvailable?: boolean;
+    experienceMode?: 'simple' | 'standard' | 'expert';
+  }
 
-interface NavItem {
+  export interface NavItem {
   id: SettingsTabType;
   labelKey: string;
   defaultLabel: string;
@@ -71,6 +72,14 @@ interface NavCategory {
   defaultLabel: string;
   items: NavItem[];
 }
+
+const SIMPLE_HIDDEN_TABS = new Set<SettingsTabType>([
+  'virtual-printer',
+  'sensors',
+  'apikeys',
+  'spoolbuddy',
+  'failure-detection',
+]);
 
 export function SettingsNavRail({
   activeTab,
@@ -87,6 +96,7 @@ export function SettingsNavRail({
   authEnabled = false,
   backupConfigured = false,
   updateAvailable = false,
+  experienceMode = 'standard',
 }: SettingsNavRailProps) {
   const { t } = useTranslation();
   const [filterQuery, setFilterQuery] = useState('');
@@ -308,9 +318,19 @@ export function SettingsNavRail({
   );
 
   const filteredCategories = useMemo(() => {
-    if (!filterQuery.trim()) return categories;
+    const modeFiltered =
+      experienceMode === 'simple'
+        ? categories
+            .map((cat) => ({
+              ...cat,
+              items: cat.items.filter((item) => item.id === activeTab || !SIMPLE_HIDDEN_TABS.has(item.id)),
+            }))
+            .filter((cat) => cat.items.length > 0)
+        : categories;
+
+    if (!filterQuery.trim()) return modeFiltered;
     const query = filterQuery.toLowerCase().trim();
-    return categories
+    return modeFiltered
       .map((cat) => {
         const catLabel = t(cat.labelKey, cat.defaultLabel).toLowerCase();
         const matchesCategory = catLabel.includes(query);
@@ -324,7 +344,7 @@ export function SettingsNavRail({
         };
       })
       .filter((cat) => cat.items.length > 0);
-  }, [categories, filterQuery, t]);
+  }, [activeTab, categories, experienceMode, filterQuery, t]);
 
   return (
     <nav className="flex flex-wrap gap-1 border-b border-bambu-dark-tertiary pb-3 lg:pb-0 lg:flex-col lg:flex-nowrap lg:gap-3 lg:border-b-0 lg:border-r lg:w-64 lg:flex-shrink-0 lg:self-start lg:sticky lg:top-4 lg:pr-3">

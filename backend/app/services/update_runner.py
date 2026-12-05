@@ -15,8 +15,12 @@ import asyncio
 import logging
 import os
 import re
+import shutil
+import sqlite3
 import sys
 from collections.abc import Sequence
+from datetime import datetime, timezone
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -241,3 +245,65 @@ def find_windows_installer_asset(release_data: dict) -> str | None:
         else:
             versioned = url
     return versioned or unversioned
+
+
+def create_pre_update_snapshot(data_dir: Path, keep_last: int = 5) -> Path | None:
+    """Erstellt vor einem Update ein konsistentes SQLite-Hot-Backup unter ``pre_update_backups``."""
+    data_dir = Path(data_dir)
+    db_path = data_dir / "bambuddy.db"
+    if not db_path.is_file():
+        return None
+
+    backup_dir = data_dir / "pre_update_backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    target = backup_dir / f"bambuddy_{stamp}.db"
+    suffix = 1
+    while target.exists():
+        target = backup_dir / f"bambuddy_{stamp}_{suffix}.db"
+        suffix += 1
+
+    src_conn = sqlite3.connect(str(db_path), timeout=15.0)
+    dst_conn = sqlite3.connect(str(target), timeout=15.0)
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    if keep_last > 0:
+        existing = sorted(
+            backup_dir.glob("bambuddy_*.db"),
+            key=lambda p: (p.stat().st_mtime, p.name),
+            reverse=True,
+        )
+        for obsolete in existing[keep_last:]:
+            try:
+                obsolete.unlink()
+            except OSError:
+                logger.debug("Altes Pre-Update-Snapshot konnte nicht entfernt werden: %s", obsolete, exc_info=True)
+
+    return target
+
+
+def restore_pre_update_snapshot(snapshot_path: Path, data_dir: Path) -> bool:
+    """Stellt einen Pre-Update-Snapshot atomar wieder her und bereinigt WAL/SHM-Reste."""
+    snapshot_path = Path(snapshot_path)
+    data_dir = Path(data_dir)
+    if not snapshot_path.is_file():
+        return False
+
+    db_path = data_dir / "bambuddy.db"
+    tmp_restore = data_dir / f".bambuddy_restore_{os.getpid()}.db"
+    shutil.copy2(snapshot_path, tmp_restore)
+    os.replace(tmp_restore, db_path)
+
+    for suffix in ("-wal", "-shm"):
+        sidecar = data_dir / f"bambuddy.db{suffix}"
+        if sidecar.exists():
+            try:
+                sidecar.unlink()
+            except OSError:
+                logger.debug("SQLite-Sidecar konnte bei Rollback nicht entfernt werden: %s", sidecar, exc_info=True)
+
+    return True

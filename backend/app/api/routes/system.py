@@ -914,3 +914,15 @@ async def trigger_clean_slicer_cache(
     from backend.app.services.slicer_cache import clean_slicer_cache
 
     return await asyncio.to_thread(clean_slicer_cache, force_all=force)
+
+
+@router.get("/migrations")
+async def get_db_migration_status(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SYSTEM_READ),
+):
+    """Liefert den Status der versionierten Datenbank-Migrationen."""
+    from backend.app.core.database import engine
+    from backend.app.core.schema_migrations import get_migration_status
+
+    async with engine.begin() as conn:
+        return await get_migration_status(conn)

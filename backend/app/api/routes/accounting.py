@@ -8,14 +8,16 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Body, HTTPException, Query, Response
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.permissions import Permission
-from backend.app.services import einvoice, invoices
+from backend.app.services import company_profile, einvoice, invoices
 from backend.app.services.accounting_export import (
     KONTENRAHMEN,
     generate_datev_csv,
+    generate_lexoffice_csv,
+    generate_shipping_csv,
     generate_zugferd_facturx_pdf,
     get_accounting_summary,
 )
@@ -104,3 +106,54 @@ async def download_invoice_zugferd_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/lexoffice-csv")
+async def download_lexoffice_csv(
+    _=RequirePermissionIfAuthEnabled(Permission.ARCHIVES_READ),
+) -> Response:
+    """Exportiert Rechnungen als UTF-8-BOM-CSV fuer lexoffice / sevDesk."""
+    csv_text = generate_lexoffice_csv(invoices.entries(limit=5000))
+    return Response(
+        content=csv_text.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="PrintLab_lexoffice_export.csv"'},
+    )
+
+
+@router.post("/shipping-csv")
+async def export_shipping_csv(
+    payload: dict[str, Any] = Body(...),
+    _=RequirePermissionIfAuthEnabled(Permission.ARCHIVES_READ),
+) -> Response:
+    """Erzeugt Versandetikett-Importdatei fuer DHL oder Sendcloud."""
+    carrier = str(payload.get("carrier") or "dhl").strip().lower()
+    if carrier not in ("dhl", "sendcloud"):
+        raise HTTPException(status_code=400, detail="Unterstuetzte Carrier: dhl, sendcloud")
+    orders = payload.get("orders") or []
+    if not isinstance(orders, list):
+        raise HTTPException(status_code=400, detail="'orders' muss eine Liste sein.")
+    csv_text = generate_shipping_csv(orders, carrier=carrier)
+    return Response(
+        content=csv_text.encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="shipping_{carrier}.csv"'},
+    )
+
+
+@router.post("/invoices/{invoice_id}/verify-xrechnung", response_model=dict[str, Any])
+async def verify_invoice_xrechnung(
+    invoice_id: str,
+    _=RequirePermissionIfAuthEnabled(Permission.ARCHIVES_READ),
+) -> dict[str, Any]:
+    """Prueft eine Rechnung gegen XRechnung-3.0-Pflichtangaben und XML-Summenstruktur."""
+    invoice = invoices.get(invoice_id)
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Rechnung nicht gefunden.")
+    comp = company_profile.read()
+    try:
+        xml_text = einvoice.build_xml(invoice, comp)
+    except einvoice.EInvoiceError as exc:
+        return {"valid": False, "issues": exc.issues}
+    xml_issues = einvoice.verify_xml_structure(xml_text)
+    return {"valid": len(xml_issues) == 0, "issues": xml_issues}

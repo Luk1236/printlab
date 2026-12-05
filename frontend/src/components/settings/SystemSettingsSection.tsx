@@ -34,6 +34,7 @@ import { Button } from '../Button';
 import { SystemHealthPanel } from '../SystemHealthPanel';
 import { LogViewer } from '../LogViewer';
 import { ConnectionDiagnosticModal } from '../ConnectionDiagnostic';
+import { RuntimeInfraCards } from './RuntimeInfraCards';
 import { useToast } from '../../contexts/ToastContext';
 
 export type SystemSubTab = 'overview' | 'diagnostics' | 'logs' | 'all';
@@ -477,6 +478,9 @@ export function SystemSettingsSection({ printers: propPrinters }: SystemSettings
               </div>
             </CardContent>
           </Card>
+
+          {/* Schema-Migrationen & Verteilter Slicer-Worker-Pool */}
+          <RuntimeInfraCards />
 
           {/* Datenbank-Details */}
           <Card id="system-database">

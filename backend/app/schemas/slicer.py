@@ -303,6 +303,8 @@ class BrowserSliceIntakeRequest(BaseModel):
     bed_type: str | None = Field(None, max_length=32)
     # The file name to slice out as (falls back to derived from the source).
     output_name: str | None = Field(None, max_length=200)
+    printer_model: str | None = Field(None, max_length=128)
+    nozzle_diameter: float | None = Field(None, gt=0, le=2.0)
 
 
 class SliceArchiveResponse(BaseModel):

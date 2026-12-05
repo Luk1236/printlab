@@ -22,6 +22,8 @@ KONTENRAHMEN: dict[str, dict[str, Any]] = {
         "erloese_19": "8400",  # Erlöse 19% USt
         "erloese_7": "8300",  # Erlöse 7% USt
         "erloese_0": "8100",  # Steuerfreie Erlöse
+        "erloese_reverse_charge": "8336",  # Erlöse § 13b UStG (Reverse Charge)
+        "erloese_eu": "8125",  # Innergemeinschaftliche Lieferungen
         "forderungen": "10000",  # Sammelkonto Forderungen aus L+L
         "bu_schluessel_auto": "3",  # Automatik 19%
     },
@@ -30,6 +32,8 @@ KONTENRAHMEN: dict[str, dict[str, Any]] = {
         "erloese_19": "4400",  # Erlöse 19% USt
         "erloese_7": "4300",  # Erlöse 7% USt
         "erloese_0": "4100",  # Steuerfreie Erlöse
+        "erloese_reverse_charge": "4336",  # Erlöse § 13b UStG (Reverse Charge)
+        "erloese_eu": "4125",  # Innergemeinschaftliche Lieferungen
         "forderungen": "10000",  # Sammelkonto Debitoren
         "bu_schluessel_auto": "3",
     },
@@ -145,7 +149,8 @@ def generate_datev_csv(
         else:
             gross_val = Decimal(str(inv.get("total_gross") or inv.get("gross") or 0.0))
 
-        gross_str = f"{gross_val:.2f}".replace(".", ",")
+        is_credit_note = str(inv.get("invoice_type") or "").lower() == "credit_note" or gross_val < 0
+        gross_str = f"{abs(gross_val):.2f}".replace(".", ",")
 
         # Belegdatum: Format TTMM
         issued_raw = inv.get("issued", "")
@@ -156,8 +161,13 @@ def generate_datev_csv(
             belegdatum = now.strftime("%d%m")
 
         # Konto & Gegenkonto
+        tax_mode = str(inv.get("tax_mode") or "").lower()
         tax_pct = float(inv.get("vat_percent") or 19.0)
-        if tax_pct >= 18.0:
+        if tax_mode == "reverse_charge":
+            erloeskonto = accounts["erloese_reverse_charge"]
+        elif tax_mode == "intra_community":
+            erloeskonto = accounts["erloese_eu"]
+        elif tax_pct >= 18.0:
             erloeskonto = accounts["erloese_19"]
         elif tax_pct > 0.0:
             erloeskonto = accounts["erloese_7"]
@@ -165,7 +175,7 @@ def generate_datev_csv(
             erloeskonto = accounts["erloese_0"]
 
         gegenkonto = accounts["forderungen"]
-        sh_kz = "S"  # Forderung an Debitor im Soll
+        sh_kz = "H" if is_credit_note else "S"  # S = Soll / H = Gutschrift/Haben
         bu_schluessel = ""
 
         belegfeld_1 = _clean_text(inv.get("number") or f"R-{inv.get('id', '')}", 36)
@@ -252,3 +262,78 @@ def generate_zugferd_facturx_pdf(
     )
     hybrid_pdf = einvoice.embed_zugferd_xml(pdf_bytes, xml_content, attachment_name="factur-x.xml")
     return hybrid_pdf
+
+
+def generate_lexoffice_csv(invoices_list: list[dict[str, Any]]) -> str:
+    """Erzeugt einen UTF-8-BOM-CSV-Export fuer lexoffice / sevDesk Belegimport."""
+    out = io.StringIO()
+    out.write("\ufeff")
+    writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
+    writer.writerow(
+        [
+            "Belegnummer",
+            "Typ",
+            "Belegdatum",
+            "Faelligkeitsdatum",
+            "Kunde",
+            "Netto",
+            "Steuersatz_Prozent",
+            "Steuerbetrag",
+            "Brutto",
+            "Waehrung",
+            "Status",
+        ]
+    )
+    for inv in invoices_list:
+        if inv.get("status") == "cancelled":
+            continue
+        vat_pct = float(inv.get("vat_percent") or 0.0)
+        net = Decimal(str(inv.get("total_net") or inv.get("total") or 0.0)).quantize(Decimal("0.01"))
+        vat = Decimal(str(inv.get("total_vat") or (net * Decimal(str(vat_pct)) / 100))).quantize(Decimal("0.01"))
+        gross = Decimal(str(inv.get("total_gross") or (net + vat))).quantize(Decimal("0.01"))
+        doc_type = "Gutschrift" if str(inv.get("invoice_type") or "").lower() == "credit_note" else "Rechnung"
+        writer.writerow(
+            [
+                _clean_text(inv.get("number") or inv.get("id") or "", 40),
+                doc_type,
+                _clean_text(inv.get("issued") or "", 20),
+                _clean_text(inv.get("due") or "", 20),
+                _clean_text(inv.get("customer") or inv.get("customer_name") or "", 80),
+                f"{net:.2f}".replace(".", ","),
+                f"{vat_pct:.0f}",
+                f"{vat:.2f}".replace(".", ","),
+                f"{gross:.2f}".replace(".", ","),
+                _clean_text(inv.get("currency") or "EUR", 8),
+                _clean_text(inv.get("status") or "open", 20),
+            ]
+        )
+    return out.getvalue()
+
+
+def generate_shipping_csv(orders: list[dict[str, Any]], *, carrier: str = "dhl") -> str:
+    """Erzeugt Versand-Import-CSV fuer DHL Geschaeftskundenportal oder Sendcloud."""
+    fmt = (carrier or "dhl").strip().lower()
+    out = io.StringIO()
+    writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
+    if fmt == "sendcloud":
+        writer.writerow(["order_number", "name", "street", "postal_code", "city", "country", "email", "weight_kg"])
+    else:
+        writer.writerow(["Sendungsreferenz", "Empfaenger", "Strasse", "PLZ", "Ort", "Land", "E-Mail", "Gewicht_kg"])
+
+    for order in orders:
+        addr = einvoice._address(str(order.get("customer_address") or order.get("address") or ""))
+        weight_g = float(order.get("weight_grams") or 250.0)
+        weight_kg = max(0.05, round(weight_g / 1000.0, 2))
+        writer.writerow(
+            [
+                _clean_text(order.get("number") or order.get("order_id") or "", 40),
+                _clean_text(order.get("customer") or order.get("customer_name") or "", 80),
+                _clean_text(addr["street"], 80),
+                _clean_text(addr["postal"], 16),
+                _clean_text(addr["city"], 60),
+                _clean_text(addr["country"], 4),
+                _clean_text(order.get("customer_email") or order.get("email") or "", 80),
+                f"{weight_kg:.2f}".replace(".", ","),
+            ]
+        )
+    return out.getvalue()

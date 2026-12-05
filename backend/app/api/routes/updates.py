@@ -751,6 +751,13 @@ async def _perform_update(target_ref: str):
 
         logger.info("Using git at: %s", git_path)
 
+        try:
+            snap = await asyncio.to_thread(update_runner.create_pre_update_snapshot, settings.base_dir)
+            if snap:
+                logger.info("Pre-Update-Datenbank-Snapshot erstellt: %s", snap)
+        except Exception as snap_exc:
+            logger.warning("Pre-Update-Snapshot konnte nicht erstellt werden: %s", snap_exc, exc_info=True)
+
         # Git config to avoid safe.directory issues — must point at the working
         # tree (where .git lives), see app_dir comment above.
         git_config = ["-c", f"safe.directory={app_dir}"]

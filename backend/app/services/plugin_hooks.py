@@ -41,6 +41,7 @@ LIFECYCLE_EVENTS = (
     "on_order_shipped",
     "on_edge_failure_detected",
     "on_portal_inquiry",
+    "on_external_print_started",
 )
 
 _HOOKS_FILE: Path = settings.base_dir / "plugin_hooks.json"

@@ -147,10 +147,23 @@ export const slicerEndpoints = {
    * too old for the endpoint, or slicing not configured -- and the caller should
    * fall back to schema defaults rather than treat it as a failure.
    */
-  getSlicerPresetValues: (ref: PresetRef) =>
+  getSlicerPresetValues: (ref: PresetRef, slot: 'printer' | 'process' | 'filament' = 'process') =>
     request<SlicerPresetValues>(
-      `/slicer/preset-values?source=${encodeURIComponent(ref.source)}&id=${encodeURIComponent(ref.id)}`,
+      `/slicer/preset-values?source=${encodeURIComponent(ref.source)}&id=${encodeURIComponent(ref.id)}${
+        slot !== 'process' ? `&slot=${encodeURIComponent(slot)}` : ''
+      }`,
     ),
+  getSlicerCatalogProfile: (
+    slot: 'printer' | 'process' | 'filament',
+    name: string,
+    nozzle?: string | null,
+  ) => {
+    const qs = new URLSearchParams({ slot, name });
+    if (nozzle) qs.set('nozzle', nozzle);
+    return request<{ found: boolean; name: string; values: Record<string, unknown>; default_bed_type: string | null }>(
+      `/slicer/catalog-profile?${qs.toString()}`,
+    );
+  },
 
   /**
    * Ist das eingestellte Sidecar erreichbar? Die Slice-Maske fragt das vor dem

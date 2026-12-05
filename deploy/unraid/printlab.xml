@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>PrintLab</Name>
+  <Repository>ghcr.io/printlab/printlab:latest</Repository>
+  <Registry>https://github.com/printlab</Registry>
+  <Network>host</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/printlab/printlab/issues</Support>
+  <Project>https://github.com/printlab/printlab</Project>
+  <Overview>PrintLab — Self-Hosted 3D-Druck-Farm-Management, Browser-Slicer, XRechnung/ZUGFeRD-Fakturierung &amp; Multi-Brand-Orchestrierung (AGPL-3.0).</Overview>
+  <Category>Productivity: Tools: HomeAutomation:</Category>
+  <WebUI>http://[IP]:[PORT:8000]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/printlab/printlab/main/deploy/unraid/printlab.xml</TemplateURL>
+  <Description>Komplette lokale 3D-Druck-Plattform fuer Bambu Lab LAN/Cloud, Klipper/Moonraker, OctoPrint &amp; PrusaLink mit integriertem Browser-Slicer, Virtual-Printer-Emulation, WebRTC-CamWall und DATEV/ZUGFeRD-Export.</Description>
+  <Config Name="Web UI Port" Target="8000" Default="8000" Mode="tcp" Description="HTTP/WebSocket UI Port (bei Bridge-Modus)." Type="Port" Display="always" Required="true" Mask="false">8000</Config>
+  <Config Name="Data Directory" Target="/app/data" Default="/mnt/user/appdata/printlab/data" Mode="rw" Description="SQLite-DB, 3MF-Bibliothek, Passkeys &amp; Zertifikate" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/printlab/data</Config>
+  <Config Name="Logs Directory" Target="/app/logs" Default="/mnt/user/appdata/printlab/logs" Mode="rw" Description="Rotierende Backend- &amp; MQTT-Protokolle" Type="Path" Display="always" Required="false" Mask="false">/mnt/user/appdata/printlab/logs</Config>
+  <Config Name="Timezone" Target="TZ" Default="Europe/Berlin" Mode="" Description="Zeitzone" Type="Variable" Display="always" Required="false" Mask="false">Europe/Berlin</Config>
+  <Config Name="Port" Target="PORT" Default="8000" Mode="" Description="Interner Uvicorn Listen-Port" Type="Variable" Display="advanced" Required="false" Mask="false">8000</Config>
+</Container>

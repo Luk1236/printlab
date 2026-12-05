@@ -7,6 +7,7 @@ import { Search } from 'lucide-react';
 import { api } from '../api/client';
 import type { GlobalSearchHit, Permission } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
+import { setGlobalExperienceMode } from '../hooks/useExperienceMode';
 
 interface PageEntry {
   to: string;
@@ -25,7 +26,10 @@ const PAGES: PageEntry[] = [
   { to: '/queue', labelKey: 'nav.queue' },
   { to: '/files', labelKey: 'nav.files' },
   { to: '/projects', labelKey: 'nav.projects' },
+  { to: '/finance', labelKey: 'nav.finance' },
   { to: '/inventory', labelKey: 'nav.inventory' },
+  { to: '/profiles', labelKey: 'nav.profiles' },
+  { to: '/makerworld', labelKey: 'nav.makerworld' },
   { to: '/maintenance', labelKey: 'nav.maintenance' },
   { to: '/assistant', labelKey: 'nav.assistant' },
   { to: '/settings?tab=setup', labelKey: 'setupWizard.title', permission: 'settings:read' },
@@ -45,7 +49,8 @@ function hitUrl(kind: GlobalSearchHit['kind'], query: string): string {
 }
 
 export function CommandPalette() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isDe = i18n.language?.toLowerCase().startsWith('de');
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const [open, setOpen] = useState(false);
@@ -69,17 +74,31 @@ export function CommandPalette() {
     staleTime: 30_000,
     retry: false,
   });
+  const modeActions = useMemo(() => {
+    const q = query.trim().toLocaleLowerCase();
+    const candidates = [
+      { key: 'mode:simple', label: isDe ? 'Ansicht: Einfach-Modus' : 'UI Mode: Simple', run: () => setGlobalExperienceMode('simple') },
+      { key: 'mode:standard', label: isDe ? 'Ansicht: Standard-Modus' : 'UI Mode: Standard', run: () => setGlobalExperienceMode('standard') },
+      { key: 'mode:expert', label: isDe ? 'Ansicht: Pro / Admin-Modus' : 'UI Mode: Expert', run: () => setGlobalExperienceMode('expert') },
+      { key: 'page:/camwall', label: 'CamWall', run: () => navigate('/camwall') },
+      { key: 'page:/portal', label: isDe ? 'Kundenportal' : 'Customer Portal', run: () => navigate('/portal') },
+      { key: 'page:/kiosk', label: isDe ? 'Kiosk-Modus' : 'Kiosk Mode', run: () => navigate('/kiosk') },
+    ];
+    return q ? candidates.filter((c) => c.label.toLocaleLowerCase().includes(q)) : candidates;
+  }, [isDe, navigate, query]);
+
   const items = useMemo(() => {
     const hits = query.trim().length >= 2 ? (data?.results ?? []) : [];
     return [
       ...pages.map((page) => ({ key: `page:${page.to}`, label: t(page.labelKey), run: () => navigate(page.to) })),
+      ...modeActions,
       ...hits.map((hit) => ({
         key: `${hit.kind}:${hit.id}`,
         label: hit.title,
         run: () => navigate(hitUrl(hit.kind, query)),
       })),
     ];
-  }, [data, navigate, pages, query, t]);
+  }, [data, modeActions, navigate, pages, query, t]);
 
   useEffect(() => setActive(0), [query, open]);
 

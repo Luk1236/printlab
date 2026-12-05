@@ -30,7 +30,9 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
 import zipfile
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +90,93 @@ def start_gcode_is_missing(content: bytes, *, export_3mf: bool) -> bool:
         return False
 
     return _START_GCODE_MARKER not in _as_text(settings["machine_start_gcode"])
+
+
+_MINI_KERNEL_BROKEN_PREAMBLE = "(no G28 homing"
+_MINI_KERNEL_BANNER = "mini-kernel preamble"
+_BAMBU_MODEL_TOKENS = ("bambu", "p2s", "p1s", "p1p", "x1", "a1", "h2d", "h2s", "h2c", "x2d", "a2l")
+
+
+def _is_bambu_printer_name(printer_model: str | None) -> bool:
+    if not printer_model:
+        return False
+    lowered = printer_model.strip().lower()
+    return any(tok in lowered for tok in _BAMBU_MODEL_TOKENS)
+
+
+def browser_gcode_missing_start_gcode(gcode: str, *, printer_model: str | None = None) -> str | None:
+    """Validate that an in-browser slice carries real printer startup G-code.
+
+    Returns a clear error message when the G-code came from the unconfigured
+    three-slicer fallback preamble (no homing, no AMS load) or when a Bambu Lab
+    printer slice is missing ``G28``, ``M620``, or ``gcode_claim_action``.
+    Returns ``None`` when valid.
+    """
+    head = (gcode or "")[:_GCODE_SCAN_BYTES]
+    if _MINI_KERNEL_BROKEN_PREAMBLE in head or _MINI_KERNEL_BANNER in head:
+        return (
+            "Der Browser-Slicer hat keinen gueltigen Drucker-Start-G-Code erzeugt "
+            "(kein G28-Homing und kein AMS-Filament-Laden). Die Datei wurde nicht gespeichert."
+        )
+    if _is_bambu_printer_name(printer_model):
+        missing = [marker for marker in ("G28", "M620", _START_GCODE_MARKER) if marker not in head]
+        if missing:
+            return (
+                f"Der Browser-Slicer hat fuer '{printer_model}' keinen vollstaendigen Bambu-Start-G-Code "
+                f"erzeugt (fehlend: {', '.join(missing)}). Ohne diese Befehle laedt der Drucker kein Filament "
+                "und fuehrt keine Startroutine aus — die Datei wurde nicht gespeichert."
+            )
+    return None
+
+
+_NOZZLE_TEMP_RX = re.compile(r"^\s*M10[49]\s+S(\d+(?:\.\d+)?)", re.MULTILINE)
+_BED_TEMP_RX = re.compile(r"^\s*M1[49]0\s+S(\d+(?:\.\d+)?)", re.MULTILINE)
+_FILAMENT_TYPE_RX = re.compile(r";\s*filament_type\s*=\s*(.+)", re.IGNORECASE)
+_BED_TYPE_RX = re.compile(r";\s*curr_bed_type\s*=\s*(.+)", re.IGNORECASE)
+
+
+def analyze_gcode_preflight(gcode: str, *, printer_model: str | None = None) -> dict[str, Any]:
+    """Erstellt eine Pre-Flight-Sicherheitspruefung fuer erzeugten G-Code."""
+    text = gcode or ""
+    head = text[:_GCODE_SCAN_BYTES]
+    tail = text[-65536:] if len(text) > 65536 else text
+
+    has_g28 = bool(re.search(r"^\s*G28\b", head, re.MULTILINE))
+    has_m620 = "M620" in head
+    has_claim_action = _START_GCODE_MARKER in head
+    has_end_gcode = ("M400" in tail and ("M104 S0" in tail or "M140 S0" in tail or "M84" in tail)) or (
+        "; EXECUTABLE_BLOCK_END" in tail
+    )
+
+    nozzle_temps = [int(float(m.group(1))) for m in _NOZZLE_TEMP_RX.finditer(head) if float(m.group(1)) > 0]
+    bed_temps = [int(float(m.group(1))) for m in _BED_TEMP_RX.finditer(head) if float(m.group(1)) > 0]
+    fil_match = _FILAMENT_TYPE_RX.search(head)
+    bed_match = _BED_TYPE_RX.search(head)
+
+    issues: list[str] = []
+    blocking = browser_gcode_missing_start_gcode(text, printer_model=printer_model)
+    if blocking:
+        issues.append(blocking)
+    if not nozzle_temps:
+        issues.append("No positive nozzle temperature command (M104/M109) found in start G-code.")
+    if not bed_temps:
+        issues.append("No positive bed temperature command (M140/M190) found in start G-code.")
+    if not has_end_gcode:
+        issues.append("End G-code shutdown sequence (M400 / M104 S0 / M84) not detected.")
+
+    status = "error" if blocking else ("warning" if issues else "ok")
+    return {
+        "status": status,
+        "has_g28": has_g28,
+        "has_m620": has_m620,
+        "has_claim_action": has_claim_action,
+        "has_end_gcode": has_end_gcode,
+        "nozzle_temp_c": max(nozzle_temps) if nozzle_temps else None,
+        "bed_temp_c": max(bed_temps) if bed_temps else None,
+        "filament_type": fil_match.group(1).strip() if fil_match else None,
+        "bed_type": bed_match.group(1).strip() if bed_match else None,
+        "issues": issues,
+    }
 
 
 def missing_start_gcode_message(printer_preset_name: str) -> str:

@@ -2458,6 +2458,52 @@ class TestBrowserSliceIntake:
         )
         assert response.status_code == 404
 
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_rejects_broken_browser_gcode_missing_bambu_start(self, async_client: AsyncClient, slice_test_setup):
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/slice-browser-result",
+            json={
+                "gcode": "M140 S45\nM104 S200\n; (no G28 homing — mini-kernel preamble)\nG1 X1 Y1 E0.1\n",
+                "plate": 1,
+                "print_time_seconds": 60,
+                "filament_used_g": 1.0,
+                "filament_used_mm": 300.0,
+                "printer_model": "Bambu Lab P2S 0.4 nozzle",
+            },
+        )
+        assert response.status_code == 422
+        assert "G28" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_preset_values_supports_printer_and_filament_slots(self, async_client: AsyncClient):
+        def _handler(req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/profiles/resolve":
+                body = json.loads(req.content)
+                if body.get("category") == "machine":
+                    return httpx.Response(200, json={"profile": {"machine_start_gcode": "M620"}})
+                if body.get("category") == "filament":
+                    return httpx.Response(200, json={"profile": {"nozzle_temperature": ["220"]}})
+            return httpx.Response(404, json={"detail": "not found"})
+
+        _install_mock_sidecar(_handler)
+        for slot, preset_id in (("printer", "Bambu Lab P2S 0.4 nozzle"), ("filament", "Bambu PLA Basic @BBL P2S")):
+            resp = await async_client.get(f"/api/v1/slicer/preset-values?source=standard&id={preset_id}&slot={slot}")
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["resolved"] is True
+
+        _install_mock_sidecar(lambda _req: httpx.Response(503, json={"detail": "down"}))
+        resp_fb = await async_client.get(
+            "/api/v1/slicer/preset-values?source=standard&id=Bambu Lab P2S 0.4 nozzle&slot=printer"
+        )
+        assert resp_fb.status_code == 200, resp_fb.text
+        assert resp_fb.json()["resolved"] is True
+        assert "M620" in str(resp_fb.json()["values"].get("machine_start_gcode") or "")
+
+        bad = await async_client.get("/api/v1/slicer/preset-values?source=standard&id=x&slot=invalid")
+        assert bad.status_code == 400
+
 
 class TestArchiveBrowserSliceIntake:
     @pytest.mark.asyncio

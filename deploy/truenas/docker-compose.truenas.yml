@@ -1,0 +1,24 @@
+# TrueNAS SCALE (Electric Eel 24.10+) Custom App Compose Template fuer PrintLab
+services:
+  printlab:
+    image: ghcr.io/printlab/printlab:${PRINTLAB_TAG:-latest}
+    container_name: printlab
+    restart: unless-stopped
+    ports:
+      - "${PRINTLAB_PORT:-8000}:8000"
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      PORT: "8000"
+      # Optional: PostgreSQL statt SQLite aktivieren
+      # DATABASE_URL: postgresql+asyncpg://printlab:secret@postgres:5432/printlab
+      # Optional: Verteiler Browser-/CLI-Slicer-Worker-Pool (Komma-separiert)
+      # SLICER_WORKER_URLS: http://slicer-worker-1:8085
+    volumes:
+      - /mnt/${POOL_NAME:-tank}/apps/printlab/data:/app/data
+      - /mnt/${POOL_NAME:-tank}/apps/printlab/logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/updates/version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

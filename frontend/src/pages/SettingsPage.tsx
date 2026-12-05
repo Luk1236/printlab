@@ -1,10 +1,9 @@
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, Copy, Database, X, Shield, Wifi, Home, Video, Users, Lock, Unlock, ChevronDown, Mail, Flame, Layers, ListOrdered, Code, Search, Settings as SettingsIcon, Cog, QrCode, Workflow, UploadCloud, MonitorPlay } from 'lucide-react';
+import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, RefreshCw, ExternalLink, Globe, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, X, Shield, Wifi, Home, Users, Lock, Unlock, ChevronDown, Mail, Flame, Layers, ListOrdered, Code, Search, Settings as SettingsIcon, Cog, Workflow, UploadCloud } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
-import { formatDateOnly } from '../utils/date';
 import { getCurrencySymbol } from '../utils/currency';
 import { checkPasswordComplexity } from '../utils/password';
 import { PRESET_CATEGORIES, parsePresetTriple } from '../utils/temperatureFanPresets';
@@ -20,11 +19,10 @@ import { PreheatFilamentTargetsEditor } from '../components/PreheatFilamentTarge
 import type { APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, LocationHASensor, LocationHASensorReading, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, GitHubBackupStatus, CloudAuthStatus, UserCreate, UserUpdate, UserResponse, CalibrationMode } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
 import { SlicerConnectionCheck } from '../components/SlicerConnectionCheck';
-import { CameraTokensSection } from './CameraTokensPage';
-import { ConnectedAppsSection } from '../components/ConnectedAppsSection';
-import { StreamOverlayBuilder } from '../components/StreamOverlayBuilder';
 import { Collapsible } from '../components/Collapsible';
 import { Button } from '../components/Button';
+import { ExperienceModeToggle } from '../components/settings/ExperienceModeToggle';
+import { useExperienceMode } from '../hooks/useExperienceMode';
 import { SmartPlugCard } from '../components/SmartPlugCard';
 import { HASensorModal } from '../components/HASensorModal';
 import { LocationHASensorModal } from '../components/LocationHASensorModal';
@@ -35,7 +33,6 @@ import { AddNotificationModal } from '../components/AddNotificationModal';
 import { NotificationTemplateEditor } from '../components/NotificationTemplateEditor';
 import { NotificationLogViewer } from '../components/NotificationLogViewer';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { ApiKeyQRCodeModal } from '../components/ApiKeyQRCodeModal';
 import { CreateUserAdvancedAuthModal } from '../components/CreateUserAdvancedAuthModal';
 import { SettingsUserModals } from '../components/SettingsUserModals';
 import { LdapUserPicker } from '../components/LdapUserPicker';
@@ -51,7 +48,7 @@ import { virtualPrinterApi, spoolbuddyApi } from '../api/client';
 import { availableLanguages } from '../i18n';
 import { useToast } from '../contexts/ToastContext';
 import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Gauge, Link2 } from 'lucide-react';
+import { Gauge } from 'lucide-react';
 import { registerCoreSettingsSearchEntries, getSettingsSearchEntries } from '../lib/settingsSearch';
 import type { UsersSubTab } from '../lib/settingsSearch';
 import { availableEngines, hasEngineChoice, resolveEngine, type SliceEngineId } from '../lib/sliceEngines';
@@ -61,6 +58,9 @@ import { SetupSettingsSection } from '../components/settings/SetupSettingsSectio
 import { SystemSettingsSection } from '../components/settings/SystemSettingsSection';
 import { UpdatesSettingsSection } from '../components/settings/UpdatesSettingsSection';
 import { BackupIntegrityCard } from '../components/settings/BackupIntegrityCard';
+import { ApiKeysSettingsSection } from '../components/settings/ApiKeysSettingsSection';
+import { FilamentSettingsSection } from '../components/settings/FilamentSettingsSection';
+import { PasskeySettingsCard } from '../components/settings/PasskeySettingsCard';
 import { GeneralSettingsSection, type GeneralSubTab } from '../components/settings/GeneralSettingsSection';
 
 // T9-Vertiefung: Kartendielen, die nur in ihrem Reiter sichtbar sind, laden
@@ -69,22 +69,12 @@ import { GeneralSettingsSection, type GeneralSubTab } from '../components/settin
 const LazyGitHubBackupSettings = lazy(() =>
   import('../components/GitHubBackupSettings').then((m) => ({ default: m.GitHubBackupSettings }))
 );
-const LazySpoolmanSettings = lazy(() =>
-  import('../components/SpoolmanSettings').then((m) => ({ default: m.SpoolmanSettings }))
-);
-const LazySpoolCatalogSettings = lazy(() =>
-  import('../components/SpoolCatalogSettings').then((m) => ({ default: m.SpoolCatalogSettings }))
-);
-const LazyColorCatalogSettings = lazy(() =>
-  import('../components/ColorCatalogSettings').then((m) => ({ default: m.ColorCatalogSettings }))
-);
 const LazySlicerPipelinesPanel = lazy(() =>
   import('../components/SlicerPipelinesPanel').then((m) => ({ default: m.SlicerPipelinesPanel }))
 );
 const LazyOIDCProviderSettings = lazy(() =>
   import('../components/OIDCProviderSettings').then((m) => ({ default: m.OIDCProviderSettings }))
 );
-const LazyAPIBrowser = lazy(() => import('../components/APIBrowser').then((m) => ({ default: m.APIBrowser })));
 const LazyAddSmartPlugModal = lazy(() =>
   import('../components/AddSmartPlugModal').then((m) => ({ default: m.AddSmartPlugModal }))
 );
@@ -126,12 +116,6 @@ type TabType = typeof validTabs[number];
 // own component file, call registerSettingsSearch at that file's module scope).
 registerCoreSettingsSearchEntries();
 
-// Lowest humidity an AMS reports while its own dryer is running, measured on an
-// H2D/AMS 2 Pro that read 10-13% cold and 15-20% throughout every cycle (#2770).
-// A drying threshold below this can never be reached while the box is warm, so
-// auto-drying would end one cycle and immediately arm another.
-const HUMIDITY_DRYING_FLOOR = 20;
-
 
 
 
@@ -158,6 +142,7 @@ export function SettingsPage() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
+  const [experienceMode] = useExperienceMode();
   const { showToast } = useToast();
   const { authEnabled, user, isAdmin, refreshAuth, hasPermission } = useAuth();
   const [localSettings, setLocalSettings] = useState<AppSettings | null>(null);
@@ -1322,8 +1307,10 @@ export function SettingsPage() {
           </h1>
           <p className="text-bambu-gray mt-1">{t('settings.configurePrintLab')}</p>
         </div>
-        {/* Cross-tab search */}
-        <div className="relative sm:w-72">
+        {/* Cross-tab search & experience mode */}
+        <div className="flex flex-wrap items-center gap-3">
+          <ExperienceModeToggle />
+          <div className="relative sm:w-72">
           <Search className="w-4 h-4 text-bambu-gray absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -1363,6 +1350,7 @@ export function SettingsPage() {
               <p className="text-xs text-bambu-gray italic">{t('settings.noSearchResults', 'No matching settings.')}</p>
             </div>
           )}
+          </div>
         </div>
       </div>
 
@@ -1371,6 +1359,7 @@ export function SettingsPage() {
       {/* Categorized Settings Navigation Rail */}
       <SettingsNavRail
         activeTab={activeTab}
+        experienceMode={experienceMode}
         onTabChange={handleTabChange}
         smartPlugsCount={smartPlugs?.length ?? 0}
         sensorsCount={(haSensors?.length ?? 0) + (locationHaSensors?.length ?? 0)}
@@ -2725,518 +2714,29 @@ export function SettingsPage() {
 
       {/* API Keys Tab */}
       {activeTab === 'apikeys' && (
-        <div className={hasPermission('api_keys:read')
-          ? 'grid grid-cols-1 xl:grid-cols-2 gap-4'
-          : 'grid grid-cols-1 gap-4'}>
-          {/* Left Column - API Keys Management. Admin-gated content
-              (webhook keys, webhook docs) is hidden from users without
-              api_keys:read; the Camera Tokens panel is always shown so
-              users with camera:view can self-manage their own tokens. */}
-          <div>
-            {hasPermission('api_keys:read') && <>
-            <div className="flex items-start justify-between gap-4 mb-6">
-              <div className="flex-1">
-                <h2 className="text-lg font-semibold text-white flex items-center gap-2" id="card-createapi">
-                  <Key className="w-5 h-5 text-bambu-green" />
-                  {t('settings.apiKeys')}
-                </h2>
-                <p className="text-sm text-bambu-gray mt-1">
-                  {t('settings.apiKeysDescription')}
-                </p>
-              </div>
-              <Button size="sm" onClick={() => setShowCreateAPIKey(true)} className="flex-shrink-0">
-                <Plus className="w-4 h-4" />
-                {t('settings.createKey')}
-              </Button>
-            </div>
-
-            {/* Created Key Display */}
-            {createdAPIKey && (
-              <Card className="mb-6 border-bambu-green">
-                <CardContent className="py-4">
-                  <div className="flex items-start gap-3">
-                    <CheckCircle className="w-5 h-5 text-bambu-green flex-shrink-0 mt-0.5" />
-                    <div className="flex-1">
-                      <p className="text-white font-medium mb-1">{t('settings.apiKeyCreated')}</p>
-                      <p className="text-sm text-bambu-gray mb-2">
-                        {t('settings.apiKeyCopyWarning')}
-                      </p>
-                      <div className="flex items-center gap-2 bg-bambu-dark rounded-lg p-2">
-                        <code className="flex-1 text-sm text-bambu-green font-mono break-all">
-                          {createdAPIKey}
-                        </code>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={async () => {
-                            try {
-                              if (navigator.clipboard && navigator.clipboard.writeText) {
-                                await navigator.clipboard.writeText(createdAPIKey);
-                              } else {
-                                const textArea = document.createElement('textarea');
-                                textArea.value = createdAPIKey;
-                                textArea.style.position = 'fixed';
-                                textArea.style.left = '-999999px';
-                                document.body.appendChild(textArea);
-                                textArea.select();
-                                document.execCommand('copy');
-                                document.body.removeChild(textArea);
-                              }
-                              showToast(t('settings.toast.keyCopied'));
-                            } catch {
-                              showToast(t('settings.toast.copyFailed'), 'error');
-                            }
-                          }}
-                        >
-                          <Copy className="w-4 h-4" />
-                        </Button>
-                      </div>
-                      <div className="flex gap-2 mt-3">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setTestApiKey(createdAPIKey);
-                            showToast(t('settings.toast.keyAddedToBrowser'));
-                          }}
-                        >
-                          {t('settings.useInApiBrowser')}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setShowApiKeyQR(true)}
-                        >
-                          <QrCode className="w-4 h-4" />
-                          {t('settings.apiKeyQrButton')}
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setShowApiKeyQR(false);
-                            setCreatedAPIKey(null);
-                          }}
-                        >
-                          {t('common.dismiss')}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* QR code with base URL + key for mobile clients. Prefer the
-                configured External URL; fall back to the current origin. */}
-            {showApiKeyQR && createdAPIKey && (
-              <ApiKeyQRCodeModal
-                apiKey={createdAPIKey}
-                baseUrl={localSettings?.external_url || undefined}
-                onClose={() => setShowApiKeyQR(false)}
-              />
-            )}
-
-            {/* Create Key Form */}
-            {showCreateAPIKey && (
-              <Card className="mb-6">
-                <CardHeader>
-                  <h3 className="text-base font-semibold text-white">{t('settings.createNewApiKey')}</h3>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div>
-                    <label className="block text-sm text-bambu-gray mb-1">{t('settings.keyName')}</label>
-                    <input
-                      type="text"
-                      value={newAPIKeyName}
-                      onChange={(e) => setNewAPIKeyName(e.target.value)}
-                      placeholder={t('settings.keyNamePlaceholder')}
-                      className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-bambu-gray mb-2">{t('common.permissions')}</label>
-                    <div className="space-y-2">
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_read_status}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_read_status: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.readStatus')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.readStatusDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_queue}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_queue: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.manageQueue')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.manageQueueDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_control_printer}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_control_printer: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.controlPrinter')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.controlPrinterDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_manage_library}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_manage_library: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.manageLibrary')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.manageLibraryDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_manage_inventory}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_manage_inventory: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.manageInventory')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.manageInventoryDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_manage_maintenance}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_manage_maintenance: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.manageMaintenance')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.manageMaintenanceDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_manage_archives}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_manage_archives: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.manageArchives')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.manageArchivesDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_manage_projects}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_manage_projects: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.manageProjects')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.manageProjectsDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_access_cloud}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_access_cloud: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.cloudAccess', 'Allow cloud access')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.cloudAccessDescription', 'Read Bambu Cloud presets and filaments on your behalf. Requires you to be signed into Bambu Cloud.')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_update_energy_cost}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_update_energy_cost: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.updateEnergyCost')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.updateEnergyCostDescription')}</p>
-                        </div>
-                      </label>
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newAPIKeyPermissions.can_send_notifications}
-                          onChange={(e) => setNewAPIKeyPermissions(prev => ({ ...prev, can_send_notifications: e.target.checked }))}
-                          className="w-4 h-4 text-bambu-green rounded border-bambu-dark-tertiary bg-bambu-dark focus:ring-bambu-green"
-                        />
-                        <div>
-                          <span className="text-white">{t('settings.sendNotifications')}</span>
-                          <p className="text-xs text-bambu-gray">{t('settings.sendNotificationsDescription')}</p>
-                        </div>
-                      </label>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 pt-2">
-                    <Button
-                      onClick={() => createAPIKeyMutation.mutate({
-                        name: newAPIKeyName || t('settings.unnamedKey'),
-                        ...newAPIKeyPermissions,
-                      })}
-                      disabled={createAPIKeyMutation.isPending}
-                    >
-                      {createAPIKeyMutation.isPending ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Plus className="w-4 h-4" />
-                      )}
-                      {t('settings.createKey')}
-                    </Button>
-                    <Button variant="secondary" onClick={() => setShowCreateAPIKey(false)}>
-                      {t('common.cancel')}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Existing Keys List */}
-            {apiKeysLoading ? (
-              <div className="flex justify-center py-12">
-                <Loader2 className="w-8 h-8 text-bambu-green animate-spin" />
-              </div>
-            ) : apiKeys && apiKeys.length > 0 ? (
-              <div className="space-y-3">
-                {apiKeys.map((key) => (
-                  <Card key={key.id}>
-                    <CardContent className="py-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <Key className={`w-5 h-5 ${key.enabled ? 'text-bambu-green' : 'text-bambu-gray'}`} />
-                          <div>
-                            <p className="text-white font-medium">{key.name}</p>
-                            <p className="text-xs text-bambu-gray">
-                              {key.key_prefix}••••••••
-                              {key.last_used && ` · ${t('settings.lastUsed')}: ${formatDateOnly(key.last_used)}`}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="flex gap-1 text-xs flex-wrap justify-end">
-                            {key.can_read_status && (
-                              <span className="px-1.5 py-0.5 bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 rounded">{t('settings.read')}</span>
-                            )}
-                            {key.can_queue && (
-                              <span className="px-1.5 py-0.5 bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-400 rounded">{t('queue.title')}</span>
-                            )}
-                            {key.can_control_printer && (
-                              <span className="px-1.5 py-0.5 bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400 rounded">{t('settings.control')}</span>
-                            )}
-                            {key.can_manage_library && (
-                              <span className="px-1.5 py-0.5 bg-cyan-100 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-400 rounded">{t('settings.libraryBadge')}</span>
-                            )}
-                            {key.can_manage_inventory && (
-                              <span className="px-1.5 py-0.5 bg-pink-100 dark:bg-pink-500/20 text-pink-700 dark:text-pink-400 rounded">{t('settings.inventoryBadge')}</span>
-                            )}
-                            {key.can_manage_maintenance && (
-                              <span className="px-1.5 py-0.5 bg-teal-100 dark:bg-teal-500/20 text-teal-700 dark:text-teal-400 rounded">{t('settings.maintenanceBadge')}</span>
-                            )}
-                            {key.can_manage_archives && (
-                              <span className="px-1.5 py-0.5 bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-400 rounded">{t('settings.archivesBadge')}</span>
-                            )}
-                            {key.can_manage_projects && (
-                              <span className="px-1.5 py-0.5 bg-lime-100 dark:bg-lime-500/20 text-lime-700 dark:text-lime-400 rounded">{t('settings.projectsBadge')}</span>
-                            )}
-                            {key.can_access_cloud && (
-                              <span className="px-1.5 py-0.5 bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-400 rounded">{t('settings.cloudBadge', 'Cloud')}</span>
-                            )}
-                            {key.can_update_energy_cost && (
-                              <span className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 rounded">{t('settings.energyCostBadge')}</span>
-                            )}
-                            {key.can_send_notifications && (
-                              <span className="px-1.5 py-0.5 bg-sky-100 dark:bg-sky-500/20 text-sky-700 dark:text-sky-400 rounded">{t('settings.sendNotificationsBadge')}</span>
-                            )}
-                            {key.user_id === null && (
-                              <span
-                                className="px-1.5 py-0.5 bg-yellow-100 dark:bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 rounded"
-                                title={t('settings.legacyKeyTooltip', 'Created before per-user ownership; recreate to use cloud access')}
-                              >
-                                {t('settings.legacyKey', 'Legacy')}
-                              </span>
-                            )}
-                          </div>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setShowDeleteAPIKeyConfirm(key.id)}
-                          >
-                            <Trash2 className="w-4 h-4 text-red-600 dark:text-red-400" />
-                          </Button>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            ) : (
-              <Card>
-                <CardContent className="py-12">
-                  <div className="text-center text-bambu-gray">
-                    <Key className="w-16 h-16 mx-auto mb-4 opacity-30" />
-                    <p className="text-lg font-medium text-white mb-2">{t('settings.apiKeysEmptyTitle')}</p>
-                    <p className="text-sm mb-4">{t('settings.apiKeysEmptyDescription')}</p>
-                    <Button onClick={() => setShowCreateAPIKey(true)}>
-                      <Plus className="w-4 h-4" />
-                      {t('settings.createFirstKey')}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Webhook Documentation */}
-            <Card className="mt-6">
-              <CardHeader>
-                <h3 className="text-base font-semibold text-white" id="card-webhooks">{t('settings.webhookEndpoints')}</h3>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <p className="text-bambu-gray">
-                  {t('settings.webhookApiKeyHint')}
-                </p>
-                <div className="space-y-2 font-mono text-xs">
-                  <div className="p-2 bg-bambu-dark rounded">
-                    <span className="text-blue-700 dark:text-blue-400">GET</span>{' '}
-                    <span className="text-white">/api/v1/webhook/status</span>
-                    <span className="text-bambu-gray"> - {t('settings.webhook.getAllStatus')}</span>
-                  </div>
-                  <div className="p-2 bg-bambu-dark rounded">
-                    <span className="text-blue-700 dark:text-blue-400">GET</span>{' '}
-                    <span className="text-white">/api/v1/webhook/status/:id</span>
-                    <span className="text-bambu-gray"> - {t('settings.webhook.getSpecificStatus')}</span>
-                  </div>
-                  <div className="p-2 bg-bambu-dark rounded">
-                    <span className="text-green-700 dark:text-green-400">POST</span>{' '}
-                    <span className="text-white">/api/v1/webhook/queue</span>
-                    <span className="text-bambu-gray"> - {t('settings.webhook.addToQueue')}</span>
-                  </div>
-                  <div className="p-2 bg-bambu-dark rounded">
-                    <span className="text-orange-700 dark:text-orange-400">POST</span>{' '}
-                    <span className="text-white">/api/v1/webhook/printer/:id/pause</span>
-                    <span className="text-bambu-gray"> - {t('settings.webhook.pausePrint')}</span>
-                  </div>
-                  <div className="p-2 bg-bambu-dark rounded">
-                    <span className="text-orange-700 dark:text-orange-400">POST</span>{' '}
-                    <span className="text-white">/api/v1/webhook/printer/:id/resume</span>
-                    <span className="text-bambu-gray"> - {t('settings.webhook.resumePrint')}</span>
-                  </div>
-                  <div className="p-2 bg-bambu-dark rounded">
-                    <span className="text-red-700 dark:text-red-400">POST</span>{' '}
-                    <span className="text-white">/api/v1/webhook/printer/:id/stop</span>
-                    <span className="text-bambu-gray"> - {t('settings.webhook.stopPrint')}</span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            </>}
-
-            {/* Connected apps: "Sign in with PrintLab" for external applications.
-                Admin-only, like the settings it sits between. */}
-            {hasPermission('settings:update') && (
-              <Card className="mt-6">
-                <CardHeader>
-                  <h3 className="text-base font-semibold text-white flex items-center gap-2" id="card-connected-apps">
-                    <Link2 className="w-4 h-4 text-bambu-green" />
-                    {t('connectedApps.title')}
-                  </h3>
-                </CardHeader>
-                <CardContent>
-                  <ConnectedAppsSection />
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Long-lived camera-stream tokens (#1108) */}
-            <Card className="mt-6">
-              <CardHeader>
-                <h3 className="text-base font-semibold text-white flex items-center gap-2" id="card-camera-tokens">
-                  <Video className="w-4 h-4 text-bambu-green" />
-                  {t('cameraTokens.title', 'Camera API Tokens')}
-                </h3>
-              </CardHeader>
-              <CardContent>
-                <CameraTokensSection />
-              </CardContent>
-            </Card>
-
-            {/* Streaming-overlay URL builder (#1422). Sits under the camera
-                tokens it usually needs — an overlay for a login-enabled
-                deployment is a token plus a URL, and both are made here. */}
-            <Card className="mt-6">
-              <CardHeader>
-                <h3 className="text-base font-semibold text-white flex items-center gap-2" id="card-stream-overlay">
-                  <MonitorPlay className="w-4 h-4 text-bambu-green" />
-                  {t('streamOverlay.builder.title', 'Streaming Overlay')}
-                </h3>
-              </CardHeader>
-              <CardContent>
-                <StreamOverlayBuilder />
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Right Column - API Browser. Hidden from users without
-              api_keys:read since the API Browser is the testing surface
-              for those keys; non-admins land in this tab only for the
-              Camera Tokens panel and don't need the browser. */}
-          {hasPermission('api_keys:read') && <div>
-            <div className="mb-6">
-              <h2 className="text-lg font-semibold text-white flex items-center gap-2" id="card-apibrowser">
-                <Globe className="w-5 h-5 text-bambu-green" />
-                {t('settings.apiBrowser')}
-              </h2>
-              <p className="text-sm text-bambu-gray mt-1">
-                {t('settings.apiBrowserDescription')}
-              </p>
-            </div>
-
-            {/* API Key Input for Testing */}
-            <Card className="mb-4">
-              <CardContent className="py-3">
-                <label className="block text-sm text-bambu-gray mb-2">{t('settings.apiKeyForTesting')}</label>
-                <input
-                  type="text"
-                  value={testApiKey}
-                  onChange={(e) => setTestApiKey(e.target.value)}
-                  placeholder={t('settings.apiKeyPlaceholder')}
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white font-mono text-sm focus:border-bambu-green focus:outline-none"
-                />
-                <p className="text-xs text-bambu-gray mt-2">
-                  {t('settings.apiKeyHint')}
-                </p>
-              </CardContent>
-            </Card>
-
-            <Suspense fallback={SECTION_FALLBACK}>
-              <LazyAPIBrowser apiKey={testApiKey} />
-            </Suspense>
-          </div>}
-        </div>
+        <ApiKeysSettingsSection
+          localSettings={localSettings}
+          apiKeys={apiKeys}
+          apiKeysLoading={apiKeysLoading}
+          createdAPIKey={createdAPIKey}
+          setCreatedAPIKey={setCreatedAPIKey}
+          showApiKeyQR={showApiKeyQR}
+          setShowApiKeyQR={setShowApiKeyQR}
+          showCreateAPIKey={showCreateAPIKey}
+          setShowCreateAPIKey={setShowCreateAPIKey}
+          newAPIKeyName={newAPIKeyName}
+          setNewAPIKeyName={setNewAPIKeyName}
+          newAPIKeyPermissions={newAPIKeyPermissions}
+          setNewAPIKeyPermissions={setNewAPIKeyPermissions}
+          setShowDeleteAPIKeyConfirm={setShowDeleteAPIKeyConfirm}
+          createAPIKeyMutation={createAPIKeyMutation}
+          testApiKey={testApiKey}
+          setTestApiKey={setTestApiKey}
+          hasPermission={hasPermission}
+          showToast={showToast}
+          t={t}
+        />
       )}
-
       {/* Virtual Printer Tab */}
       {activeTab === 'virtual-printer' && (
         <div id="card-vp">
@@ -4426,285 +3926,7 @@ export function SettingsPage() {
       )}
 
       {activeTab === 'filament' && localSettings && (
-        <>
-        <div className="flex flex-col lg:flex-row gap-4 lg:gap-6">
-          {/* Left Column (1/3) - Mode Selector + AMS Thresholds */}
-          <div className="lg:w-1/3 space-y-3">
-            <Suspense fallback={SECTION_FALLBACK}>
-              <LazySpoolmanSettings />
-            </Suspense>
-
-            <Card id="card-filamentchecks">
-              <CardHeader>
-                <h2 className="text-lg font-semibold text-white">{t('settings.filamentChecks')}</h2>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-white">{t('settings.disableFilamentWarnings')}</p>
-                    <p className="text-sm text-bambu-gray">
-                      {t('settings.disableFilamentWarningsDesc')}
-                    </p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={localSettings.disable_filament_warnings}
-                      onChange={(e) => updateSetting('disable_filament_warnings', e.target.checked)}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
-                  </label>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-white">{t('settings.preferLowestFilament')}</p>
-                    <p className="text-sm text-bambu-gray">
-                      {t('settings.preferLowestFilamentDesc')}
-                    </p>
-                    <p className="text-xs text-bambu-gray/70 mt-1">
-                      {t('settings.preferLowestFilamentBackupNote')}
-                    </p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={localSettings.prefer_lowest_filament}
-                      onChange={(e) => updateSetting('prefer_lowest_filament', e.target.checked)}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
-                  </label>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Per-Printer Mapping Default */}
-            <Card id="card-printmodal">
-              <CardHeader>
-                <h2 className="text-lg font-semibold text-white">{t('settings.printModal')}</h2>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-white">{t('settings.expandCustomMapping')}</p>
-                    <p className="text-sm text-bambu-gray">
-                      {t('settings.expandCustomMappingDescription')}
-                    </p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={localSettings.per_printer_mapping_expanded ?? false}
-                      onChange={(e) => updateSetting('per_printer_mapping_expanded', e.target.checked)}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
-                  </label>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card id="card-amsthresholds">
-              <CardHeader>
-                <h2 className="text-lg font-semibold text-white">{t('settings.amsDisplayThresholds')}</h2>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-bambu-gray">
-                  {t('settings.amsThresholdsDescription')}
-                </p>
-
-                {/* Humidity Thresholds */}
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-white">
-                    <Droplets className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    <span className="font-medium">{t('settings.humidity')}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-sm text-bambu-gray mb-1">
-                        {t('settings.goodGreen')} ≤
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <NumberInput
-                          min={0}
-                          max={100}
-                          value={localSettings.ams_humidity_good ?? 40}
-                          onChange={(v) => updateSetting('ams_humidity_good', v)}
-                          fallback={40}
-                          className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                        />
-                        <span className="text-bambu-gray">%</span>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-sm text-bambu-gray mb-1">
-                        {t('settings.fairOrange')} ≤
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <NumberInput
-                          min={0}
-                          max={100}
-                          value={localSettings.ams_humidity_fair ?? 60}
-                          onChange={(v) => updateSetting('ams_humidity_fair', v)}
-                          fallback={60}
-                          className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                        />
-                        <span className="text-bambu-gray">%</span>
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-xs text-bambu-gray">
-                    {t('settings.aboveFairBad')}
-                  </p>
-                  <p className="text-xs text-amber-700/80 dark:text-amber-400/70">
-                    {t('settings.fairAlsoDryingThreshold')}
-                  </p>
-                  {/* An AMS reads 15-20% while its heater is running, well above
-                      what the same unit reports once cold, so a drying threshold
-                      inside that band can never be satisfied while drying (#2770).
-                      Warn rather than clamp — the number is also the colour
-                      threshold on the AMS card, where a low value is a legitimate
-                      choice. */}
-                  {(localSettings.ams_humidity_fair ?? 60) < HUMIDITY_DRYING_FLOOR && (
-                    <p className="text-xs text-red-600 dark:text-red-400">
-                      {t('settings.fairBelowDryingFloor', { floor: HUMIDITY_DRYING_FLOOR })}
-                    </p>
-                  )}
-                </div>
-
-                {/* Temperature Thresholds */}
-                <div className="space-y-3 pt-2 border-t border-bambu-dark-tertiary">
-                  <div className="flex items-center gap-2 text-white">
-                    <Thermometer className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                    <span className="font-medium">{t('settings.temperature')}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-sm text-bambu-gray mb-1">
-                        {t('settings.goodBlue')} ≤
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <NumberInput
-                          step="0.5"
-                          min={0}
-                          max={60}
-                          value={localSettings.ams_temp_good ?? 28}
-                          onChange={(v) => updateSetting('ams_temp_good', v)}
-                          integer={false}
-                          fallback={28}
-                          className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                        />
-                        <span className="text-bambu-gray">°C</span>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-sm text-bambu-gray mb-1">
-                        {t('settings.fairOrange')} ≤
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <NumberInput
-                          step="0.5"
-                          min={0}
-                          max={60}
-                          value={localSettings.ams_temp_fair ?? 35}
-                          onChange={(v) => updateSetting('ams_temp_fair', v)}
-                          integer={false}
-                          fallback={35}
-                          className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                        />
-                        <span className="text-bambu-gray">°C</span>
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-xs text-bambu-gray">
-                    {t('settings.aboveFairHot')}
-                  </p>
-                  {/* Below the band's own help text, so that line still reads as
-                      describing Fair rather than this field. The comparison lives
-                      in the label string here, not appended as a symbol like the
-                      two above -- most locales word it as "Alarm above", which
-                      would read doubled next to a `>`. */}
-                  <div>
-                    <label className="block text-sm text-bambu-gray mb-1">
-                      {t('settings.tempAlarmThreshold')}
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="0.5"
-                        max="120"
-                        value={localSettings.ams_temp_alarm ?? ''}
-                        placeholder={String(localSettings.ams_temp_fair ?? 35)}
-                        onChange={(e) => {
-                          const raw = e.target.value.trim();
-                          const parsed = parseFloat(raw);
-                          updateSetting('ams_temp_alarm', raw === '' || Number.isNaN(parsed) ? null : parsed);
-                        }}
-                        className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                      />
-                      <span className="text-bambu-gray">°C</span>
-                    </div>
-                  </div>
-                  {/* Warn rather than clamp, for the same reason the humidity
-                      floor above does: clamping a controlled input mid-keystroke
-                      makes "0.5" untypeable, because the "0" would blank the
-                      field before the ".5" arrives. The backend refuses a
-                      non-positive threshold and falls back to Fair, so say so
-                      instead of pretending min= stopped it (#2905). */}
-                  {(localSettings.ams_temp_alarm ?? 1) <= 0 && (
-                    <p className="text-xs text-red-600 dark:text-red-400">
-                      {t('settings.tempAlarmMustBePositive')}
-                    </p>
-                  )}
-                  <p className="text-xs text-amber-700/80 dark:text-amber-400/70">
-                    {t('settings.tempAlarmSeparateFromBand')}
-                  </p>
-                </div>
-
-                {/* History Retention */}
-                <div className="space-y-3 pt-4 border-t border-bambu-dark-tertiary">
-                  <div className="flex items-center gap-2 text-white">
-                    <Database className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                    <span className="font-medium">{t('settings.historyRetention')}</span>
-                  </div>
-                  <div>
-                    <label className="block text-sm text-bambu-gray mb-1">
-                      {t('settings.keepSensorHistory')}
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <NumberInput
-                        min={1}
-                        max={365}
-                        value={localSettings.ams_history_retention_days ?? 30}
-                        onChange={(v) => updateSetting('ams_history_retention_days', v)}
-                        fallback={30}
-                        className="w-24 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                      />
-                      <span className="text-bambu-gray">{t('common.days')}</span>
-                    </div>
-                  </div>
-                  <p className="text-xs text-bambu-gray">
-                    {t('settings.historyRetentionDescription')}
-                  </p>
-                </div>
-
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Right Column (2/3) - Spool Catalog + Color Catalog */}
-          <div className="lg:w-2/3 space-y-3">
-            <Suspense fallback={SECTION_FALLBACK}>
-              <LazySpoolCatalogSettings />
-            </Suspense>
-            <Suspense fallback={SECTION_FALLBACK}>
-              <LazyColorCatalogSettings />
-            </Suspense>
-          </div>
-        </div>
-        </>
+        <FilamentSettingsSection localSettings={localSettings} updateSetting={updateSetting} t={t} />
       )}
 
       {/* Delete API Key Confirmation */}
@@ -5396,8 +4618,9 @@ export function SettingsPage() {
           )}
 
           {usersSubTab === 'twofa' && (
-            <div className="max-w-2xl">
+            <div className="max-w-2xl space-y-4">
               <TwoFactorSettings />
+              <PasskeySettingsCard />
             </div>
           )}
 

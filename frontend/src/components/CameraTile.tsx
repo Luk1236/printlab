@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, VideoOff, WifiOff } from 'lucide-react';
 import { getAuthToken, withStreamToken } from '../api/client';
 import { formatDuration } from '../utils/date';
+import { WebRtcCameraPlayer } from './WebRtcCameraPlayer';
 
 export type CameraTileMode = 'live' | 'snapshot' | 'paused';
 export type CameraTileStatusMode = 'off' | 'compact' | 'full';
@@ -25,6 +26,8 @@ interface CameraTileProps {
   totalLayers?: number | null;
   printName?: string | null;
   hmsErrorCount?: number;
+  preferWebRtc?: boolean;
+  whepUrl?: string;
 }
 
 // Tiles render lighter than EmbeddedCameraViewer's full window: lower fps,
@@ -73,6 +76,8 @@ export function CameraTile({
   totalLayers = null,
   printName = null,
   hmsErrorCount = 0,
+  preferWebRtc = false,
+  whepUrl,
 }: CameraTileProps) {
   const { t } = useTranslation();
   const [bust, setBust] = useState(0);
@@ -127,6 +132,8 @@ export function CameraTile({
   const snapshotUrl = withStreamToken(
     `/api/v1/printers/${printerId}/camera/snapshot?t=${bust}`,
   );
+  const resolvedWhepUrl =
+    whepUrl ?? withStreamToken(`/api/v1/printers/${printerId}/camera/whep`);
 
   // A kiosk wall passes no onClick — there is no pointer at a TV, and the page
   // is authenticated by a token that cannot open the single-camera view. Render
@@ -166,6 +173,14 @@ export function CameraTile({
           <VideoOff className="h-7 w-7" aria-hidden="true" />
           <span className="text-xs">{t('printers.camWall.noSignal')}</span>
         </div>
+      ) : mode === 'live' && preferWebRtc ? (
+        <WebRtcCameraPlayer
+          whepUrl={resolvedWhepUrl}
+          fallbackUrl={liveUrl}
+          alt={printerName}
+          className="h-full w-full select-none object-contain"
+          style={{ transform }}
+        />
       ) : (
         <img
           key={`${mode}-${bust}`}

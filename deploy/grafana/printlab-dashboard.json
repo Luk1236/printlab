@@ -1,0 +1,62 @@
+{
+  "title": "PrintLab Farm & Runtime Observability",
+  "uid": "printlab-farm-v2",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "tags": ["printlab", "3d-printing", "bambu", "fastapi"],
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": { "text": "Prometheus", "value": "Prometheus" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Aktive / Verbundene Drucker",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        { "expr": "sum(printlab_printer_connected)", "legendFormat": "Verbunden" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Laufende Druckauftraege & Warteschlange",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        { "expr": "sum(printlab_queue_pending)", "legendFormat": "Wartend" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Duesen- & Heizbett-Temperaturen (°C)",
+      "gridPos": { "x": 0, "y": 5, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        { "expr": "printlab_printer_nozzle_temp_celsius", "legendFormat": "{{printer}} Nozzle" },
+        { "expr": "printlab_printer_bed_temp_celsius", "legendFormat": "{{printer}} Bed" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "HTTP API Request-Rate & Latenz (p95)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 13 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        { "expr": "sum(rate(http_requests_total[5m])) by (status)", "legendFormat": "HTTP {{status}}" },
+        { "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95 Latenz (s)" }
+      ]
+    }
+  ]
+}

@@ -57,6 +57,17 @@ export interface BrowserSliceProgress {
   total: number;
 }
 
+export interface BrowserGcodePreflight {
+  status: 'ok' | 'warning' | 'error';
+  hasG28: boolean;
+  hasM620: boolean;
+  hasClaimAction: boolean;
+  hasEndGcode: boolean;
+  nozzleTempC: number | null;
+  bedTempC: number | null;
+  issues: string[];
+}
+
 export interface BrowserSliceOutcome {
   gcode: string;
   printTimeSeconds: number;
@@ -67,6 +78,7 @@ export interface BrowserSliceOutcome {
   layers: number;
   warnings: string[];
   throughput: { ms: number; layersPerSecond: number } | null;
+  preflight?: BrowserGcodePreflight;
 }
 
 let clientPromise: Promise<SlicerClient | null> | null = null;
@@ -275,10 +287,10 @@ export async function prepareInput(
   return positionsToBinaryStl(transformAndCenterOnOrigin(objects, transform));
 }
 
-/** Orca-Maps (+Dialog-Overrides) → Kern-Parameter. Dynamisch importiert, weil
- * das Schema-JSON (0,4 MB) nicht in den Einstiegs-Chunk soll. */
+/** Orca-Maps (+Dialog-Overrides) → Kern-Parameter. Nutzt den katalogfreien
+ * `three-slicer-viewer/settings`-Import (spart 5,3 MB im Frontend-Bundle). */
 export async function buildKernelParams(settings: BrowserSliceParams): Promise<Record<string, unknown>> {
-  const { deriveKernelParams } = await import('three-slicer/settings');
+  const { deriveKernelParams, normalizeProjectSettings } = await import('three-slicer-viewer/settings');
   let merged: Record<string, unknown> = {};
   for (const map of settings.orcaSettingsMaps ?? []) {
     if (map && typeof map === 'object') {
@@ -288,7 +300,238 @@ export async function buildKernelParams(settings: BrowserSliceParams): Promise<R
   if (settings.overrides) {
     merged = { ...merged, ...settings.overrides };
   }
-  return deriveKernelParams(merged);
+  const normalized = normalizeProjectSettings(merged);
+  return deriveKernelParams({ ...merged, ...normalized.settings });
+}
+
+export interface BrowserCatalogLookup {
+  printerName?: string | null;
+  processName?: string | null;
+  filamentName?: string | null;
+  filamentType?: string | null;
+}
+
+export interface ResolvedBrowserCatalog {
+  matchedPrinterName: string | null;
+  defaultBedType: string | null;
+  defaultProcessName: string | null;
+  printerMap: Record<string, unknown>;
+  processMap: Record<string, unknown>;
+  filamentMap: Record<string, unknown>;
+  resolvedFilamentType: string | null;
+}
+
+function cleanPresetName(raw?: string | null): string {
+  return (raw || '').replace(/^#\s*/, '').trim();
+}
+
+interface CatalogProfileResponse {
+  found: boolean;
+  name: string;
+  values: Record<string, unknown>;
+  default_bed_type: string | null;
+}
+
+async function fetchCatalogProfile(
+  slot: 'printer' | 'process' | 'filament',
+  rawName?: string | null,
+  nozzle?: string | null,
+): Promise<CatalogProfileResponse | null> {
+  const cleaned = cleanPresetName(rawName);
+  if (!cleaned) return null;
+  try {
+    const { request } = await import('../api/core');
+    const qs = new URLSearchParams({ slot, name: cleaned });
+    if (nozzle) qs.set('nozzle', nozzle);
+    return await request<CatalogProfileResponse>(`/slicer/catalog-profile?${qs.toString()}`);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Laedt Drucker-, Prozess- und Filament-Presets bedarfsbezogen vom PrintLab-Backend
+ * (`/api/v1/slicer/catalog-profile`), damit keine 5,3 MB Katalog-JSONs ins Browser-Bundle
+ * wandern und trotzdem voller `machine_start_gcode`, Bettgroesse und Temperaturen vorliegen.
+ */
+export async function resolveBrowserCatalogMaps(
+  lookup: BrowserCatalogLookup,
+): Promise<ResolvedBrowserCatalog> {
+  const nozzleMatch = cleanPresetName(lookup.printerName).match(/(\d\.\d+)\s*nozzle/i);
+  const nozzle = nozzleMatch ? nozzleMatch[1] : null;
+
+  const [printerRes, processRes, filamentRes] = await Promise.all([
+    fetchCatalogProfile('printer', lookup.printerName, nozzle),
+    fetchCatalogProfile('process', lookup.processName, nozzle),
+    fetchCatalogProfile('filament', lookup.filamentName, nozzle),
+  ]);
+
+  const matchedPrinterName = printerRes?.found ? printerRes.name : cleanPresetName(lookup.printerName) || null;
+  const printerMap = (printerRes?.values ?? {}) as Record<string, unknown>;
+  const defaultBedType = printerRes?.default_bed_type ?? null;
+  const defaultProcessName = processRes?.found ? processRes.name : cleanPresetName(lookup.processName) || null;
+  const processMap = (processRes?.values ?? {}) as Record<string, unknown>;
+  const filamentMap = (filamentRes?.values ?? {}) as Record<string, unknown>;
+
+  let resolvedFilamentType: string | null = lookup.filamentType?.trim() || null;
+  if (!resolvedFilamentType) {
+    const ft = filamentMap.filament_type;
+    if (Array.isArray(ft) && typeof ft[0] === 'string' && ft[0].trim()) {
+      resolvedFilamentType = ft[0].trim();
+    } else if (typeof ft === 'string' && ft.trim()) {
+      resolvedFilamentType = ft.trim();
+    }
+  }
+
+  return {
+    matchedPrinterName,
+    defaultBedType,
+    defaultProcessName,
+    printerMap,
+    processMap,
+    filamentMap,
+    resolvedFilamentType,
+  };
+}
+
+function stripEmptyGcodeOverrides(map?: Record<string, unknown> | null): Record<string, unknown> {
+  if (!map || typeof map !== 'object') return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(map)) {
+    if (val == null) continue;
+    if ((key === 'machine_start_gcode' || key === 'machine_end_gcode') && typeof val === 'string' && !val.trim()) {
+      continue;
+    }
+    out[key] = val;
+  }
+  return out;
+}
+
+export interface MergeBrowserProfilesInput {
+  catalog: ResolvedBrowserCatalog;
+  serverPrinterValues?: Record<string, unknown> | null;
+  serverProcessValues?: Record<string, unknown> | null;
+  serverFilamentValues?: Record<string, unknown> | null;
+  bedType?: string | null;
+  overrides?: Record<string, unknown> | null;
+}
+
+/**
+ * Fuehrt Katalog-Profile, vom Server aufgeloeste Profile, Bett-Typ und
+ * Dialog-Overrides zusammen. Stellt sicher, dass leere Server-Antworten
+ * niemals den echten Start-/End-G-Code des Katalogs ueberschreiben.
+ */
+export function mergeBrowserProfileMaps(input: MergeBrowserProfilesInput): Record<string, unknown> {
+  const effectiveBedType =
+    input.bedType?.trim()
+    || (typeof input.serverProcessValues?.curr_bed_type === 'string' ? input.serverProcessValues.curr_bed_type.trim() : '')
+    || input.catalog.defaultBedType
+    || 'Textured PEI Plate';
+
+  return {
+    ...input.catalog.printerMap,
+    ...input.catalog.processMap,
+    ...input.catalog.filamentMap,
+    ...stripEmptyGcodeOverrides(input.serverPrinterValues),
+    ...stripEmptyGcodeOverrides(input.serverProcessValues),
+    ...stripEmptyGcodeOverrides(input.serverFilamentValues),
+    curr_bed_type: effectiveBedType,
+    ...(input.overrides ? stripEmptyGcodeOverrides(input.overrides) : {}),
+  };
+}
+
+export interface BrowserSliceOptions {
+  filamentType?: string | null;
+  filamentColor?: string | null;
+  requireBambuStartGcode?: boolean;
+}
+
+function normalizeHexColor(raw?: string | null): string {
+  const cleaned = (raw || '').trim();
+  if (/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(cleaned)) {
+    return cleaned.toUpperCase();
+  }
+  return '#00AE42';
+}
+
+export function analyzeBrowserGcodePreflight(
+  gcode: string,
+  requireBambuStartGcode = false,
+): BrowserGcodePreflight {
+  const head = (gcode || '').slice(0, 4 * 1024 * 1024);
+  const tail = gcode.length > 65536 ? gcode.slice(-65536) : gcode;
+  const hasG28 = /^\s*G28\b/m.test(head);
+  const hasM620 = head.includes('M620');
+  const hasClaimAction = head.includes('gcode_claim_action');
+  const hasEndGcode =
+    (tail.includes('M400') && (tail.includes('M104 S0') || tail.includes('M140 S0') || tail.includes('M84')))
+    || tail.includes('; EXECUTABLE_BLOCK_END');
+
+  const nozzleMatches = [...head.matchAll(/^\s*M10[49]\s+S(\d+(?:\.\d+)?)/gm)]
+    .map((m) => Math.round(Number(m[1])))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const bedMatches = [...head.matchAll(/^\s*M1[49]0\s+S(\d+(?:\.\d+)?)/gm)]
+    .map((m) => Math.round(Number(m[1])))
+    .filter((n) => Number.isFinite(n) && n > 0);
+
+  const issues: string[] = [];
+  let hasError = false;
+  if (head.includes('(no G28 homing') || head.includes('mini-kernel preamble')) {
+    hasError = true;
+    issues.push('Mini-Kernel-Praeambel ohne G28 / M620 erkannt.');
+  }
+  if (requireBambuStartGcode) {
+    const missing = (
+      [
+        [!hasG28 && !head.includes('G28'), 'G28'],
+        [!hasM620, 'M620'],
+        [!hasClaimAction, 'gcode_claim_action'],
+      ] as const
+    )
+      .filter(([flag]) => flag)
+      .map(([, tok]) => tok);
+    if (missing.length > 0) {
+      hasError = true;
+      issues.push(`Bambu-Start-G-Code unvollstaendig (${missing.join(', ')}).`);
+    }
+  }
+  if (nozzleMatches.length === 0) {
+    issues.push('Keine positive Duesentemperatur (M104/M109) erkannt.');
+  }
+  if (bedMatches.length === 0) {
+    issues.push('Keine positive Betttemperatur (M140/M190) erkannt.');
+  }
+  if (!hasEndGcode) {
+    issues.push('Keine End-G-Code-Abschaltsequenz erkannt.');
+  }
+
+  return {
+    status: hasError ? 'error' : issues.length > 0 ? 'warning' : 'ok',
+    hasG28,
+    hasM620,
+    hasClaimAction,
+    hasEndGcode,
+    nozzleTempC: nozzleMatches.length > 0 ? Math.max(...nozzleMatches) : null,
+    bedTempC: bedMatches.length > 0 ? Math.max(...bedMatches) : null,
+    issues,
+  };
+}
+
+export function validateBrowserGeneratedGcode(gcode: string, requireBambuStartGcode = false): void {
+  const head = gcode.slice(0, 4 * 1024 * 1024);
+  if (head.includes('(no G28 homing') || head.includes('mini-kernel preamble')) {
+    throw new Error(
+      'Der Browser-Slicer hat keinen gueltigen Drucker-Start-G-Code erzeugt (kein G28-Homing und kein AMS-Filament-Laden). Bitte Druckerprofil pruefen.',
+    );
+  }
+  if (requireBambuStartGcode) {
+    const missing = ['G28', 'M620', 'gcode_claim_action'].filter((marker) => !head.includes(marker));
+    if (missing.length > 0) {
+      throw new Error(
+        `Bambu-Start-G-Code unvollstaendig (fehlend: ${missing.join(', ')}). Ohne diese Befehle laedt der Drucker kein Filament.`,
+      );
+    }
+  }
 }
 
 // PLA-typische Rohdichte als Intake-Standard, wenn kein Profil sie setzt —
@@ -309,6 +552,7 @@ export async function sliceInBrowser(
   stlBuffer: ArrayBuffer,
   params: Record<string, unknown>,
   onProgress?: (progress: BrowserSliceProgress) => void,
+  options?: BrowserSliceOptions,
 ): Promise<BrowserSliceOutcome> {
   const client = await getClientPromise();
   if (!client) throw new Error('browser slicer not available');
@@ -322,18 +566,22 @@ export async function sliceInBrowser(
 
   const stats = (result.stats ?? {}) as Record<string, unknown>;
   const gcode = result.gcode ?? '';
+  const preflight = analyzeBrowserGcodePreflight(gcode, Boolean(options?.requireBambuStartGcode));
+  validateBrowserGeneratedGcode(gcode, Boolean(options?.requireBambuStartGcode));
   const filamentMm = statsNumber(stats.filament_mm);
   const density = statsNumber(params.filament_density) || DEFAULT_FILAMENT_DENSITY;
   const diameter = statsNumber(params.filament_diameter) || DEFAULT_FILAMENT_DIAMETER;
   const areaPerMm = Math.PI * (diameter / 2) * (diameter / 2);
   const usedG = (filamentMm * areaPerMm * density) / 1000;
+  const filamentType = (options?.filamentType || '').trim() || 'PLA';
+  const filamentColor = normalizeHexColor(options?.filamentColor);
 
   const byTool = Array.isArray(stats.filament_mm_by_tool) ? (stats.filament_mm_by_tool as number[]) : [];
   const breakdown = byTool.map((toolMm, tool) => ({
     tool,
     used_g: (statsNumber(toolMm) * areaPerMm * density) / 1000,
-    type: '',
-    color: '',
+    type: filamentType,
+    color: filamentColor,
   }));
 
   return {
@@ -347,5 +595,6 @@ export async function sliceInBrowser(
     throughput: result.throughput
       ? { ms: statsNumber(result.throughput.ms), layersPerSecond: statsNumber(result.throughput.layersPerSecond) }
       : null,
+    preflight,
   };
 }
