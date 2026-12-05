@@ -4,6 +4,19 @@ import { test, expect } from '@playwright/test';
  * PrintLab E2E-Smoke-Suite (12 Kernflows gegen laufendes FastAPI + Virtual Printer + static/).
  */
 test.describe('PrintLab Production Smoke Flows', () => {
+  test.beforeAll(async ({ request }) => {
+    const statusRes = await request.get('/api/v1/auth/status');
+    if (statusRes.ok()) {
+      const st = await statusRes.json();
+      if (st?.requires_setup) {
+        const setupRes = await request.post('/api/v1/auth/setup', {
+          data: { auth_enabled: false },
+        });
+        expect(setupRes.ok()).toBeTruthy();
+      }
+    }
+  });
+
   test('01. Health & Version Endpoint liefert JSON mit Release-Version', async ({ request }) => {
     const res = await request.get('/api/v1/updates/version');
     expect(res.ok()).toBeTruthy();
@@ -28,7 +41,7 @@ test.describe('PrintLab Production Smoke Flows', () => {
 
   test('04. Command Palette oeffnet per Ctrl+K', async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForSelector('nav, aside, main', { timeout: 10000 });
     await page.keyboard.press('Control+k');
     const dialog = page.getByRole('dialog');
     await expect(dialog.first()).toBeVisible({ timeout: 5000 });
