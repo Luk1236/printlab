@@ -15,15 +15,15 @@ permissions:
 jobs:
   e2e-smoke:
     name: Playwright E2E Smoke Suite
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
 
@@ -35,12 +35,13 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: frontend
         run: |
-          npm install --no-save @playwright/test@1.52.0
+          npm install --no-save @playwright/test@latest
           npx playwright install chromium --with-deps
 
       - name: Run Playwright E2E against live FastAPI + static/
         env:
           DATABASE_URL: sqlite+aiosqlite:////tmp/printlab-e2e.db
+          DATA_DIR: /tmp/printlab-e2e-data
           BASE_DIR: /tmp/printlab-e2e-data
           E2E_BASE_URL: http://127.0.0.1:8000
         run: |

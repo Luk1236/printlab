@@ -66,7 +66,7 @@ test.describe('PrintLab Production Smoke Flows', () => {
   });
 
   test('09. Verteilter Slicer Worker Pool Status-API antwortet', async ({ request }) => {
-    const res = await request.get('/api/v1/slicer/worker-pool');
+    const res = await request.get('/api/v1/slicer/workers');
     expect(res.ok()).toBeTruthy();
     const data = await res.json();
     expect(data).toHaveProperty('workers');
