@@ -330,8 +330,8 @@ async def get_db() -> AsyncSession:
                 pass
 
 
-async def init_db():
-    # Import models to register them with SQLAlchemy
+def import_all_models() -> None:
+    """Registriert alle Modelle auf ``Base.metadata`` (für ``init_db`` und Alembic)."""
     from backend.app.models import (  # noqa: F401
         active_print_session,
         active_print_spoolman,
@@ -395,15 +395,14 @@ async def init_db():
         virtual_printer,
     )
 
+
+async def init_db():
+    import_all_models()
+
+    from backend.app.core.schema_upgrade import migrate_schema
+
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-        # Run migrations for new columns (SQLite doesn't auto-add columns)
-        await run_migrations(conn)
-
-        from backend.app.core.schema_migrations import apply_pending_migrations
-
-        await apply_pending_migrations(conn)
+        await migrate_schema(conn)
 
     # Re-encrypt any legacy plaintext OIDC client_secret / TOTP secret rows
     # that exist from before the encryption key was configured.

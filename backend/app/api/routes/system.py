@@ -920,9 +920,9 @@ async def trigger_clean_slicer_cache(
 async def get_db_migration_status(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SYSTEM_READ),
 ):
-    """Liefert den Status der versionierten Datenbank-Migrationen."""
+    """Stand der Alembic-Migrationen: aktuelle Revision, Head, angewendet und ausstehend."""
     from backend.app.core.database import engine
-    from backend.app.core.schema_migrations import get_migration_status
+    from backend.app.core.schema_upgrade import migration_status
 
-    async with engine.begin() as conn:
-        return await get_migration_status(conn)
+    async with engine.connect() as conn:
+        return await conn.run_sync(migration_status)

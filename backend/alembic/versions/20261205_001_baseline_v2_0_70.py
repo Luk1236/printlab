@@ -1,14 +1,12 @@
-"""PrintLab v2.0.70 schema baseline (replaces monolithic ALTER TABLE bootstrap).
+"""Baseline: das Schema, wie es die eingefrorenen Legacy-Migrationen hinterlassen.
 
 Revision ID: 20261205_001
 Revises:
 Create Date: 2026-12-05
 
-All pre-v2.0.70 columns, indexes, constraints, and one-shot backfills are
-already applied by ``backend.app.core.db_migrations_legacy`` /
-``db_migrations_legacy_b`` on existing databases and stamped by
-``Base.metadata.create_all`` on fresh databases. Future schema changes branch
-cleanly from this baseline revision.
+Datenbanken ohne ``alembic_version`` laufen einmal über die Brücke in ``backend.app.core.schema_upgrade``
+(``create_all``, Legacy-Migrationen, SQLite-Abgleich) und werden hierher gestempelt. Jede spätere Änderung ist eine
+eigene Revision.
 """
 
 from __future__ import annotations

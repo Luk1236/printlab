@@ -25,6 +25,8 @@ sqlalchemy>=2.0.38,<2.1
 # diesem PC die unsignierte _processors_cy-DLL von SQLAlchemy 2.1. 2.0.x laeuft mit
 # dem reinen Python-Fallback. Obergrenze entfernen, wenn die Richtlinie es erlaubt.
 aiosqlite>=0.19.0
+# Einziger Weg für Schemaänderungen (docs/MIGRATIONEN-ALEMBIC.md)
+alembic>=1.13,<2
 asyncpg>=0.29.0
 greenlet>=3.0.0
 
