@@ -530,6 +530,7 @@ class BambuFTPClient:
         printer_model: str | None = None,
         force_prot_c: bool = False,
         respect_handshake_cooloff: bool = True,
+        records_handshake_cooloff: bool = True,
     ):
         """Set ``respect_handshake_cooloff=False`` for bounded, user-initiated work.
 
@@ -542,6 +543,10 @@ class BambuFTPClient:
 
         Leave it at the default everywhere else. Opting out is only defensible
         because the caller's own connection count is bounded and small.
+
+        ``records_handshake_cooloff=False`` keeps a failed handshake on this
+        client from opening the cool-off for everyone: for a side check whose
+        refusal says nothing about the printer's file service at large.
         """
         self.ip_address = ip_address
         self.access_code = access_code
@@ -549,6 +554,7 @@ class BambuFTPClient:
         self.printer_model = printer_model
         self.force_prot_c = force_prot_c
         self.respect_handshake_cooloff = respect_handshake_cooloff
+        self.records_handshake_cooloff = records_handshake_cooloff
         # Why the last connect/upload on this client failed, for a caller that
         # only gets a bool back (#2899). Per instance, so it describes one
         # operation and cannot be overwritten by work against another printer.
@@ -604,6 +610,14 @@ class BambuFTPClient:
             cls._handshake_skip_logged.pop(ip_address, None)
             return False
         return True
+
+    @classmethod
+    def clear_handshake_cooloff(cls, ip_address: str) -> None:
+        """End *ip_address*'s handshake cool-off early, for a printer that has
+        just reconnected (#3563): a cool-off from before a restart says nothing
+        about the printer now."""
+        cls._handshake_blocked_until.pop(ip_address, None)
+        cls._handshake_skip_logged.pop(ip_address, None)
 
     def connect(self) -> bool:
         """Connect to the printer FTP server (implicit FTPS on port 990).
@@ -705,12 +719,13 @@ class BambuFTPClient:
             # sending people to do the one thing already known not to work.
             logger.warning(
                 "FTP SSL error connecting to %s: %s — the printer answered port %s with something "
-                "that is not TLS, so print files, covers and timelapses cannot be fetched from it. "
-                "Pausing FTP to this printer for %.0fs.",
+                "that is not TLS, so print files, covers and timelapses cannot be fetched from it.%s",
                 self.ip_address,
                 e,
                 self.FTP_PORT,
-                _HANDSHAKE_COOLOFF_SECONDS,
+                f" Pausing FTP to this printer for {_HANDSHAKE_COOLOFF_SECONDS:.0f}s."
+                if self.records_handshake_cooloff
+                else "",
             )
             # Close the dead socket before asking this printer for anything
             # else. The probe below opens a second connection, and the leading
@@ -744,7 +759,8 @@ class BambuFTPClient:
                         self.ip_address,
                         self.FTP_PORT,
                     )
-            self._handshake_blocked_until[self.ip_address] = time.monotonic() + _HANDSHAKE_COOLOFF_SECONDS
+            if self.records_handshake_cooloff:
+                self._handshake_blocked_until[self.ip_address] = time.monotonic() + _HANDSHAKE_COOLOFF_SECONDS
             self.last_failure = FtpFailure(FtpFailureKind.HANDSHAKE, detail)
             return False
         except (OSError, ftplib.Error) as e:
@@ -1231,6 +1247,16 @@ class BambuFTPClient:
                     e,
                     type(e).__name__,
                 )
+                # A cancelled upload is deleted below; its size says nothing.
+                if callback_exception is None and not self._check_unconfirmed_upload(remote_path, file_size):
+                    # Not complete on the printer: no print command for it.
+                    # NETWORK, so the caller's retry uploads it again (#3538).
+                    self.last_failure = FtpFailure(
+                        FtpFailureKind.NETWORK,
+                        f"{remote_path} did not reach its full size on the printer",
+                        None,
+                    )
+                    return False
 
             if callback_exception is not None:
                 cleanup_result: DeleteResult = DeleteResult.FAILED
@@ -1296,77 +1322,56 @@ class BambuFTPClient:
             self.last_failure = FtpFailure(kind, str(e), code)
             return False
 
-    def upload_bytes(self, data: bytes, remote_path: str) -> bool:
-        """Upload bytes to the printer."""
-        if not self._ftp:
-            return False
+    # How long an unconfirmed upload's size is watched for the printer to
+    # finish writing it out (#3538).
+    UNCONFIRMED_SIZE_POLL_INTERVAL = 5.0
+    UNCONFIRMED_SIZE_POLL_TIMEOUT = 120.0
 
-        try:
-            # Use manual transfer instead of storbinary() for A1 compatibility
-            conn = self._ftp.transfercmd(f"STOR {remote_path}")
-            conn.setblocking(True)
-            conn.settimeout(self.timeout)
+    def _check_unconfirmed_upload(self, remote_path: str, expected_size: int) -> bool:
+        """Read an upload's size back when its 226 never came. True if it may print.
 
-            try:
-                # Send data in chunks
-                offset = 0
-                while offset < len(data):
-                    chunk = data[offset : offset + self.CHUNK_SIZE]
-                    conn.sendall(chunk)
-                    offset += len(chunk)
-            except OSError as e:
-                logger.error("FTP connection lost during upload_bytes: %s", e)
-                raise
-            finally:
-                try:
-                    conn.close()
-                except OSError:
-                    pass
-            # Wait for 226 confirmation (see upload_file for rationale).
-            # ftplib.Error subclasses (e.g. 426 error_temp) mean the server
-            # rejected the transfer and the file is partial — fail. Other
-            # exceptions (timeout, socket-level) are tolerated as in upload_file.
-            try:
-                old_timeout = self._ftp.sock.gettimeout()
-                self._ftp.sock.settimeout(max(self.timeout, 60))
-                try:
-                    self._ftp.voidresp()
-                finally:
-                    self._ftp.sock.settimeout(old_timeout)
-            except ftplib.Error as e:
-                # Same SIZE-verify path as upload_file (#1417 follow-up):
-                # tolerate a transient 426 if the bytes are actually on the
-                # printer, fail loudly if they aren't.
-                try:
-                    server_size = self._ftp.size(remote_path)
-                except (OSError, ftplib.Error) as size_err:
-                    logger.debug("Post-error SIZE check failed: %s", size_err)
-                    server_size = None
-                if server_size is not None and server_size == len(data):
-                    # INFO for the same reason as upload_file above (#2987).
-                    logger.info(
-                        "FTP STOR returned %s for %s but file is intact on the "
-                        "printer (%s bytes match) — proceeding: %s",
-                        type(e).__name__,
-                        remote_path,
-                        len(data),
-                        e,
-                    )
-                else:
-                    logger.error(
-                        "FTP STOR rejected by printer for %s: %s (%s); server size=%s expected=%s",
-                        remote_path,
-                        e,
-                        type(e).__name__,
-                        server_size,
-                        len(data),
-                    )
-                    return False
-            except Exception:
-                pass  # Timeout / socket-level — proceed, data was sent.
+        A fresh connection, because this one may be waiting for that late
+        reply. An A1 can still be writing a large file out when the reply
+        times out: it read 0 bytes 2 s later and the full size minutes after,
+        and the print command sent in between made it refuse the file
+        (#3538). So a short size is read again until it matches or the time
+        runs out; only then is the upload a failure. A size that cannot be
+        read at all says nothing, and the upload counts as before.
+        """
+        server_size = _size_on_new_connection(self, remote_path)
+        if server_size is None:
+            logger.warning("FTP upload of %s could not be read back to check its size", remote_path)
             return True
-        except (OSError, ftplib.Error):
-            return False
+        if server_size == expected_size:
+            logger.info("FTP upload of %s verified on a new connection (%s bytes)", remote_path, server_size)
+            return True
+        logger.info(
+            "FTP upload of %s is %s of %s bytes on the printer; waiting for it to finish writing",
+            remote_path,
+            server_size,
+            expected_size,
+        )
+        started = time.monotonic()
+        while time.monotonic() - started < self.UNCONFIRMED_SIZE_POLL_TIMEOUT:
+            time.sleep(self.UNCONFIRMED_SIZE_POLL_INTERVAL)
+            size = _size_on_new_connection(self, remote_path)
+            if size is not None:
+                server_size = size
+            if server_size == expected_size:
+                logger.info(
+                    "FTP upload of %s complete on the printer after %.0fs (%s bytes)",
+                    remote_path,
+                    time.monotonic() - started,
+                    server_size,
+                )
+                return True
+        logger.error(
+            "FTP upload of %s is %s bytes on the printer, expected %s: incomplete, not printing it",
+            remote_path,
+            server_size,
+            expected_size,
+        )
+        return False
 
     def delete_file(self, remote_path: str) -> DeleteResult:
         """Delete a file from the printer.
@@ -1452,6 +1457,31 @@ class BambuFTPClient:
             pass  # Storage scan failed; return whatever info was collected above
 
         return result if result else None
+
+
+def _size_on_new_connection(client: BambuFTPClient, remote_path: str) -> int | None:
+    """The size of ``remote_path`` read on a connection of its own, or None."""
+    fresh = BambuFTPClient(
+        client.ip_address,
+        client.access_code,
+        timeout=client.timeout,
+        printer_model=client.printer_model,
+        force_prot_c=client.force_prot_c,
+        # A second session while the first still waits for its reply may be
+        # refused (the printer's connection slots); that must not block the
+        # printer's downloads for the cool-off.
+        respect_handshake_cooloff=False,
+        records_handshake_cooloff=False,
+    )
+    fresh.FTP_PORT = client.FTP_PORT
+    try:
+        if not fresh.connect():
+            return None
+        return fresh.get_file_size(remote_path)
+    except Exception:
+        return None
+    finally:
+        fresh.disconnect()
 
 
 def describe_upload_failure(failure: FtpFailure | None) -> str:

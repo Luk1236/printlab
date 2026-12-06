@@ -776,7 +776,7 @@ export function SettingsPage() {
       username: userFormData.username || undefined,
       password: userFormData.password || undefined,
       email: userFormData.email || undefined,
-      role: userFormData.role,
+      // Keine Rolle senden: das Backend leitet sie aus den Gruppen ab (#3533).
       group_ids: userFormData.group_ids,
     };
     if (!updateData.password) {

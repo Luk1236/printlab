@@ -348,7 +348,9 @@ def note_provider_result(provider, success: bool, error: str | None) -> None:
         note_send_result(provider.id, True)
         return
     if note_send_result(provider.id, False):
-        asyncio.create_task(_dead_letter())
+        from backend.app.core.tasks import spawn_background_task
+
+        spawn_background_task(_dead_letter(), name=f"notification_dead_letter_{provider.id}")
 
 
 async def dispatch_providers(

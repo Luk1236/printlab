@@ -2008,6 +2008,7 @@ async def _track_from_3mf(
             continue  # Skip normal single-tray processing for this slot
 
         # Map 3MF slot_id to physical (ams_id, tray_id) using resolved mapping
+        tray_is_guessed = False
         if tray_now_override is not None:
             # Single-filament non-queue print: use actual tray from printer state
             global_tray_id = tray_now_override
@@ -2043,6 +2044,7 @@ async def _track_from_3mf(
             # never gets recorded. vt_tray entries are already filtered the
             # same way inside `build_ams_tray_lookup` (line 174 checks
             # `tray_type`), so this just mirrors that for the AMS side.
+            tray_is_guessed = global_tray_id is None
             if global_tray_id is None:
                 _state = printer_manager.get_status(printer_id)
                 _raw = getattr(_state, "raw_data", None) if _state else None
@@ -2107,12 +2109,6 @@ async def _track_from_3mf(
             unassigned_global_trays.append(global_tray_id)
             continue
 
-        # Load spool
-        spool_result = await db.execute(select(Spool).where(Spool.id == spool_id))
-        spool = spool_result.scalar_one_or_none()
-        if not spool:
-            continue
-
         # Use per-layer grams if available, otherwise linear scale
         if layer_grams and slot_id in layer_grams:
             weight_grams = layer_grams[slot_id]
@@ -2120,6 +2116,24 @@ async def _track_from_3mf(
             weight_grams = used_g * scale
 
         if weight_grams <= 0:
+            if not tray_is_guessed:
+                # The tray is known but the print stopped before using any of it.
+                # Left open, the remain% fallback charged it from the AMS reading at
+                # the stop, which can be a transient 0% and so the whole spool
+                # (Upstream #3511). A tray only guessed by position stays the fallback's.
+                handled_trays.add(key)
+                logger.info(
+                    "[UsageTracker] 3MF: AMS%d-T%d used nothing before the print stopped (%s), nothing charged",
+                    ams_id,
+                    tray_id,
+                    status,
+                )
+            continue
+
+        # Load spool
+        spool_result = await db.execute(select(Spool).where(Spool.id == spool_id))
+        spool = spool_result.scalar_one_or_none()
+        if not spool:
             continue
 
         # Update spool — atomic SQL accumulator, not an ORM

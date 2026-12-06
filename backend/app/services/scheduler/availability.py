@@ -613,7 +613,7 @@ class AvailabilityMixin:
                     db=db,
                 )
             except Exception as e:
-                logger.debug("filament_short notification failed for item %s: %s", item.id, e)
+                logger.warning("filament_short notification failed for item %s: %s", item.id, e, exc_info=True)
             return True
 
         # No deficit — clear any stale flag from a previous tick.

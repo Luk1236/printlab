@@ -204,7 +204,7 @@ def sanitize_log_content(content: str, sensitive_strings: dict[str, str] | None 
 async def collect_sensitive_strings(db: AsyncSession) -> dict[str, str]:
     """Collect known sensitive values from the database for log redaction.
 
-    Covers printer names, serial numbers, IP addresses, access codes, auth
+    Covers printer names, serial numbers (virtual printers' too), IP addresses, access codes, auth
     usernames, and the Bambu Cloud email. Pass the result to
     :func:`sanitize_log_content`.
     """
@@ -227,6 +227,20 @@ async def collect_sensitive_strings(db: AsyncSession) -> dict[str, str]:
     for (username,) in result.all():
         if username:
             sensitive_strings[username] = "[USER]"
+
+    # Virtual printer serials. Stored only as a suffix: the serial is the
+    # model's prefix plus it, and many prefixes (A2L, P2S, H2D, X2D) are past
+    # what the serial pattern below matches, so the certificate log lines
+    # carried them whole (#3526). Every prefix, so a log written before the
+    # VP's model was changed is covered as well.
+    from backend.app.models.virtual_printer import VirtualPrinter
+    from backend.app.services.virtual_printer.manager import MODEL_SERIAL_PREFIXES, _get_serial_for_model
+
+    result = await db.execute(select(VirtualPrinter.serial_suffix))
+    for (suffix,) in result.all():
+        if suffix:
+            for model in (*MODEL_SERIAL_PREFIXES, ""):
+                sensitive_strings[_get_serial_for_model(model, suffix)] = "[SERIAL]"
 
     # Bambu Cloud email
     result = await db.execute(select(Settings.value).where(Settings.key == "bambu_cloud_email"))

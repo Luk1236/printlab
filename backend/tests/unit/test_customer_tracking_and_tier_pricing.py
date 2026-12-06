@@ -137,3 +137,19 @@ async def test_tracking_api_endpoints(async_client: AsyncClient):
     tdata = track_resp.json()
     assert tdata["token"] == token
     assert tdata["order_status"] == "PRINTING"
+
+
+def test_tracking_secret_is_generated_and_persisted(tmp_path, monkeypatch):
+    from backend.app.services import customer_tracking as ct
+
+    monkeypatch.delenv("PRINTLAB_TRACKING_SECRET", raising=False)
+    monkeypatch.setattr(ct, "_tracking_secret", None)
+    monkeypatch.setattr("backend.app.core.paths.resolve_data_dir", lambda: tmp_path)
+
+    token = ct.generate_tracking_token("ORD-1")
+    stored = (tmp_path / ".tracking_secret").read_text(encoding="utf-8")
+    assert len(stored) >= 32
+    assert "printlab-tracking-secure-token-salt-2026" not in stored
+
+    monkeypatch.setattr(ct, "_tracking_secret", None)
+    assert ct.generate_tracking_token("ORD-1") == token
