@@ -35,6 +35,7 @@ import { SystemHealthPanel } from '../SystemHealthPanel';
 import { LogViewer } from '../LogViewer';
 import { ConnectionDiagnosticModal } from '../ConnectionDiagnostic';
 import { RuntimeInfraCards } from './RuntimeInfraCards';
+import { LabelPrinterSettingsCard } from './LabelPrinterSettingsCard';
 import { useToast } from '../../contexts/ToastContext';
 
 export type SystemSubTab = 'overview' | 'diagnostics' | 'logs' | 'all';
@@ -43,6 +44,7 @@ const ANCHOR_SUBTAB_MAP: Record<string, SystemSubTab> = {
   'system-resources': 'overview',
   'system-storage': 'overview',
   'system-database': 'overview',
+  'system-label-printer': 'overview',
   'system-printers': 'overview',
   'system-health': 'diagnostics',
   'system-diagnostic': 'diagnostics',
@@ -481,6 +483,11 @@ export function SystemSettingsSection({ printers: propPrinters }: SystemSettings
 
           {/* Schema-Migrationen & Verteilter Slicer-Worker-Pool */}
           <RuntimeInfraCards />
+
+          {/* Thermodrucker / Etikettendrucker-Direktdruck */}
+          <div id="system-label-printer">
+            <LabelPrinterSettingsCard />
+          </div>
 
           {/* Datenbank-Details */}
           <Card id="system-database">

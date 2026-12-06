@@ -23,8 +23,10 @@ from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.services.handheld_scanner import (
+    assign_spool_live,
     assign_spool_to_printer_slot,
     process_barcode_input,
+    resolve_barcode_live,
 )
 from backend.app.services.spool_scale_hx711 import (
     calibrate_scale,
@@ -110,6 +112,13 @@ class AssignSpoolRequest(BaseModel):
     spool_id: str = Field(..., min_length=1)
     printer_id: str = Field(..., min_length=1)
     tray_slot: int = Field(0, ge=0, le=15, description="AMS Slot 0..15 oder 254 für extern")
+
+
+class LiveAssignSpoolRequest(BaseModel):
+    spool_id: int = Field(..., gt=0)
+    printer_id: int = Field(..., gt=0)
+    ams_id: int = Field(0, ge=0, le=255)
+    tray_id: int = Field(0, ge=0, le=3)
 
 
 # --- HX711 Spool Scale Endpoints ---
@@ -222,6 +231,38 @@ async def assign_scanned_spool(
             printer_id=req.printer_id,
             tray_slot=req.tray_slot,
             simulated=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/scanner/resolve", response_model=dict[str, Any])
+async def resolve_scanner_barcode_live(
+    req: ScannerInputRequest,
+    db: AsyncSession = Depends(get_db),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+) -> dict[str, Any]:
+    """Loest gescannte 1D/2D-Codes eines USB-/Bluetooth-HID-Scanners live gegen die DB auf."""
+    try:
+        return await resolve_barcode_live(req.raw_barcode, db)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/scanner/assign-live", response_model=dict[str, Any])
+async def assign_scanned_spool_live(
+    req: LiveAssignSpoolRequest,
+    db: AsyncSession = Depends(get_db),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+) -> dict[str, Any]:
+    """Speichert eine per Scanner gewaehlte Spulen->Drucker/AMS-Slot-Zuweisung live in der DB."""
+    try:
+        return await assign_spool_live(
+            spool_id=req.spool_id,
+            printer_id=req.printer_id,
+            ams_id=req.ams_id,
+            tray_id=req.tray_id,
+            db=db,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc))

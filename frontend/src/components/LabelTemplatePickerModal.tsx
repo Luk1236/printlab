@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { X, Loader2, Printer, CheckSquare, Square, Search, Download } from 'lucide-react';
 import {
   api,
+  getAuthToken,
   DEFAULT_SPOOL_LABEL_FIELDS,
   SPOOL_LABEL_FIELDS,
   type SpoolLabelField,
@@ -288,6 +289,8 @@ export function LabelTemplatePickerModal({
   const colorCatalogVersion = useColorCatalogVersion();
   const { showToast } = useToast();
   const [pending, setPending] = useState(false);
+  const [directPrinting, setDirectPrinting] = useState(false);
+  const [directPrinter, setDirectPrinter] = useState<{ enabled: boolean; name?: string } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState('');
   const [materialFilter, setMaterialFilter] = useState<string>('');
@@ -315,6 +318,32 @@ export function LabelTemplatePickerModal({
       setPrefs(loadPrefs());
       setStartingPositionInput('1');
       setPending(false);
+      setDirectPrinting(false);
+
+      let cancelled = false;
+      const token = getAuthToken();
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      Promise.resolve(
+        typeof fetch === 'function' ? fetch('/api/v1/inventory/label-printer', { headers }) : null,
+      )
+        .then(async (res) => {
+          if (!res || !res.ok) return null;
+          return (await res.json()) as { config?: { enabled?: boolean; name?: string } };
+        })
+        .then((data) => {
+          if (!cancelled && data?.config) {
+            setDirectPrinter({
+              enabled: Boolean(data.config.enabled),
+              name: data.config.name,
+            });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setDirectPrinter(null);
+        });
+      return () => {
+        cancelled = true;
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
@@ -512,6 +541,55 @@ export function LabelTemplatePickerModal({
       );
     } finally {
       setPending(false);
+    }
+  }
+
+  async function handleDirectPrint() {
+    if (noSelection || pending || directPrinting || !startingPositionIsValid) return;
+    const ids = sortedSpools.filter((s) => selectedIds.has(s.id)).map((s) => s.id);
+    const request = {
+      spool_ids: ids,
+      template,
+      monochrome: prefs.monochrome,
+      starting_position: sheetCapacity === undefined ? 1 : startingPosition,
+      fields,
+      format: 'pdf',
+      dpi: prefs.dpi,
+    };
+    setDirectPrinting(true);
+    try {
+      const endpoint = spoolmanMode
+        ? '/api/v1/spoolman/labels/print'
+        : '/api/v1/inventory/labels/print';
+      const token = getAuthToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(request),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(
+          typeof errBody?.detail === 'string' ? errBody.detail : `HTTP ${res.status}`,
+        );
+      }
+      const data = (await res.json()) as { printed?: number; message?: string };
+      showToast(
+        data.message ||
+          `${data.printed ?? ids.length} Etikett(en) an ${directPrinter?.name || 'Etikettendrucker'} gesendet`,
+        'success',
+      );
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(
+        t('inventory.labels.error', 'Could not generate labels: {{msg}}', { msg }),
+        'error',
+      );
+    } finally {
+      setDirectPrinting(false);
     }
   }
 
@@ -925,13 +1003,13 @@ export function LabelTemplatePickerModal({
         </div>
 
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-bambu-dark-tertiary">
-          <Button variant="secondary" onClick={onClose} disabled={pending}>
+          <Button variant="secondary" onClick={onClose} disabled={pending || directPrinting}>
             {t('common.cancel', 'Cancel')}
           </Button>
           <Button
             data-testid="label-print-button"
             onClick={handlePrint}
-            disabled={noSelection || pending || !startingPositionIsValid}
+            disabled={noSelection || pending || directPrinting || !startingPositionIsValid}
           >
             {pending ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -944,6 +1022,21 @@ export function LabelTemplatePickerModal({
               ? t('inventory.labels.createPdf', 'Create PDF')
               : t('inventory.labels.downloadPng', 'Download PNG')}
           </Button>
+          {directPrinter?.enabled && (
+            <Button
+              data-testid="label-direct-print-button"
+              onClick={handleDirectPrint}
+              disabled={noSelection || pending || directPrinting || !startingPositionIsValid}
+              title={directPrinter.name ? `Direktdruck an ${directPrinter.name}` : 'Direktdruck'}
+            >
+              {directPrinting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Printer className="w-4 h-4" />
+              )}
+              Direkt drucken
+            </Button>
+          )}
         </div>
       </div>
     </div>

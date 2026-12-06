@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Search, Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Plug, Bug, LogOut, Key, Loader2, Disc3, ShieldAlert, Globe, Bell, Receipt, Megaphone, LifeBuoy, Bot, type LucideIcon } from 'lucide-react';
+import { Search, ScanLine, Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Plug, Bug, LogOut, Key, Loader2, Disc3, ShieldAlert, Globe, Bell, Receipt, Megaphone, LifeBuoy, Bot, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../contexts/ThemeContext';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
@@ -22,6 +22,7 @@ import { parseUTCDate } from '../utils/date';
 import { Button } from './Button';
 import { BugReportBubble } from './BugReportBubble';
 import { CommandPalette } from './CommandPalette';
+import { HardwareScannerModal } from './HardwareScannerModal';
 import { MobileBottomNav } from './MobileBottomNav';
 import { SwUpdateBanner } from './SwUpdateBanner';
 import { AnnouncementsPanel } from './AnnouncementsPanel';
@@ -693,6 +694,14 @@ export function Layout() {
               aria-label={t('commandPalette.title', { defaultValue: 'Schnellsuche' })}
             >
               <Search className="w-5 h-5" />
+            </button>
+            <button
+              onClick={() => window.dispatchEvent(new CustomEvent('open-hardware-scanner'))}
+              className="p-2 rounded-lg hover:bg-bambu-dark-tertiary transition-colors text-bambu-gray hover:text-white"
+              title="2D-Scanner / QR Scan-to-Action (Strg+Umschalt+S)"
+              aria-label="2D-Scanner öffnen"
+            >
+              <ScanLine className="w-5 h-5" />
             </button>
             {/* Bug report — the compact-layout home of the floating bubble. */}
             {bugReportEnabled && (
@@ -1478,6 +1487,7 @@ export function Layout() {
       />}
       {/* Am Wurzelknoten wie der Fehlerbericht: eigene Palette über allen Seiten, Strg+K/⌘K öffnet sie. */}
       <CommandPalette />
+      <HardwareScannerModal />
       <MobileBottomNav onOpenMenu={() => setMobileDrawerOpen(true)} />
     </div>
   );

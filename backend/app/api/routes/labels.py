@@ -22,7 +22,7 @@ import io
 import logging
 import zipfile
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
@@ -37,6 +37,15 @@ from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.models.spool import Spool
 from backend.app.models.user import User
+from backend.app.services.label_printer import (
+    HARDWARE_PRESETS,
+    discover_cups_queues,
+    dispatch_label_print,
+    load_label_printer_config,
+    render_custom_label_image,
+    render_custom_label_pdf,
+    save_label_printer_config,
+)
 from backend.app.services.label_renderer import (
     ALL_LABEL_FIELDS,
     DEFAULT_LABEL_FIELDS,
@@ -342,3 +351,211 @@ async def preview_spoolman_label(
     """One label for a Spoolman spool, as a PNG, for the picker's preview."""
     data_list = await _spoolman_label_data([body.spool_id], request, db)
     return await _render_preview(body, data_list[0])
+
+
+# =============================================================================
+# Direktdruck auf angeschlossenen Etikettendruckern (Brother QL, ZPL, TSPL, CUPS)
+# =============================================================================
+
+
+class LabelPrinterConfigUpdate(BaseModel):
+    enabled: bool = False
+    name: str = Field(default="Brother QL-820NWBc", max_length=80)
+    protocol: Literal["brother_ql_tcp", "zpl_tcp", "tspl_tcp", "cups"] = "brother_ql_tcp"
+    host: str = Field(default="", max_length=253)
+    port: int = Field(default=9100, ge=1, le=65535)
+    cups_queue: str = Field(default="", max_length=128)
+    media: Literal["62x29", "62", "40x30", "74x33", "75x55", "100x150"] = "62x29"
+    dpi: Literal[203, 300] = 300
+    auto_cut: bool = True
+    default_copies: int = Field(default=1, ge=1, le=20)
+
+
+class LabelDirectPrintRequest(LabelRequest):
+    copies: int = Field(default=1, ge=1, le=20)
+
+
+class CustomLabelPrintRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=80)
+    subtitle: str = Field(default="", max_length=160)
+    qr_payload: str = Field(default="", max_length=512)
+    width_mm: int = Field(default=62, ge=20, le=120)
+    height_mm: int = Field(default=29, ge=12, le=160)
+    copies: int = Field(default=1, ge=1, le=20)
+    preview_only: bool = False
+
+
+async def _dispatch_spools_to_printer(body: LabelDirectPrintRequest, data_list: list[LabelData]) -> dict[str, Any]:
+    cfg = load_label_printer_config()
+    pdf = render_labels(
+        body.template,
+        data_list,
+        monochrome=True,
+        starting_position=body.starting_position,
+        fields=body.field_set(),
+    )
+    pngs: list[bytes] = []
+    if cfg["protocol"] != "cups":
+        pngs = await asyncio.to_thread(pdf_to_pngs, pdf, int(cfg["dpi"]))
+    try:
+        return await asyncio.to_thread(
+            dispatch_label_print,
+            cfg,
+            png_images=pngs,
+            pdf_bytes=pdf,
+            template=body.template,
+            copies=body.copies,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(502, f"Etikettendruck fehlgeschlagen: {exc}") from exc
+
+
+@router.get("/inventory/label-printer")
+async def get_label_printer_settings(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+) -> dict[str, Any]:
+    """Liefert gespeicherte Etikettendrucker-Einstellungen, CUPS-Warteschlangen und Presets."""
+    cups_queues = await asyncio.to_thread(discover_cups_queues)
+    return {
+        "config": load_label_printer_config(),
+        "cups_queues": cups_queues,
+        "presets": HARDWARE_PRESETS,
+    }
+
+
+@router.put("/inventory/label-printer")
+async def update_label_printer_settings(
+    body: LabelPrinterConfigUpdate,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+) -> dict[str, Any]:
+    """Speichert die Konfiguration des angeschlossenen Etikettendruckers."""
+    saved = save_label_printer_config(body.model_dump())
+    return {"config": saved}
+
+
+@router.post("/inventory/label-printer/test")
+async def print_test_label(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+) -> dict[str, Any]:
+    """Sendet ein kompaktes Testetikett mit QR-Code an den konfigurierten Etikettendrucker."""
+    cfg = load_label_printer_config()
+    spec_wh = {
+        "62x29": (62, 29),
+        "62": (62, 29),
+        "40x30": (40, 30),
+        "74x33": (74, 33),
+        "75x55": (75, 55),
+        "100x150": (100, 150),
+    }
+    w_mm, h_mm = spec_wh.get(cfg["media"], (62, 29))
+    dpi = int(cfg["dpi"])
+    img = await asyncio.to_thread(
+        render_custom_label_image,
+        f"PrintLab · {cfg['name']}",
+        f"{cfg['protocol']} · {cfg['media']} mm · {dpi} DPI",
+        "PRINTLAB-TEST",
+        width_mm=w_mm,
+        height_mm=h_mm,
+        dpi=dpi,
+    )
+    pdf_bytes = (
+        await asyncio.to_thread(
+            render_custom_label_pdf,
+            f"PrintLab · {cfg['name']}",
+            f"{cfg['protocol']} · {cfg['media']} mm",
+            "PRINTLAB-TEST",
+            width_mm=w_mm,
+            height_mm=h_mm,
+            dpi=dpi,
+        )
+        if cfg["protocol"] == "cups"
+        else None
+    )
+    try:
+        return await asyncio.to_thread(dispatch_label_print, cfg, pil_images=[img], pdf_bytes=pdf_bytes, copies=1)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(502, f"Testdruck fehlgeschlagen: {exc}") from exc
+
+
+@router.post("/inventory/labels/print")
+async def direct_print_local_labels(
+    body: LabelDirectPrintRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+) -> dict[str, Any]:
+    """Druckt Inventar-Spulenetiketten direkt auf den konfigurierten Thermodrucker."""
+    data_list = await _local_label_data(body.spool_ids, request, db)
+    return await _dispatch_spools_to_printer(body, data_list)
+
+
+@router.post("/spoolman/labels/print")
+async def direct_print_spoolman_labels(
+    body: LabelDirectPrintRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+) -> dict[str, Any]:
+    """Druckt Spoolman-Spulenetiketten direkt auf den konfigurierten Thermodrucker."""
+    data_list = await _spoolman_label_data(body.spool_ids, request, db)
+    return await _dispatch_spools_to_printer(body, data_list)
+
+
+@router.post("/inventory/labels/custom-print")
+async def print_custom_label(
+    body: CustomLabelPrintRequest,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+) -> Any:
+    """Druckt ein freies Beschriftungsetikett (z. B. Regal/Box LOC-REGAL-A1, Drucker-QR)."""
+    cfg = load_label_printer_config()
+    dpi = int(cfg["dpi"])
+    if body.preview_only:
+        pdf = await asyncio.to_thread(
+            render_custom_label_pdf,
+            body.title,
+            body.subtitle,
+            body.qr_payload,
+            width_mm=body.width_mm,
+            height_mm=body.height_mm,
+            dpi=dpi,
+        )
+        return _stream_pdf(pdf, "printlab-custom-label.pdf")
+
+    img = await asyncio.to_thread(
+        render_custom_label_image,
+        body.title,
+        body.subtitle,
+        body.qr_payload,
+        width_mm=body.width_mm,
+        height_mm=body.height_mm,
+        dpi=dpi,
+    )
+    pdf_bytes = (
+        await asyncio.to_thread(
+            render_custom_label_pdf,
+            body.title,
+            body.subtitle,
+            body.qr_payload,
+            width_mm=body.width_mm,
+            height_mm=body.height_mm,
+            dpi=dpi,
+        )
+        if cfg["protocol"] == "cups"
+        else None
+    )
+    try:
+        return await asyncio.to_thread(
+            dispatch_label_print,
+            cfg,
+            pil_images=[img],
+            pdf_bytes=pdf_bytes,
+            copies=body.copies,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(502, f"Etikettendruck fehlgeschlagen: {exc}") from exc
