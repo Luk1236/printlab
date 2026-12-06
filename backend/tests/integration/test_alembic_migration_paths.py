@@ -193,3 +193,79 @@ async def test_revision_002_gives_existing_printers_no_dispatch_priority(tmp_pat
         assert con.execute("SELECT dispatch_priority FROM printers").fetchall() == [(None,)]
     finally:
         con.close()
+
+
+ON_THE_BASELINE = (
+    "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)",
+    f"INSERT INTO alembic_version VALUES ('{BASELINE_REVISION}')",
+)
+MAINTENANCE_ROWS = (
+    "INSERT INTO printers (id, name, serial_number, ip_address, access_code, nozzle_count, is_active, auto_archive,"
+    " print_hours_offset, runtime_seconds, external_camera_enabled, camera_rotation, plate_detection_enabled,"
+    " awaiting_plate_clear) VALUES (1, 'X1C', 'S', '1.2.3.4', 'x', 1, 1, 1, 0, 0, 0, 0, 0, 0)",
+    "INSERT INTO maintenance_types (id, name, default_interval_hours, interval_type, is_system, is_deleted)"
+    " VALUES (7, 'Clean Nozzle', 100, 'hours', 0, 0)",
+    "INSERT INTO printer_maintenance (id, printer_id, maintenance_type_id, enabled, last_performed_hours)"
+    " VALUES (3, 1, 7, 1, 0)",
+    "INSERT INTO maintenance_history (id, printer_maintenance_id, performed_at, hours_at_maintenance, notes)"
+    " VALUES (10, 3, '2026-01-02 03:04:00', 12.5, 'old note')",
+    "INSERT INTO maintenance_history (id, printer_maintenance_id, performed_at, hours_at_maintenance, notes)"
+    " VALUES (11, 3, '2026-02-01 00:00:00', 40.0, NULL)",
+)
+
+
+async def test_revision_003_copies_old_resets_into_the_maintenance_log(tmp_path, migrate):
+    path = tmp_path / "maint.db"
+    _load(path, "baseline_20261205_001.sql", ON_THE_BASELINE + MAINTENANCE_ROWS)
+
+    await migrate(path)
+
+    con = sqlite3.connect(path)
+    try:
+        rows = con.execute(
+            "SELECT history_id, printer_id, printer_name, maintenance_type_id, maintenance_type_name,"
+            " hours_at_maintenance, notes, performed_by_id, performed_by_username, performed_at"
+            " FROM maintenance_log_entries ORDER BY history_id"
+        ).fetchall()
+    finally:
+        con.close()
+    assert rows == [
+        (10, 1, "X1C", 7, "Clean Nozzle", 12.5, "old note", None, None, "2026-01-02 03:04:00"),
+        (11, 1, "X1C", 7, "Clean Nozzle", 40.0, None, None, None, "2026-02-01 00:00:00"),
+    ]
+
+
+async def test_an_old_database_gets_its_resets_into_the_maintenance_log_too(tmp_path, migrate):
+    path = tmp_path / "old_maint.db"
+    _load(path, "baseline_20261205_001.sql", MAINTENANCE_ROWS)
+
+    await migrate(path)
+
+    con = sqlite3.connect(path)
+    try:
+        assert con.execute("SELECT history_id FROM maintenance_log_entries ORDER BY history_id").fetchall() == [
+            (10,),
+            (11,),
+        ]
+    finally:
+        con.close()
+
+
+async def test_entries_deleted_from_the_log_stay_deleted_on_the_next_start(tmp_path, migrate):
+    path = tmp_path / "maint_twice.db"
+    _load(path, "baseline_20261205_001.sql", ON_THE_BASELINE + MAINTENANCE_ROWS)
+    await migrate(path)
+    con = sqlite3.connect(path)
+    try:
+        con.execute("DELETE FROM maintenance_log_entries WHERE history_id = 10")
+        con.commit()
+    finally:
+        con.close()
+
+    await migrate(path)
+
+    con = sqlite3.connect(path)
+    try:
+        assert con.execute("SELECT history_id FROM maintenance_log_entries").fetchall() == [(11,)]
+    finally:
+        con.close()

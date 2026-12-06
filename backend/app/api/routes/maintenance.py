@@ -1,21 +1,30 @@
 """Maintenance tracking API routes."""
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import cast
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
-from backend.app.models.maintenance import MaintenanceHistory, MaintenanceType, PrinterMaintenance
+from backend.app.models.maintenance import (
+    MaintenanceHistory,
+    MaintenanceLogEntry,
+    MaintenanceType,
+    PrinterMaintenance,
+)
 from backend.app.models.printer import Printer
 from backend.app.models.user import User
 from backend.app.schemas.maintenance import (
     MaintenanceHistoryResponse,
+    MaintenanceLogEntryResponse,
+    MaintenanceLogPage,
     MaintenanceStatus,
     MaintenanceTypeCreate,
     MaintenanceTypeResponse,
@@ -25,7 +34,10 @@ from backend.app.schemas.maintenance import (
     PrinterMaintenanceResponse,
     PrinterMaintenanceUpdate,
 )
+from backend.app.services.export import export_maintenance_log as _export_log_csv
 from backend.app.services.notification_service import notification_service
+from backend.app.utils.http import build_content_disposition
+from backend.app.utils.local_time import utcnow_naive
 from backend.app.utils.printer_models import get_rod_type
 
 logger = logging.getLogger(__name__)
@@ -257,6 +269,12 @@ async def delete_maintenance_type(
         await db.commit()
         return {"status": "deleted"}
 
+    # Das Protokoll behält die Einträge; SQLite setzt die Fremdschlüssel nicht selbst auf NULL.
+    await db.execute(
+        update(MaintenanceLogEntry)
+        .where(MaintenanceLogEntry.maintenance_type_id == type_id)
+        .values(maintenance_type_id=None, history_id=None)
+    )
     await db.delete(maint_type)
     await db.commit()
     return {"status": "deleted"}
@@ -569,6 +587,15 @@ async def remove_maintenance_item(
     if item.maintenance_type.is_system:
         raise HTTPException(status_code=400, detail="Cannot remove system maintenance types")
 
+    await db.execute(
+        update(MaintenanceLogEntry)
+        .where(
+            MaintenanceLogEntry.history_id.in_(
+                select(MaintenanceHistory.id).where(MaintenanceHistory.printer_maintenance_id == item.id)
+            )
+        )
+        .values(history_id=None)
+    )
     await db.delete(item)
     await db.commit()
 
@@ -582,7 +609,7 @@ async def perform_maintenance(
     db: AsyncSession = Depends(get_db),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_UPDATE),
 ):
-    """Mark maintenance as performed (reset the counter)."""
+    """Mark maintenance as performed (reset the counter) and log it."""
     result = await db.execute(
         select(PrinterMaintenance)
         .where(PrinterMaintenance.id == item_id)
@@ -599,16 +626,35 @@ async def perform_maintenance(
     # Get current hours
     current_hours = await get_printer_total_hours(db, item.printer_id)
 
-    # Create history entry
+    now_utc = datetime.now(timezone.utc)
+    now = now_utc.replace(tzinfo=None)
+
     history = MaintenanceHistory(
         printer_maintenance_id=item.id,
+        performed_at=now,
         hours_at_maintenance=current_hours,
         notes=data.notes,
     )
     db.add(history)
+    await db.flush()
 
-    # Update item
-    item.last_performed_at = datetime.now(timezone.utc)
+    # Der Protokolleintrag überlebt Drucker, Aufgabe und Benutzer.
+    db.add(
+        MaintenanceLogEntry(
+            printer_id=printer.id,
+            printer_name=printer.name,
+            maintenance_type_id=item.maintenance_type_id,
+            maintenance_type_name=item.maintenance_type.name,
+            hours_at_maintenance=current_hours,
+            notes=data.notes,
+            performed_by_id=_.id if _ is not None else None,
+            performed_by_username=_.username if _ is not None else None,
+            performed_at=now,
+            history_id=history.id,
+        )
+    )
+
+    item.last_performed_at = now_utc
     item.last_performed_hours = current_hours
 
     await db.commit()
@@ -667,6 +713,141 @@ async def get_maintenance_history(
         .order_by(MaintenanceHistory.performed_at.desc())
     )
     return result.scalars().all()
+
+
+# ============== Maintenance Log ==============
+
+_NEWEST_FIRST = (MaintenanceLogEntry.performed_at.desc(), MaintenanceLogEntry.id.desc())
+
+
+async def _ensure_printer(db: AsyncSession, printer_id: int) -> Printer:
+    printer = await db.get(Printer, printer_id)
+    if printer is None:
+        raise HTTPException(status_code=404, detail="Printer not found")
+    return printer
+
+
+@router.get("/printers/{printer_id}/log", response_model=MaintenanceLogPage)
+async def get_printer_maintenance_log(
+    printer_id: int,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_READ),
+):
+    """A printer's maintenance log, newest first."""
+    await _ensure_printer(db, printer_id)
+    where = MaintenanceLogEntry.printer_id == printer_id
+    total = await db.scalar(select(func.count()).select_from(MaintenanceLogEntry).where(where)) or 0
+    result = await db.execute(
+        select(MaintenanceLogEntry).where(where).order_by(*_NEWEST_FIRST).limit(limit).offset(offset)
+    )
+    items = [MaintenanceLogEntryResponse.model_validate(entry) for entry in result.scalars().all()]
+    return MaintenanceLogPage(items=items, total=total)
+
+
+def _csv_response(file_bytes: bytes, filename: str) -> Response:
+    return Response(
+        content=file_bytes,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": build_content_disposition(filename)},
+    )
+
+
+@router.get("/printers/{printer_id}/log/export")
+async def export_printer_maintenance_log(
+    printer_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_READ),
+):
+    """A printer's maintenance log as CSV."""
+    printer = await _ensure_printer(db, printer_id)
+    result = await db.execute(
+        select(MaintenanceLogEntry).where(MaintenanceLogEntry.printer_id == printer_id).order_by(*_NEWEST_FIRST)
+    )
+    return _csv_response(*_export_log_csv(result.scalars().all(), printer.name))
+
+
+@router.get("/log/export")
+async def export_maintenance_log(
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_READ),
+):
+    """The maintenance log of every printer, entries of deleted printers included, as CSV."""
+    result = await db.execute(select(MaintenanceLogEntry).order_by(*_NEWEST_FIRST))
+    return _csv_response(*_export_log_csv(result.scalars().all(), "all"))
+
+
+# Eine Bereinigung behält mindestens den letzten Tag: kein Alter leert das Protokoll aus Versehen.
+_OLDER_THAN_DAYS = Query(ge=1, le=36500, description="Delete the entries older than this many days")
+
+
+def _older_than(days: int):
+    return MaintenanceLogEntry.performed_at < utcnow_naive() - timedelta(days=days)
+
+
+async def _delete_log_entries(db: AsyncSession, *conditions) -> int:
+    """Delete the matching log entries and the history rows of the same resets.
+
+    Each reset is in maintenance_history too, comment included; left there, a deleted entry would still be in
+    the database and its backups.
+    """
+    copied_from = list(
+        await db.scalars(
+            select(MaintenanceLogEntry.history_id).where(*conditions, MaintenanceLogEntry.history_id.is_not(None))
+        )
+    )
+    for start in range(0, len(copied_from), 500):
+        chunk = copied_from[start : start + 500]
+        await db.execute(delete(MaintenanceHistory).where(MaintenanceHistory.id.in_(chunk)))
+    result = cast(CursorResult, await db.execute(delete(MaintenanceLogEntry).where(*conditions)))
+    await db.commit()
+    return result.rowcount
+
+
+@router.delete("/printers/{printer_id}/log")
+async def clean_up_printer_maintenance_log(
+    printer_id: int,
+    older_than_days: int = _OLDER_THAN_DAYS,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_DELETE),
+):
+    """Delete a printer's maintenance log entries older than ``older_than_days``."""
+    await _ensure_printer(db, printer_id)
+    deleted = await _delete_log_entries(db, MaintenanceLogEntry.printer_id == printer_id, _older_than(older_than_days))
+    logger.info(
+        "Deleted %d maintenance log entries of printer %d older than %d days", deleted, printer_id, older_than_days
+    )
+    return {"deleted": deleted}
+
+
+@router.delete("/log")
+async def clean_up_maintenance_log(
+    older_than_days: int = _OLDER_THAN_DAYS,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_DELETE),
+):
+    """Delete every maintenance log entry older than ``older_than_days``, deleted printers' included."""
+    deleted = await _delete_log_entries(db, _older_than(older_than_days))
+    logger.info("Deleted %d maintenance log entries older than %d days", deleted, older_than_days)
+    return {"deleted": deleted}
+
+
+@router.delete("/log/{entry_id}")
+async def delete_maintenance_log_entry(
+    entry_id: int,
+    db: AsyncSession = Depends(get_db),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.MAINTENANCE_DELETE),
+):
+    """Delete one maintenance log entry, e.g. of a task reset by mistake.
+
+    The task's last reset stays as it is: deleting the entry does not undo it.
+    """
+    if await db.get(MaintenanceLogEntry, entry_id) is None:
+        raise HTTPException(status_code=404, detail="Maintenance log entry not found")
+    await _delete_log_entries(db, MaintenanceLogEntry.id == entry_id)
+    logger.info("Maintenance log entry %d deleted", entry_id)
+    return {"status": "deleted", "id": entry_id}
 
 
 @router.get("/summary")

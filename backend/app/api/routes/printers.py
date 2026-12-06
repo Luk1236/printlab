@@ -474,6 +474,15 @@ async def delete_printer(
         .scalars()
         .all()
     )
+    from sqlalchemy import update as sql_update
+
+    from backend.app.models.maintenance import MaintenanceLogEntry
+
+    await db.execute(
+        sql_update(MaintenanceLogEntry)
+        .where(MaintenanceLogEntry.printer_id == printer_id)
+        .values(printer_id=None, history_id=None)
+    )
     if maintenance_ids:
         await db.execute(
             sql_delete(MaintenanceHistory).where(MaintenanceHistory.printer_maintenance_id.in_(maintenance_ids))

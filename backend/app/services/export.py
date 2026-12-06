@@ -1,6 +1,8 @@
 import csv
 import io
-from datetime import datetime
+import re
+from collections.abc import Sequence
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -8,6 +10,56 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.models.archive import PrintArchive
+
+# Eine Zelle, die so beginnt, liest eine Tabellenkalkulation als Formel, auch in der vollbreiten Form.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
+
+
+def _spreadsheet_text(value: Any) -> Any:
+    """Getippter Text bleibt Text: beginnt er wie eine Formel, bekommt er ein führendes Hochkomma."""
+    if not isinstance(value, str) or not value:
+        return value
+    if value[0] in "\t\r\n" or value.lstrip().startswith(_FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
+
+
+def _utc_iso(value: datetime | None) -> str:
+    """Eine gespeicherte (naive UTC-)Zeit als ISO 8601 mit Zone."""
+    if value is None:
+        return ""
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value.replace(microsecond=0).isoformat() + "Z"
+
+
+MAINTENANCE_LOG_HEADERS = ["Performed at (UTC)", "Printer", "Task", "Performed by", "Print hours", "Comment"]
+
+
+def export_maintenance_log(entries: Sequence[Any], scope_label: str) -> tuple[bytes, str]:
+    """Das Wartungsprotokoll als CSV samt Dateiname (#3557).
+
+    Getippter Text wird so geschrieben, dass eine Tabellenkalkulation ihn als Text zeigt und nie als Formel
+    ausführt; das BOM lässt Excel die Datei als UTF-8 lesen.
+    """
+    output = io.StringIO()
+    output.write("\ufeff")
+    writer = csv.writer(output)
+    writer.writerow(MAINTENANCE_LOG_HEADERS)
+    writer.writerows(
+        [
+            _utc_iso(entry.performed_at),
+            _spreadsheet_text(entry.printer_name),
+            _spreadsheet_text(entry.maintenance_type_name),
+            _spreadsheet_text(entry.performed_by_username),
+            round(entry.hours_at_maintenance or 0.0, 1),
+            _spreadsheet_text(entry.notes),
+        ]
+        for entry in entries
+    )
+    slug = re.sub(r"[^\w-]+", "_", scope_label, flags=re.UNICODE).strip("_") or "printer"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    return output.getvalue().encode("utf-8"), f"maintenance_log_{slug}_{timestamp}.csv"
 
 
 class ExportService:

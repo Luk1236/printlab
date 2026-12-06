@@ -243,3 +243,26 @@ export interface MaintenancePrintResponse {
   filename: string;
   download_url: string;
 }
+
+// Eine Wartung im Protokoll eines Druckers. Die Namen stehen so drin, wie sie bei der Wartung hießen; die ids sind
+// null, sobald Drucker oder eigene Aufgabe gelöscht sind.
+export interface MaintenanceLogEntry {
+  id: number;
+  printer_id: number | null;
+  printer_name: string;
+  maintenance_type_id: number | null;
+  maintenance_type_name: string;
+  hours_at_maintenance: number;
+  notes: string | null;
+  performed_by_id: number | null;
+  performed_by_username: string | null;
+  performed_at: string;
+}
+
+export interface MaintenanceLogPage {
+  items: MaintenanceLogEntry[];
+  total: number;
+}
+
+// Muss MAINTENANCE_NOTES_MAX_LENGTH in backend/app/schemas/maintenance.py entsprechen.
+export const MAINTENANCE_NOTES_MAX_LENGTH = 10000;

@@ -494,6 +494,16 @@ async def delete_user(
     # exactly the orphan-key state the CASCADE was meant to prevent).
     await db.execute(delete(APIKey).where(APIKey.user_id == user_id))
 
+    from sqlalchemy import update as sql_update
+
+    from backend.app.models.maintenance import MaintenanceLogEntry
+
+    await db.execute(
+        sql_update(MaintenanceLogEntry)
+        .where(MaintenanceLogEntry.performed_by_id == user_id)
+        .values(performed_by_id=None)
+    )
+
     # Drop OIDC links, MFA state, and long-lived camera-stream tokens
     # owned by this user. Same SQLite/FK pattern as APIKey above. Without
     # these, deleting a user on SQLite leaves:
