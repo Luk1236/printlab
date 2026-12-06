@@ -136,6 +136,7 @@ export interface Printer {
   // only the A-series has a single variant.
   supports_nozzle_flow_type: boolean;
   is_active: boolean;
+  dispatch_priority: number | null;  // Platz in der Reihenfolge für Any-model-Aufträge, niedrigste zuerst (#2915)
   auto_archive: boolean;
   external_camera_url: string | null;
   external_camera_type: string | null;  // "mjpeg", "rtsp", "snapshot"
@@ -425,6 +426,7 @@ export interface PrinterCreate {
   // scheduler, metrics and the print picker on this; toggling via PATCH
   // /printers/{id} disconnects or reconnects MQTT accordingly.
   is_active?: boolean;
+  dispatch_priority?: number | null;
   external_camera_url?: string | null;
   external_camera_type?: string | null;
   external_camera_enabled?: boolean;

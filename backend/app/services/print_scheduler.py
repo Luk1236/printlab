@@ -60,6 +60,7 @@ from backend.app.services.printer_manager import (  # noqa: F401 — Test-Patch-
     printer_manager,
     supports_drying,  # wird von der Trocknung über dieses Modul aufgelöst
 )
+from backend.app.services.queue_priority import order_printers as _order_printers  # noqa: F401
 from backend.app.services.scheduler.availability import AvailabilityMixin
 from backend.app.services.scheduler.chamber import (  # noqa: F401 — Namensraum bleibt hier
     _AIRDUCT_MODE_COOLING,

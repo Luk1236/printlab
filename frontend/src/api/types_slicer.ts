@@ -59,6 +59,8 @@ export interface APIKeyUpdate {
   expires_at?: string | null;
 }
 export type CalibrationMode = 'off' | 'on' | 'auto';
+export type ModelDispatchOrder = 'fewest_hours' | 'most_hours' | 'least_recently_used' | 'priority';
+
 export interface AppSettings {
   auto_archive: boolean;
   save_thumbnails: boolean;
@@ -211,6 +213,8 @@ export interface AppSettings {
   require_plate_clear: boolean;
   // Shortest job first scheduling
   queue_shortest_first: boolean;
+  // Welchen Drucker ein Any-model-Auftrag nimmt, wenn mehrere passen (#2915).
+  model_dispatch_order: ModelDispatchOrder;
   // How many printers the queue may upload to at once (#2555). 1 restores the
   // old strictly-serial behaviour, where every printer waited out every other
   // printer's transfer.

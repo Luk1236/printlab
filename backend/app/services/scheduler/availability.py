@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.smart_plug import SmartPlug
-from backend.app.services.queue_priority import printer_usage_seconds
+from backend.app.services.queue_priority import MODEL_DISPATCH_ORDERS, order_printers
 from backend.app.services.scheduler.filament import (
     _filament_constraints,
     _ModelCandidate,
@@ -63,12 +63,33 @@ class AvailabilityMixin:
         if target_location:
             query = query.where(Printer.location == target_location)
         result = await db.execute(query)
-        # PrintLab: gleichmäßig auslasten. Der Drucker mit der geringsten Betriebszeit kommt zuerst dran, denn der
-        # Planer nimmt bei gleicher Eignung den ersten freien (und der Aufwecker den ersten ausgeschalteten).
-        return sorted(
-            result.scalars().all(),
-            key=lambda p: (printer_usage_seconds(p.runtime_seconds, p.print_hours_offset), p.id),
+        printers = list(result.scalars().all())
+        # Der Planer nimmt bei gleicher Eignung den ersten freien, der Aufwecker den ersten ausgeschalteten: die
+        # Reihenfolge hier entscheidet beides (#2915, Standard geringste Betriebszeit #3480).
+        order = await self._get_model_dispatch_order(db)
+        last_finished = None
+        if order == "least_recently_used" and printers:
+            last_finished = await self._last_finished_by_printer(db, [p.id for p in printers])
+        return order_printers(printers, order, last_finished)
+
+    async def _get_model_dispatch_order(self, db: AsyncSession) -> str:
+        from backend.app.models.settings import Settings
+
+        setting = (
+            await db.execute(select(Settings).where(Settings.key == "model_dispatch_order"))
+        ).scalar_one_or_none()
+        value = setting.value if setting else ""
+        return value if value in MODEL_DISPATCH_ORDERS else "fewest_hours"
+
+    async def _last_finished_by_printer(self, db: AsyncSession, printer_ids: list[int]) -> dict:
+        from backend.app.models.print_log import PrintLogEntry
+
+        result = await db.execute(
+            select(PrintLogEntry.printer_id, func.max(PrintLogEntry.completed_at))
+            .where(PrintLogEntry.printer_id.in_(printer_ids), PrintLogEntry.completed_at.is_not(None))
+            .group_by(PrintLogEntry.printer_id)
         )
+        return {pid: finished for pid, finished in result.all() if pid is not None and finished is not None}
 
     async def _wakeable_printer_ids(self, db: AsyncSession) -> set[int]:
         """Printer IDs that at least one enabled ``auto_on`` plug can power on.

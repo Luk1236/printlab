@@ -61,6 +61,7 @@ import { BackupIntegrityCard } from '../components/settings/BackupIntegrityCard'
 import { ApiKeysSettingsSection } from '../components/settings/ApiKeysSettingsSection';
 import { FilamentSettingsSection } from '../components/settings/FilamentSettingsSection';
 import { PasskeySettingsCard } from '../components/settings/PasskeySettingsCard';
+import { DispatchOrderCard } from '../components/settings/DispatchOrderCard';
 import { GeneralSettingsSection, type GeneralSubTab } from '../components/settings/GeneralSettingsSection';
 
 // T9-Vertiefung: Kartendielen, die nur in ihrem Reiter sichtbar sind, laden
@@ -1074,6 +1075,7 @@ export function SettingsPage() {
       (baseline.stagger_interval_minutes ?? 5) !== (localSettings.stagger_interval_minutes ?? 5) ||
       (baseline.require_plate_clear ?? false) !== (localSettings.require_plate_clear ?? false) ||
       (baseline.queue_max_concurrent_uploads ?? 4) !== (localSettings.queue_max_concurrent_uploads ?? 4) ||
+      (baseline.model_dispatch_order ?? 'fewest_hours') !== (localSettings.model_dispatch_order ?? 'fewest_hours') ||
       (baseline.preheat_enabled ?? false) !== (localSettings.preheat_enabled ?? false) ||
       (baseline.preheat_filament_targets ?? '') !== (localSettings.preheat_filament_targets ?? '') ||
       (baseline.preheat_max_wait_seconds ?? 900) !== (localSettings.preheat_max_wait_seconds ?? 900) ||
@@ -1192,6 +1194,7 @@ export function SettingsPage() {
         stagger_interval_minutes: localSettings.stagger_interval_minutes,
         require_plate_clear: localSettings.require_plate_clear,
         queue_max_concurrent_uploads: localSettings.queue_max_concurrent_uploads,
+        model_dispatch_order: localSettings.model_dispatch_order,
         preheat_enabled: localSettings.preheat_enabled,
         preheat_filament_targets: localSettings.preheat_filament_targets,
         preheat_max_wait_seconds: localSettings.preheat_max_wait_seconds,
@@ -3085,6 +3088,8 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+
+          <DispatchOrderCard value={localSettings.model_dispatch_order} onChange={(v) => updateSetting('model_dispatch_order', v)} />
 
           {/* Preheat & Heat Soak (#1468) */}
           <Card id="card-preheat">

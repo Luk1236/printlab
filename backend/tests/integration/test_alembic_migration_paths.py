@@ -169,3 +169,27 @@ def test_revision_chain_has_one_head_rooted_in_the_baseline():
     script = ScriptDirectory.from_config(alembic_config())
     assert len(script.get_heads()) == 1
     assert [rev.revision for rev in script.walk_revisions()][-1] == BASELINE_REVISION
+
+
+async def test_revision_002_gives_existing_printers_no_dispatch_priority(tmp_path, migrate):
+    path = tmp_path / "prio.db"
+    _load(
+        path,
+        "baseline_20261205_001.sql",
+        (
+            "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)",
+            f"INSERT INTO alembic_version VALUES ('{BASELINE_REVISION}')",
+            "INSERT INTO printers (id, name, serial_number, ip_address, access_code, nozzle_count, is_active,"
+            " auto_archive, print_hours_offset, runtime_seconds, external_camera_enabled, camera_rotation,"
+            " plate_detection_enabled, awaiting_plate_clear) VALUES (1, 'P', 'S', '1.2.3.4', 'x', 1, 1, 1, 0, 0, 0,"
+            " 0, 0, 0)",
+        ),
+    )
+
+    await migrate(path)
+
+    con = sqlite3.connect(path)
+    try:
+        assert con.execute("SELECT dispatch_priority FROM printers").fetchall() == [(None,)]
+    finally:
+        con.close()
