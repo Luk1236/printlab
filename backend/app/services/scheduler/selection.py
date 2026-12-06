@@ -350,6 +350,7 @@ class SelectionMixin:
                 filament_overrides=filament_overrides,
                 require_plate_clear=self.require_plate_clear,
                 wakeable_ids=self.wakeable_printer_ids,
+                sliced_nozzle=candidate.sliced_nozzle,
             )
             if match_id:
                 printer_id = match_id

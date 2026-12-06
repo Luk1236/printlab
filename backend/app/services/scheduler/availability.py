@@ -22,6 +22,7 @@ from backend.app.services.scheduler.filament import (
     _filament_constraints,
     _ModelCandidate,
 )
+from backend.app.services.scheduler.nozzles import _wrong_nozzle_label
 from backend.app.services.smart_plug_manager import smart_plug_manager
 from backend.app.utils.printer_models import normalize_printer_model
 
@@ -186,6 +187,21 @@ class AvailabilityMixin:
                     )
                     continue
 
+                # #3536: der Matcher lehnt einen Drucker mit unpassender Düse ab; ihn zu wecken kostet nur den einen
+                # Weckvorgang dieses Durchlaufs. Ein ausgeschalteter Drucker behält seinen letzten Status, die Düse ist
+                # also lesbar. Ohne Status oder Düsenangabe gilt "passt", er wird wie bisher geweckt.
+                label = _wrong_nozzle_label(
+                    printer.name, _rt().printer_manager.get_status(printer.id), candidate.sliced_nozzle
+                )
+                if label:
+                    logger.info(
+                        "Not powering on printer %s for a %s job: its nozzle cannot print the file (%s)",
+                        printer.id,
+                        candidate.target_model,
+                        label,
+                    )
+                    continue
+
                 shortfall = self._cached_filament_shortfall(printer.id, required_types, filament_overrides)
                 if shortfall:
                     logger.info(
@@ -238,6 +254,7 @@ class AvailabilityMixin:
         filament_overrides: list[dict] | None = None,
         require_plate_clear: bool = True,
         wakeable_ids: set[int] | None = None,
+        sliced_nozzle: float | None = None,
     ) -> tuple[int | None, str | None]:
         """Find an idle, connected printer matching the model with compatible filaments.
 
@@ -255,6 +272,8 @@ class AvailabilityMixin:
             wakeable_ids: Printers a smart plug can power on (#2786). Only changes how an
                           offline printer is worded: one PrintLab will switch on reads
                           differently from one the user has to go and switch on themselves.
+            sliced_nozzle: Nozzle diameter the file was sliced for (#3536). A printer without that
+                           nozzle is passed over; None (unknown) passes every printer, as before.
 
         Returns:
             Tuple of (printer_id, waiting_reason):
@@ -277,9 +296,19 @@ class AvailabilityMixin:
         printers_offline = []
         printers_offline_no_plug = []
         printers_missing_filament: list[tuple[str, list[str]]] = []
+        printers_wrong_nozzle: list[str] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
 
         for printer in printers:
+            # #3536: vorher ging eine 0,6-mm-Datei an einen 0,4-mm-Drucker und scheiterte erst in _start_print.
+            # Zuerst geprüft: ein beschäftigter, ausgeschlossener oder ausgeschalteter Drucker mit falscher Düse darf
+            # nicht als "Busy"/"Offline" erscheinen, sonst wartet der Auftrag still für immer.
+            wrong_nozzle = _wrong_nozzle_label(
+                printer.name, _rt().printer_manager.get_status(printer.id), sliced_nozzle
+            )
+            if wrong_nozzle:
+                printers_wrong_nozzle.append(wrong_nozzle)
+                continue
             if printer.id in exclude_ids:
                 # Printer is already claimed by another job in this scheduling run.
                 # For force-color jobs, still check if the color would match — if not,
@@ -385,6 +414,16 @@ class AvailabilityMixin:
         if candidates:
             candidates.sort(key=lambda c: c[1], reverse=True)
             return candidates[0][0], None
+
+        # #3536: steht sonst nichts im Weg, ist die Düse der ganze Grund. Wartet noch etwas anderes, bleiben die
+        # unpassenden Drucker draußen, damit dieser Grund (etwa "Busy") nicht untergeht.
+        if printers_wrong_nozzle and not (
+            printers_busy or printers_offline or printers_offline_no_plug or printers_missing_filament
+        ):
+            return None, (
+                f"No {normalized_model}{location_suffix} has a {sliced_nozzle:g}mm nozzle: "
+                f"{', '.join(printers_wrong_nozzle)}"
+            )
 
         # Build waiting reason from what we found
         reasons = []

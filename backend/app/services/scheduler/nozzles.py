@@ -206,3 +206,22 @@ def _unmatched_filament_message(required: list[dict], loaded: list[dict]) -> str
         f"the printer has {have} and no AMS. Load the required filament on the "
         f"external spool holder, or send this job to a printer that has it."
     )
+
+
+def _wrong_nozzle_label(printer_name: str, status, sliced_nozzle: float | None) -> str | None:
+    """Bezeichnung eines Druckers, der eine *sliced_nozzle*-Datei nicht drucken kann, sonst None (#3536).
+
+    None heißt "passt oder unbekannt" (kein Status, kein Slice-Durchmesser, keine gemeldete Düse): übergangen wird ein
+    Drucker nur bei einem POSITIVEN Widerspruch. Die Entscheidung trifft ``_nozzle_mismatch_message`` (dieselbe
+    Toleranz und Rack-Regel wie die Startsperre); hier wird nur der Name für den Wartegrund gebaut.
+    """
+    if status is None:
+        return None
+    installed = _installed_nozzle_diameters(status)
+    rack = _rack_nozzle_diameters(status)
+    if _nozzle_mismatch_message(sliced_nozzle, installed, rack) is None:
+        return None
+    where = _format_diameters(installed) if installed else "no nozzle mounted"
+    if rack:
+        where += f", rack {_format_diameters(rack)}"
+    return f"{printer_name} ({where})"

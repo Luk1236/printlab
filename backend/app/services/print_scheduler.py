@@ -115,6 +115,7 @@ from backend.app.services.scheduler.filament import (  # noqa: F401 — Namensra
     _mqtt_commands_rejected,
     _remaining_percent,
     _sliced_for_model,
+    _sliced_nozzle,
     _used_global_tray_ids,
 )
 from backend.app.services.scheduler.nozzles import (  # noqa: F401 — Namensraum bleibt hier
@@ -128,6 +129,7 @@ from backend.app.services.scheduler.nozzles import (  # noqa: F401 — Namensrau
     _parse_diameter,
     _rack_nozzle_diameters,
     _unmatched_filament_message,
+    _wrong_nozzle_label,
 )
 from backend.app.services.scheduler.plate_hold import PlateHoldMixin
 from backend.app.services.scheduler.preheat import PreheatMixin
