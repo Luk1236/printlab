@@ -58,6 +58,7 @@ services:
     environment:
       - TZ=\${TZ:-Europe/Berlin}
       - PORT=8000
+      - PRINTLAB_REQUIRE_AUTH=1
 EOF
   docker compose -f /opt/printlab/docker-compose.yml up -d
 "
