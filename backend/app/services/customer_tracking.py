@@ -10,12 +10,52 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
+import secrets
 import time
 from typing import Any
 
-# Secret key for HMAC token generation (falls kein ENV gesetzt, Fallback mit stabiler Zufallsbasis)
-TRACKING_SECRET = os.getenv("PRINTLAB_TRACKING_SECRET", "printlab-tracking-secure-token-salt-2026")
+logger = logging.getLogger(__name__)
+
+_tracking_secret: str | None = None
+
+
+def _get_tracking_secret() -> str:
+    """HMAC-Schlüssel für Tracking-Tokens: ENV, sonst DATA_DIR/.tracking_secret, sonst neu erzeugt.
+
+    Ein fester Schlüssel im Quelltext würde Tokens für beliebige Auftragsnummern berechenbar machen.
+    """
+    global _tracking_secret
+    if _tracking_secret:
+        return _tracking_secret
+    env_secret = os.getenv("PRINTLAB_TRACKING_SECRET")
+    if env_secret:
+        _tracking_secret = env_secret
+        return env_secret
+
+    from backend.app.core.paths import resolve_data_dir
+
+    secret_file = resolve_data_dir() / ".tracking_secret"
+    try:
+        stored = secret_file.read_text(encoding="utf-8").strip()
+        if len(stored) >= 32:
+            _tracking_secret = stored
+            return stored
+    except OSError:
+        pass
+
+    new_secret = secrets.token_urlsafe(48)
+    try:
+        secret_file.parent.mkdir(parents=True, exist_ok=True)
+        secret_file.write_text(new_secret, encoding="utf-8")  # nosec B105
+        if os.name == "posix":
+            secret_file.chmod(0o600)
+    except OSError as exc:
+        logger.warning("Tracking-Schlüssel konnte nicht gespeichert werden (%s); Links gelten bis zum Neustart.", exc)
+    _tracking_secret = new_secret
+    return new_secret
+
 
 # Mengenstaffeln mit Rabatten
 VOLUME_TIERS: list[dict[str, Any]] = [
@@ -80,7 +120,7 @@ TRACKING_STAGES: list[dict[str, str]] = [
 def generate_tracking_token(order_id: str, salt: str = "") -> str:
     """Erzeugt einen deterministischen, fälschungssicheren URL-sicheren Tracking-Token."""
     msg = f"{order_id}:{salt}".encode()
-    sig = hmac.new(TRACKING_SECRET.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    sig = hmac.new(_get_tracking_secret().encode("utf-8"), msg, hashlib.sha256).hexdigest()
     return f"tr_{sig[:24]}"
 
 

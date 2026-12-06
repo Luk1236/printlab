@@ -276,14 +276,14 @@ def create_registration_options(
         "excludeCredentials": existing,
         "authenticatorSelection": {
             "residentKey": "preferred",
-            "userVerification": "preferred",
+            "userVerification": "required",
         },
     }
 
 
 def _consume_challenge(
     client_data_json_b64: str, expected_kind: str, expected_type: str, expected_origin: str | None
-) -> str:
+) -> dict[str, Any]:
     client_raw = b64url_decode(client_data_json_b64)
     client_data = json.loads(client_raw.decode("utf-8"))
     if client_data.get("type") != expected_type:
@@ -297,10 +297,12 @@ def _consume_challenge(
     if not entry or entry.get("kind") != expected_kind:
         raise ValueError("Invalid or expired WebAuthn challenge")
 
-    if expected_origin and client_data.get("origin") != expected_origin:
+    if not expected_origin:
+        raise ValueError("WebAuthn origin could not be determined")
+    if client_data.get("origin") != expected_origin:
         raise ValueError(f"Origin mismatch: expected {expected_origin}, got {client_data.get('origin')}")
 
-    return entry["rp_id"]
+    return entry
 
 
 def verify_registration(
@@ -315,7 +317,9 @@ def verify_registration(
     store_file: Path | None = None,
 ) -> dict[str, Any]:
     """Prueft Registrierungs-Ceremony und speichert Credential atomar."""
-    _consume_challenge(client_data_json_b64, "register", "webauthn.create", expected_origin)
+    entry = _consume_challenge(client_data_json_b64, "register", "webauthn.create", expected_origin)
+    if int(entry.get("user_id", -1)) != int(user_id):
+        raise ValueError("WebAuthn challenge was issued for another user")
     public_key_pem, sign_count = _extract_public_key_pem(public_key_spki_b64, attestation_object_b64)
 
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -330,7 +334,10 @@ def verify_registration(
         "last_used_at": None,
     }
     with _LOCK:
-        creds = [c for c in _load_credentials(store_file) if c.get("credential_id") != credential_id]
+        existing = _load_credentials(store_file)
+        if any(c.get("credential_id") == credential_id and int(c.get("user_id", -1)) != int(user_id) for c in existing):
+            raise ValueError("Passkey credential is already registered to another user")
+        creds = [c for c in existing if c.get("credential_id") != credential_id]
         creds.append(record)
         _save_credentials(creds, store_file)
 
@@ -372,7 +379,7 @@ def create_authentication_options(
         "timeout": 60000,
         "rpId": rp_id,
         "allowCredentials": allow_credentials,
-        "userVerification": "preferred",
+        "userVerification": "required",
     }
 
 
@@ -385,7 +392,8 @@ def verify_authentication(
     store_file: Path | None = None,
 ) -> int:
     """Prueft WebAuthn Assertion und gibt die verifizierte user_id zurueck."""
-    rp_id = _consume_challenge(client_data_json_b64, "login", "webauthn.get", expected_origin)
+    entry = _consume_challenge(client_data_json_b64, "login", "webauthn.get", expected_origin)
+    rp_id = entry["rp_id"]
     auth_data = b64url_decode(authenticator_data_b64)
     if len(auth_data) < 37:
         raise ValueError("Invalid authenticatorData length")
@@ -397,6 +405,9 @@ def verify_authentication(
     flags = auth_data[32]
     if not (flags & 0x01):  # UP flag (User Present)
         raise ValueError("Authenticator did not verify user presence")
+    # Passkey-Login ersetzt Passwort + 2FA nur mit Benutzerverifikation (PIN/Biometrie) am Authenticator.
+    if not (flags & 0x04):  # UV flag (User Verified)
+        raise ValueError("Authenticator did not verify the user (PIN or biometrics required)")
 
     new_sign_count = struct.unpack_from(">I", auth_data, 33)[0]
 
@@ -405,6 +416,8 @@ def verify_authentication(
         match = next((c for c in creds if c.get("credential_id") == credential_id), None)
         if match is None:
             raise ValueError("Unknown passkey credential")
+        if entry.get("user_id") is not None and int(match.get("user_id", -1)) != int(entry["user_id"]):
+            raise ValueError("Passkey does not belong to the requested user")
 
         stored_count = int(match.get("sign_count", 0))
         if (stored_count > 0 or new_sign_count > 0) and new_sign_count <= stored_count:

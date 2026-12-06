@@ -1,5 +1,6 @@
 """API-Endpunkte fuer FIDO2 / WebAuthn Passkeys."""
 
+import os
 from datetime import timedelta
 from urllib.parse import urlparse
 
@@ -21,11 +22,28 @@ from backend.app.services import webauthn_service
 router = APIRouter(prefix="/auth/passkeys", tags=["passkeys"])
 
 
+def _allowed_origins() -> set[str]:
+    raw = os.getenv("PRINTLAB_WEBAUTHN_ORIGINS", "")
+    return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+
+
 def _request_rp_id_and_origin(request: Request) -> tuple[str, str]:
-    origin = request.headers.get("origin") or str(request.base_url).rstrip("/")
+    """Ermittelt RP-ID und erwartete Origin.
+
+    Die Origin muss immer mitkommen. Ist PRINTLAB_WEBAUTHN_ORIGINS gesetzt, gilt nur diese Liste,
+    sonst muss der Host der Origin zum Host der Anfrage passen (kein fremder Ursprung hinter einem Proxy).
+    """
+    origin = (request.headers.get("origin") or "").rstrip("/")
     parsed = urlparse(origin)
-    rp_id = parsed.hostname or (request.url.hostname or "localhost")
-    return rp_id, origin
+    if not origin or parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Passkeys require an Origin header")
+    allowed = _allowed_origins()
+    if allowed:
+        if origin not in allowed:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Origin not allowed for passkeys")
+    elif parsed.hostname != (request.url.hostname or ""):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Origin does not match host")
+    return parsed.hostname, origin
 
 
 class RegisterOptionsRequest(BaseModel):
@@ -88,7 +106,7 @@ async def register_passkey_verify(
             public_key_spki_b64=body.public_key_spki,
             label=body.label,
             transports=body.transports,
-            expected_origin=origin if request.headers.get("origin") else None,
+            expected_origin=origin,
         )
         return {"status": "ok", "passkey": saved}
     except ValueError as exc:
@@ -136,7 +154,7 @@ async def login_passkey_verify(
             authenticator_data_b64=body.authenticator_data,
             client_data_json_b64=body.client_data_json,
             signature_b64=body.signature,
-            expected_origin=origin if request.headers.get("origin") else None,
+            expected_origin=origin,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
