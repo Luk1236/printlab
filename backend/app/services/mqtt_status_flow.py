@@ -492,6 +492,12 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 name=f"printer-offline-notify-{printer_id}",
             )
     elif state.connected:
+        if prev_connected is False:
+            # A printer back from a dropped connection, often a restart, may
+            # take files again: don't hold it to an upload backoff from
+            # before (#3563). Not on PrintLab's own start (no previous state).
+            client = _rt().printer_manager.get_client(printer_id)
+            _rt().print_scheduler.printer_reconnected(printer_id, client.ip_address if client else None)
         pending = _printer_offline_notify_tasks.pop(printer_id, None)
         if pending is not None and not pending.done():
             logger.info(
