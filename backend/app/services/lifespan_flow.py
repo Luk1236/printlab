@@ -297,9 +297,10 @@ async def start_background_services() -> None:
         logger.warning("Failed to sync virtual printers: %s", e)
 
     # Fernzugriff (Tailscale) wieder herstellen
+    from backend.app.core.tasks import spawn_background_task
     from backend.app.services import remote_access as remote_access_service
 
-    asyncio.create_task(remote_access_service.autostart())
+    spawn_background_task(remote_access_service.autostart(), name="remote_access_autostart")
 
 
 async def stop_background_services() -> None:
@@ -363,6 +364,10 @@ async def stop_background_services() -> None:
     await rt.mqtt_relay.disconnect(timeout=2)
 
     await close_cloud_http_clients()
+
+    from backend.app.core.tasks import cancel_background_tasks
+
+    await cancel_background_tasks(timeout=5)
 
     # Checkpoint WAL (SQLite only) and close all database connections
     from backend.app.core.db_dialect import is_sqlite

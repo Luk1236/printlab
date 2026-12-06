@@ -82,5 +82,5 @@ async def release_orphaned_reservations(db: AsyncSession, *, force: bool = False
         try:
             await db.rollback()
         except Exception:
-            logger.debug("Rollback after a failed reservation cleanup failed too", exc_info=True)
+            logger.warning("Rollback after a failed reservation cleanup failed too", exc_info=True)
         return 0

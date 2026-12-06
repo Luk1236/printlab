@@ -1157,7 +1157,7 @@ class BambuMQTTClient(BambuMqttCommandsMixin):
             try:
                 self._handle_ams_data(payload["ams"])
             except Exception as e:
-                logger.error("[%s] Error handling AMS data: %s", self.serial_number, e)
+                logger.error("[%s] Error handling AMS data: %s", self.serial_number, e, exc_info=True)
 
         # Handle xcam data (camera settings and AI detection) at top level
         if "xcam" in payload:
@@ -1283,7 +1283,7 @@ class BambuMQTTClient(BambuMqttCommandsMixin):
                 try:
                     self._handle_ams_data(print_data["ams"])
                 except Exception as e:
-                    logger.error("[%s] Error handling AMS data from print: %s", self.serial_number, e)
+                    logger.error("[%s] Error handling AMS data from print: %s", self.serial_number, e, exc_info=True)
 
             # Handle vir_slot (H2-series external spool data) — list of external trays
             # Process vir_slot FIRST so it takes priority over vt_tray

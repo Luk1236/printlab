@@ -727,4 +727,4 @@ async def _recover_fallback_from_cache_before_eviction(printer_id: int, data: di
             if cached and await _rt().try_recover_fallback_archive(printer_id, name, cached):
                 return
         except Exception as e:
-            logger.debug("[RECOVER] Pre-eviction recovery for %s failed: %s", name, e)
+            logger.warning("[RECOVER] Pre-eviction recovery for %s failed: %s", name, e, exc_info=True)
