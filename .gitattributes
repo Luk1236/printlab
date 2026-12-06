@@ -1,3 +1,7 @@
 # Force CRLF line endings for Windows batch files so cmd.exe can parse them
 # regardless of the user's core.autocrlf setting.
 *.bat text eol=crlf
+
+# Shell scripts run in Linux containers and on the Pi: LF even in a Windows
+# checkout, or bash fails on the carriage returns (docker-entrypoint.sh).
+*.sh text eol=lf
