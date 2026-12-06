@@ -165,6 +165,10 @@ async def setup_mqtt_and_connections() -> None:
             if restored:
                 logger.info("Restored %s MQTT smart plug subscriptions", restored)
 
+    # Before any printer connects, or its first report re-sends every fault
+    # still listed (#3486).
+    await rt._load_notified_hms_faults()
+
     # Connect to all active printers
     async with rt.async_session() as db:
         await rt.init_printer_connections(db)

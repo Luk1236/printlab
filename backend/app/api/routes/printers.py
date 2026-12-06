@@ -461,6 +461,12 @@ async def delete_printer(
     # Delete scheduled drying runs for this printer (SQLite doesn't enforce FK cascades)
     await db.execute(sql_delete(ScheduledDrying).where(ScheduledDrying.printer_id == printer_id))
 
+    # A printer given this id later would inherit the faults notified for this
+    # one and never be told about them (#3486).
+    from backend.app.models.hms_notified_fault import HmsNotifiedFault
+
+    await db.execute(sql_delete(HmsNotifiedFault).where(HmsNotifiedFault.printer_id == printer_id))
+
     # Delete maintenance history and items for this printer
     # (SQLite doesn't enforce FK cascades, so do it explicitly)
     maintenance_ids = (

@@ -281,6 +281,73 @@ def _take_new_hms_faults(printer_id: int, errors: list) -> list:
     return _hms_errors_to_notify(errors, new)
 
 
+# What each HMS module byte is about, read off Bambu's own texts for its codes
+# (hms_catalog.json). The table used to call 0x05 "Nozzle/Extruder", 0x0C
+# "Motion Controller" and 0x12 "Chamber", which titled USB and MQTT errors as
+# nozzle faults and an A1 mini's AMS Lite runouts as chamber errors (#3486).
+_HMS_MODULE_NAMES = {
+    0x03: "Print/Task",  # bed, nozzle temperatures, motors, the print itself
+    0x05: "System",  # USB/SD, network, firmware, files, AMS communication
+    0x07: "AMS/Filament",
+    0x08: "Toolhead",
+    0x0C: "Camera",  # cameras, lidar, first-layer and AI inspection
+    0x12: "AMS Lite",
+    0x18: "AMS-HT",
+    0x1A: "Tool Changer",
+    0x29: "Air Filter",
+    0x2A: "AMS 3H",
+}
+
+
+def _hms_error_title(module: int) -> str:
+    """The notification title for a fault of *module*."""
+    name = _HMS_MODULE_NAMES.get(module)
+    return f"{name} Error" if name else "Printer Error"
+
+
+async def _save_notified_hms_faults(printer_id: int) -> None:
+    """Store the printer's notified set (#3486). A failed write only costs the
+    protection for the next restart, so it is logged and nothing else."""
+    from backend.app.services import hms_notified
+
+    try:
+        await hms_notified.save_notified_hms_faults(printer_id, lambda: _notified_hms_errors.get(printer_id, set()))
+    except Exception as e:
+        logger.warning("Could not store the notified HMS faults of printer %s: %s", printer_id, e)
+
+
+async def _take_new_hms_faults_and_save(printer_id: int, errors: list) -> list:
+    """``_take_new_hms_faults``, and store the notified set when it changed (#3486).
+
+    The set lives in memory, so without this every restart sent each fault the
+    printer still lists once more.
+    """
+    before = set(_notified_hms_errors.get(printer_id, set()))
+    new = _take_new_hms_faults(printer_id, errors)
+    if _notified_hms_errors.get(printer_id, set()) != before:
+        await _save_notified_hms_faults(printer_id)
+    return new
+
+
+async def _load_notified_hms_faults() -> None:
+    """Restore the faults notified before the restart (#3486).
+
+    Each counts as seen now: one still listed is not sent again, and one that
+    is gone is forgotten after the usual grace period.
+    """
+    from backend.app.services import hms_notified
+
+    try:
+        loaded = await hms_notified.load_notified_hms_faults()
+    except Exception as e:
+        logger.warning("Could not load the notified HMS faults: %s", e)
+        return
+    now = _rt().time.time()
+    for printer_id, keys in loaded.items():
+        _notified_hms_errors.setdefault(printer_id, set()).update(keys)
+        _hms_last_seen[printer_id] = now
+
+
 # `stg_cur` values that mean the printer is not in a preparation stage: 0 is
 # "Printing", -1 and 255 are "no stage" (#3211).
 _NO_PREPARATION_STAGES = frozenset({0, -1, 255})
@@ -698,7 +765,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     # Check for new HMS errors and send notifications
     current_hms_errors = getattr(state, "hms_errors", []) or []
     if current_hms_errors:
-        new_errors = _take_new_hms_faults(printer_id, current_hms_errors)
+        new_errors = await _take_new_hms_faults_and_save(printer_id, current_hms_errors)
 
         if new_errors:
             try:
@@ -712,16 +779,6 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
 
                 printer_name = printer.name if printer else f"Printer {printer_id}"
 
-                # Format error details for notification
-                # Module 0x07 = AMS/Filament, 0x05 = Nozzle, 0x0C = Motion Controller, etc.
-                module_names = {
-                    0x03: "Print/Task",
-                    0x05: "Nozzle/Extruder",
-                    0x07: "AMS/Filament",
-                    0x0C: "Motion Controller",
-                    0x12: "Chamber",
-                }
-
                 # Capture camera snapshot once for all error notifications (no DB held).
                 error_image_data = await _rt()._capture_snapshot_for_notification(printer_id, printer, logger)
 
@@ -729,7 +786,6 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 async with _rt().async_session() as db:
                     sent_count = 0
                     for error in new_errors:
-                        module_name = module_names.get(error.module, f"Module 0x{error.module:02X}")
                         # Build short code like "0700_8010"
                         # Mask to 16 bits to handle printers that send larger values
                         error_code_int = int(error.code.replace("0x", ""), 16) if error.code else 0
@@ -744,7 +800,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                         if not description or short_code in _HMS_NOTIFICATION_SUPPRESS:
                             continue
 
-                        error_type = f"{module_name} Error"
+                        error_type = _hms_error_title(error.module)
                         error_detail = description
 
                         await _rt().notification_service.on_printer_error(
@@ -785,6 +841,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
             if _rt().time.time() - last_seen >= _HMS_CLEAR_GRACE_SECONDS:
                 _notified_hms_errors.pop(printer_id, None)
                 _hms_last_seen.pop(printer_id, None)
+                await _save_notified_hms_faults(printer_id)
 
     await _rt().ws_manager.send_printer_status(
         printer_id,
