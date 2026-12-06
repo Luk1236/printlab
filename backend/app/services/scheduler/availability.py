@@ -141,7 +141,8 @@ class AvailabilityMixin:
                 continue
             required_types, filament_overrides = _filament_constraints(candidate)
             printers = await self._printers_for_model(db, candidate.target_model, target_location)
-            for printer in sorted(printers, key=lambda p: p.id):
+            # Geringste Betriebszeit zuerst, wie der Planer auswählt (#3480).
+            for printer in printers:
                 if printer.id in exclude_ids or printer.id not in wakeable_ids:
                     continue
                 if _rt().printer_manager.is_connected(printer.id):
