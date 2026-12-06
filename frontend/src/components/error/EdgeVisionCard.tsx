@@ -136,7 +136,7 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
         method: 'POST',
         body: JSON.stringify({
           url: modelUrl,
-          expected_sha256: modelSha256.trim() || null,
+          expected_sha256: modelSha256.trim().toLowerCase(),
         }),
       }),
     onSuccess: () => {
@@ -519,14 +519,14 @@ export function EdgeVisionCard({ canConfigure }: EdgeVisionCardProps) {
                 type="text"
                 value={modelSha256}
                 onChange={(e) => setModelSha256(e.target.value)}
-                placeholder="SHA-256 (optional, 64 Hex)"
+                placeholder="SHA-256 (Pflicht, 64 Hex)"
                 className="rounded bg-bambu-dark-secondary border border-bambu-dark-tertiary px-2.5 py-1.5 text-white font-mono"
               />
             </div>
             <div className="flex justify-end">
               <Button
                 size="sm"
-                disabled={!modelUrl.trim() || installUrlMutation.isPending}
+                disabled={!modelUrl.trim() || !/^[0-9a-fA-F]{64}$/.test(modelSha256.trim()) || installUrlMutation.isPending}
                 onClick={() => installUrlMutation.mutate()}
               >
                 <Download className="w-3.5 h-3.5" />

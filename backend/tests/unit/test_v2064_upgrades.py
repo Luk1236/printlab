@@ -49,10 +49,18 @@ async def test_onnx_catalog_and_verified_url_installer(async_client, monkeypatch
             transport=httpx.MockTransport(ok_handler),
         )
 
+    # Ohne Prüfsumme wird gar nicht erst geladen
+    with pytest.raises(ValueError, match="Pflicht"):
+        await edge_vision_pipeline.install_onnx_model_from_url(
+            "https://huggingface.co/datasets/obico/test.onnx",
+            target_path=model_dest,
+            transport=httpx.MockTransport(ok_handler),
+        )
+
     # SSRF-Schutz greift auf /model/install über die API-Route
     bad_ssrf = await async_client.post(
         "/api/v1/error-help/edge/model/install",
-        json={"url": "http://127.0.0.1:9999/evil.onnx"},
+        json={"url": "http://127.0.0.1:9999/evil.onnx", "expected_sha256": "0" * 64},
     )
     assert bad_ssrf.status_code == 400
 

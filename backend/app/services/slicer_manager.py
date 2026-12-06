@@ -7,6 +7,8 @@ Ersetzt den frueheren provisorischen Python-Slicer durch die echte offizielle Sl
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import os
 import platform
@@ -25,6 +27,34 @@ logger = logging.getLogger(__name__)
 ORCA_VERSION = "2.4.2"
 SOFTFEVER_REPO = "SoftFever/OrcaSlicer"
 ARM64_REPO = "kldzj/orca-slicer-arm64"
+
+# SHA-256 der Release-Dateien (aus der GitHub-Release-API, Feld "digest").
+# Bei einem Versionswechsel neu eintragen; ohne passenden Eintrag wird nicht installiert.
+SHA256 = {
+    f"OrcaSlicer-{ORCA_VERSION}-arm64-linux.AppImage": "8ec31c5e12fac10b6370522802520a3164f1aefd25bee9d4936734ea9b282884",
+    f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{ORCA_VERSION}.AppImage": "d12fb8c8eac1aecd2dfb6377acd48f994f8fa439ed5292fa532dd82880f029fd",
+    f"OrcaSlicer_Windows_V{ORCA_VERSION}_x64_portable.zip": "feba3009dfb9d268779cca5758a1a5bc3b7d0722bf8fa48d5c57340de975d6be",
+    f"OrcaSlicer_Windows_V{ORCA_VERSION}_arm64_portable.zip": "428a26878ca39dcd87f52fe3faea55aa76c9d477c369377f62e047194cdef06b",
+}
+
+
+def _expected_sha256(url: str) -> str:
+    name = url.rsplit("/", 1)[-1]
+    digest = SHA256.get(name)
+    if not digest:
+        raise RuntimeError(f"Keine Pruefsumme fuer {name} hinterlegt; Installation abgebrochen.")
+    return digest
+
+
+def _safe_extract_zip(zip_path: Path, dest: Path) -> None:
+    """Entpackt nur, wenn kein Eintrag aus dem Zielordner ausbricht (ZipSlip)."""
+    root = dest.resolve()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for name in zf.namelist():
+            if not (dest / name).resolve().is_relative_to(root):  # SEC-PATH-OK: containment check
+                raise RuntimeError(f"Unsicherer Pfad in der Slicer-ZIP: {name!r}")
+        zf.extractall(dest)
+
 
 # Bekannte Download-URLs fuer v2.4.2
 URLS = {
@@ -146,6 +176,7 @@ def install_orca_slicer_from_github() -> str:
     url = URLS.get((sys_name, arch)) or URLS.get((sys_name, "x86_64"))
     if not url:
         raise RuntimeError(f"Kein OrcaSlicer-Build fuer Plattform {sys_name}/{arch} gefunden.")
+    expected_sha256 = _expected_sha256(url)
 
     sdir = get_slicer_dir()
     _install_progress = {
@@ -165,23 +196,28 @@ def install_orca_slicer_from_github() -> str:
         with urllib.request.urlopen(req, timeout=120) as resp, open(target_file, "wb") as out_f:
             total = int(resp.headers.get("Content-Length", 0))
             downloaded = 0
+            hasher = hashlib.sha256()
             while True:
                 chunk = resp.read(65536)
                 if not chunk:
                     break
                 out_f.write(chunk)
+                hasher.update(chunk)
                 downloaded += len(chunk)
                 if total > 0:
                     pct = min(90, int(downloaded / total * 90))
                     _install_progress["percent"] = pct
+
+        if not hmac.compare_digest(hasher.hexdigest(), expected_sha256):
+            target_file.unlink(missing_ok=True)
+            raise RuntimeError("Pruefsumme des Slicer-Downloads stimmt nicht; Datei verworfen.")
 
         _install_progress["percent"] = 92
         _install_progress["message"] = "Entpacke & konfiguriere Slicer..."
 
         # 2. Einrichten
         if ext == ".zip":
-            with zipfile.ZipFile(target_file, "r") as zf:
-                zf.extractall(sdir)
+            _safe_extract_zip(target_file, sdir)
             target_file.unlink(missing_ok=True)
             # Finde .exe
             exe = next(sdir.glob("**/orca-slicer.exe"), None) or next(sdir.glob("**/OrcaSlicer.exe"), None)
