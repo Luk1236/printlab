@@ -141,6 +141,7 @@ async def sync_oidc_user_groups(
             return
 
         user.groups = new_groups
+        user.sync_role_to_groups()
         await db.commit()
         logger.info(
             "OIDC group sync: user %s groups -> %s",
