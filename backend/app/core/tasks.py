@@ -86,7 +86,10 @@ async def cancel_background_tasks(timeout: float = 5.0) -> int:
     Ohne diesen Schritt laufen Tasks weiter, während die Datenbank schon geschlossen wird,
     und enden mit Folgefehlern statt sauber. Gibt die Zahl der abgebrochenen Tasks zurück.
     """
-    pending = [t for t in _background_tasks if not t.done()]
+    # Nur die Tasks dieses Loops: auf Tasks eines anderen (etwa eines schon
+    # geschlossenen) laesst sich hier weder warten noch sauber abbrechen.
+    loop = asyncio.get_running_loop()
+    pending = [t for t in _background_tasks if not t.done() and t.get_loop() is loop]
     for task in pending:
         task.cancel()
     if pending:

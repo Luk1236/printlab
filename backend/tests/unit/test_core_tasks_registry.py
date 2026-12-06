@@ -37,4 +37,4 @@ async def test_cancel_background_tasks_stops_running_tasks():
 
     assert cancelled >= 1
     assert task.cancelled()
-    assert tasks.active_task_count() == 0
+    assert task not in tasks._background_tasks
