@@ -304,8 +304,11 @@ async def start_background_services() -> None:
     except Exception as e:
         logger.warning("Failed to sync virtual printers: %s", e)
 
-    # Fernzugriff (Tailscale) wieder herstellen
     from backend.app.core.tasks import spawn_background_task
+
+    spawn_background_task(virtual_printer_manager.restart_when_bind_ips_ready(), name="vp_bind_ip_wait")
+
+    # Fernzugriff (Tailscale) wieder herstellen
     from backend.app.services import remote_access as remote_access_service
 
     spawn_background_task(remote_access_service.autostart(), name="remote_access_autostart")
