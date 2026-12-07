@@ -92,6 +92,7 @@ from backend.app.services.printer_media import (
 from backend.app.services.printer_objects import fetch_printable_objects, skip_printer_objects
 from backend.app.services.slicer_filament_resolver import _ORCA_PROFILE_ID, lookup_orca_filament_id
 from backend.app.services.slot_nozzle import resolve_slot_nozzle
+from backend.app.services.wled import wled_manager
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.filament_ids import filament_id_to_setting_id
 from backend.app.utils.filament_types import is_material_name, printer_filament_type
@@ -199,6 +200,7 @@ async def create_printer(
     db.add(printer)
     await db.commit()
     await db.refresh(printer)
+    wled_manager.configure_printer(printer.id, printer.wled_config)
 
     # Connect to the printer
     if printer.is_active:
@@ -409,11 +411,21 @@ async def update_printer(
     await db.commit()
     await db.refresh(printer)
 
+    if "wled_config" in update_data:
+        wled_manager.configure_printer(printer_id, printer.wled_config)
+        state = printer_manager.get_status(printer_id)
+        if state and printer.is_active:
+            wled_manager.handle_status(
+                printer_id, state, awaiting_plate_clear=printer_manager.is_awaiting_plate_clear(printer_id)
+            )
+
     # Reconnect if connection settings changed
     if any(k in update_data for k in ["ip_address", "access_code", "is_active"]):
         printer_manager.disconnect_printer(printer_id)
         if printer.is_active:
             await printer_manager.connect_printer(printer)
+        elif "is_active" in update_data:
+            wled_manager.handle_offline(printer_id)
 
     return printer
 
@@ -445,6 +457,7 @@ async def delete_printer(
         raise HTTPException(404, "Printer not found")
 
     printer_manager.disconnect_printer(printer_id)
+    wled_manager.remove_printer(printer_id)
 
     if delete_archives:
         # Delete all archives for this printer
@@ -1018,6 +1031,7 @@ async def disconnect_printer(
         raise HTTPException(404, "Printer not found")
 
     printer_manager.disconnect_printer(printer_id)
+    wled_manager.handle_offline(printer_id)
     return {"connected": False}
 
 

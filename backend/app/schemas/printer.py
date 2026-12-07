@@ -2,6 +2,15 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from backend.app.schemas.wled import (  # noqa: F401
+    WLEDConfig,
+    WLEDConnectionInfo,
+    WLEDPreset,
+    WLEDPresetListRequest,
+    WLEDPresets,
+    WLEDPresetTestRequest,
+    WLEDStoredConfig,
+)
 from backend.app.utils.printer_models import supports_nozzle_flow_type
 
 
@@ -46,6 +55,9 @@ class PrinterCreate(PrinterBase):
     # PrinterResponse. Direct exposure on PRINTERS_READ would let a Viewer
     # connect to the printer's MQTT and bypass PrintLab's RBAC.
     access_code: str = Field(..., min_length=1, max_length=20)
+    # Eingabe prüft die URL; die Antwort liest gespeicherte Zeilen mit WLEDStoredConfig, damit eine alte URL
+    # GET /printers nicht bricht.
+    wled_config: WLEDConfig | None = None
 
 
 class PlateDetectionROI(BaseModel):
@@ -79,9 +91,11 @@ class PrinterUpdate(BaseModel):
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
+    wled_config: WLEDConfig | None = None
 
 
 class PrinterResponse(PrinterBase):
+    wled_config: WLEDStoredConfig | None = None
     id: int
     is_active: bool
     nozzle_count: int = 1  # 1 or 2, auto-detected from MQTT
@@ -127,6 +141,7 @@ class PrinterResponse(PrinterBase):
             "print_hours_offset": printer.print_hours_offset,
             "dispatch_priority": printer.dispatch_priority,
             "plate_detection_enabled": printer.plate_detection_enabled,
+            "wled_config": printer.wled_config,
             "created_at": printer.created_at,
             "updated_at": printer.updated_at,
         }

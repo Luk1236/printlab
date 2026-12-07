@@ -269,3 +269,16 @@ async def test_entries_deleted_from_the_log_stay_deleted_on_the_next_start(tmp_p
         assert con.execute("SELECT history_id FROM maintenance_log_entries").fetchall() == [(11,)]
     finally:
         con.close()
+
+
+async def test_revision_004_gives_existing_printers_no_wled_config(tmp_path, migrate):
+    path = tmp_path / "wled.db"
+    _load(path, "baseline_20261205_001.sql", ON_THE_BASELINE + MAINTENANCE_ROWS[:1])
+
+    await migrate(path)
+
+    con = sqlite3.connect(path)
+    try:
+        assert con.execute("SELECT wled_config FROM printers").fetchall() == [(None,)]
+    finally:
+        con.close()

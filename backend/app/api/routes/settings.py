@@ -414,6 +414,10 @@ async def update_settings(
     await db.commit()
     # Expire all objects to ensure fresh reads after commit
     db.expire_all()
+    if "require_plate_clear" in update_data:
+        from backend.app.services.wled import wled_manager
+
+        wled_manager.require_plate_clear = bool(update_data["require_plate_clear"])
 
     # Reconfigure MQTT relay if any MQTT settings changed
     if mqtt_updated:
@@ -494,6 +498,9 @@ async def reset_settings(
         await db.delete(setting)
 
     await db.commit()
+    from backend.app.services.wled import wled_manager
+
+    wled_manager.require_plate_clear = False
 
     return DEFAULT_SETTINGS
 

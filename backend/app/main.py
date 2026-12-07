@@ -61,6 +61,7 @@ from backend.app.api.routes import (
     print_log,
     print_queue,
     printer_sensor_history,
+    printer_wled_route,
     printers,
     projects,
     scheduled_dryings,
@@ -332,6 +333,7 @@ from backend.app.services.timelapse import (  # noqa: F401 — Namensraum bleibt
     _timelapse_scan_max_attempts,
     _upgrade_finish_photo_from_timelapse,
 )
+from backend.app.services.wled import wled_manager
 from backend.app.utils.print_jobs import is_internal_printer_job
 
 
@@ -1314,6 +1316,19 @@ async def _save_ams_drying_latch(db, latch: dict[str, datetime]) -> None:
         setting.value = payload
 
 
+async def initialize_wled_printers(db) -> None:
+    """WLED-Einstellungen laden und inaktiven Druckern ihr Offline-Preset geben, bevor MQTT verbindet."""
+    from backend.app.api.routes.settings import get_setting, setting_is_true
+    from backend.app.models.printer import Printer
+
+    wled_manager.require_plate_clear = setting_is_true(await get_setting(db, "require_plate_clear"))
+    result = await db.execute(select(Printer.id, Printer.wled_config, Printer.is_active))
+    for printer_id, config, is_active in result.all():
+        wled_manager.configure_printer(printer_id, config)
+        if not is_active and config:
+            wled_manager.handle_offline(printer_id)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
@@ -1979,6 +1994,7 @@ app.include_router(bug_report.router, prefix=app_settings.api_prefix)
 app.include_router(users.router, prefix=app_settings.api_prefix)
 app.include_router(groups.router, prefix=app_settings.api_prefix)
 app.include_router(printers.router, prefix=app_settings.api_prefix)
+app.include_router(printer_wled_route.router, prefix=app_settings.api_prefix)
 app.include_router(archives.router, prefix=app_settings.api_prefix)
 app.include_router(filaments.router, prefix=app_settings.api_prefix)
 app.include_router(finance.router, prefix=app_settings.api_prefix)

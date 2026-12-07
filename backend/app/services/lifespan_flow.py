@@ -123,6 +123,10 @@ async def setup_printer_manager_callbacks() -> None:
     # Rehydrate persisted awaiting-plate-clear gate (#961) so prompts survive restarts
     await rt.printer_manager.load_awaiting_plate_clear_from_db()
 
+    # WLED ist optional; seine Konfiguration steht, bevor MQTT Statusmeldungen schickt.
+    async with rt.async_session() as db:
+        await rt.initialize_wled_printers(db)
+
     # Register printer telemetry callbacks
     rt.printer_manager.set_layer_change_callback(rt.on_layer_change)
     rt.printer_manager.set_print_progress_callback(rt.on_print_progress)
@@ -366,6 +370,7 @@ async def stop_background_services() -> None:
 
     await rt.mqtt_smart_plug_service.disconnect(timeout=2)
     await rt.mqtt_relay.disconnect(timeout=2)
+    await rt.wled_manager.shutdown()
 
     await close_cloud_http_clients()
 
