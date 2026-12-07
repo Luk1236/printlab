@@ -9,6 +9,7 @@ import { hardwareEndpoints } from './hardware_endpoints';
 import { portalEndpoints } from './portal_endpoints';
 import { browserEndpoints } from './browser_endpoints';
 import { maintenanceLogEndpoints } from './maintenance_log_endpoints';
+import { wledEndpoints } from './wled_endpoints';
 import { slicerEndpoints } from './slicer_endpoints';
 import type { ArchivePlatesResponse, LibraryFilePlatesResponse } from '../types/plates';
 import { API_BASE, authToken, buildSlicerUrlFilename, parseContentDispositionFilename, postForBlob, request, uploadSpoolsCsv, withMediaToken, withStreamToken } from './core';
@@ -2834,6 +2835,7 @@ export const api = {
   ...hardwareEndpoints,
   ...browserEndpoints,
   ...maintenanceLogEndpoints,
+  ...wledEndpoints,
   ...portalEndpoints,
   ...slicerEndpoints,
   resolveIncompleteChange: (printerId: number) =>

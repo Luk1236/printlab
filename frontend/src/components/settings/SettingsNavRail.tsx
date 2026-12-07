@@ -14,6 +14,7 @@ import {
   Cylinder,
   ScanEye,
   Wifi,
+  Lightbulb,
   Bell,
   Key,
   Users,
@@ -35,6 +36,7 @@ export type SettingsTabType =
   | 'filament'
   | 'failure-detection'
   | 'network'
+  | 'wled'
   | 'notifications'
   | 'apikeys'
   | 'users'
@@ -56,6 +58,7 @@ export type SettingsTabType =
     backupConfigured?: boolean;
     updateAvailable?: boolean;
     experienceMode?: 'simple' | 'standard' | 'expert';
+    canManageWled?: boolean;
   }
 
   export interface NavItem {
@@ -97,6 +100,7 @@ export function SettingsNavRail({
   backupConfigured = false,
   updateAvailable = false,
   experienceMode = 'standard',
+  canManageWled = false,
 }: SettingsNavRailProps) {
   const { t } = useTranslation();
   const [filterQuery, setFilterQuery] = useState('');
@@ -257,6 +261,9 @@ export function SettingsNavRail({
               />
             ),
           },
+          ...(canManageWled
+            ? [{ id: 'wled' as const, labelKey: 'settings.tabs.wled', defaultLabel: 'WLED', icon: Lightbulb }]
+            : []),
           {
             id: 'notifications',
             labelKey: 'settings.tabs.notifications',
@@ -313,6 +320,7 @@ export function SettingsNavRail({
       authEnabled,
       backupConfigured,
       updateAvailable,
+      canManageWled,
       t,
     ]
   );

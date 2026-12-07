@@ -54,6 +54,7 @@ import type { UsersSubTab } from '../lib/settingsSearch';
 import { availableEngines, hasEngineChoice, resolveEngine, type SliceEngineId } from '../lib/sliceEngines';
 import { NumberInput } from '../components/NumberInput';
 import { SettingsNavRail } from '../components/settings/SettingsNavRail';
+import { WLEDSettings } from '../components/WLEDSettings';
 import { SetupSettingsSection } from '../components/settings/SetupSettingsSection';
 import { SystemSettingsSection } from '../components/settings/SystemSettingsSection';
 import { UpdatesSettingsSection } from '../components/settings/UpdatesSettingsSection';
@@ -105,6 +106,7 @@ const validTabs = [
   'filament',
   'failure-detection',
   'network',
+  'wled',
   'notifications',
   'apikeys',
   'users',
@@ -235,6 +237,12 @@ export function SettingsPage() {
   }, [location.hash, activeTab]);
 
   // Update URL when tab changes
+  const canManageWled = !authEnabled || hasPermission('printers:update');
+  useEffect(() => {
+    if (activeTab === 'wled' && !canManageWled) handleTabChange('general');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, canManageWled]);
+
   const handleTabChange = (tab: TabType) => {
     setActiveTab(tab);
     if (tab === 'users') {
@@ -1249,7 +1257,7 @@ export function SettingsPage() {
 
   // Cross-tab search is powered by the module-level registry in lib/settingsSearch.
   // Resolve i18n labels here so language changes take effect without re-registering.
-  const searchIndex = getSettingsSearchEntries().map(e => ({
+  const searchIndex = getSettingsSearchEntries().filter(e => e.tab !== 'wled' || canManageWled).map(e => ({
     ...e,
     label: t(e.labelKey, e.labelFallback ?? e.labelKey),
   }));
@@ -1364,6 +1372,7 @@ export function SettingsPage() {
         activeTab={activeTab}
         experienceMode={experienceMode}
         onTabChange={handleTabChange}
+        canManageWled={canManageWled}
         smartPlugsCount={smartPlugs?.length ?? 0}
         sensorsCount={(haSensors?.length ?? 0) + (locationHaSensors?.length ?? 0)}
         notificationsCount={notificationProviders?.length ?? 0}
@@ -1436,6 +1445,8 @@ export function SettingsPage() {
       )}
 
       {/* Network Tab */}      {/* Network Tab */}
+      {activeTab === 'wled' && canManageWled && <WLEDSettings />}
+
       {activeTab === 'network' && localSettings && (
       <div className="flex flex-col lg:flex-row gap-6">
         {/* Left Column - External URL & FTP Retry */}
