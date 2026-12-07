@@ -1,4 +1,7 @@
-"""Ausgelagerte Datenbank-Module aus database.py (Dateigroessen-Budget & Modularisierung)."""
+"""Eingefrorene Legacy-Migrationen: nur noch die einmalige Brücke für Datenbanken ohne ``alembic_version``.
+
+Neue Schemaänderungen kommen ausschließlich als Alembic-Revision (docs/MIGRATIONEN-ALEMBIC.md), nicht hierher.
+"""
 
 from __future__ import annotations
 

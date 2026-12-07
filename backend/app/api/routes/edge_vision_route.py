@@ -17,7 +17,7 @@ router = APIRouter(prefix="/error-help/edge", tags=["edge-vision"])
 
 class EdgeModelInstallRequest(BaseModel):
     url: str = Field(..., min_length=8, max_length=600)
-    expected_sha256: str | None = Field(default=None, max_length=64)
+    expected_sha256: str = Field(..., min_length=64, max_length=64)
 
 
 class EdgeAlertFeedbackRequest(BaseModel):

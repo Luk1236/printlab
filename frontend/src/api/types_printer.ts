@@ -119,6 +119,36 @@ export interface OverlayStatus {
   temperatures: Record<string, number>;
   time_format: 'system' | '12h' | '24h';
 }
+export interface WLEDPresets {
+  idle: number | null;
+  prepare: number | null;
+  printing: number | null;
+  paused: number | null;
+  finished: number | null;
+  error: number | null;
+  queue_waiting: number | null;
+  filament_problem: number | null;
+  hms_error: number | null;
+  offline: number | null;
+}
+
+export interface WLEDConfig {
+  enabled: boolean;
+  base_url: string | null;
+  presets: WLEDPresets;
+  finished_timeout_seconds: number | null;
+}
+
+export interface WLEDPreset {
+  id: number;
+  name: string;
+}
+
+export interface WLEDConnectionInfo {
+  name: string | null;
+  version: string | null;
+}
+
 export interface Printer {
   id: number;
   name: string;
@@ -136,6 +166,8 @@ export interface Printer {
   // only the A-series has a single variant.
   supports_nozzle_flow_type: boolean;
   is_active: boolean;
+  wled_config?: WLEDConfig | null;  // WLED-Presets je Druckerzustand (#3124)
+  dispatch_priority: number | null;  // Platz in der Reihenfolge für Any-model-Aufträge, niedrigste zuerst (#2915)
   auto_archive: boolean;
   external_camera_url: string | null;
   external_camera_type: string | null;  // "mjpeg", "rtsp", "snapshot"
@@ -425,6 +457,8 @@ export interface PrinterCreate {
   // scheduler, metrics and the print picker on this; toggling via PATCH
   // /printers/{id} disconnects or reconnects MQTT accordingly.
   is_active?: boolean;
+  dispatch_priority?: number | null;
+  wled_config?: WLEDConfig | null;
   external_camera_url?: string | null;
   external_camera_type?: string | null;
   external_camera_enabled?: boolean;

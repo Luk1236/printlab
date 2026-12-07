@@ -123,6 +123,10 @@ async def setup_printer_manager_callbacks() -> None:
     # Rehydrate persisted awaiting-plate-clear gate (#961) so prompts survive restarts
     await rt.printer_manager.load_awaiting_plate_clear_from_db()
 
+    # WLED ist optional; seine Konfiguration steht, bevor MQTT Statusmeldungen schickt.
+    async with rt.async_session() as db:
+        await rt.initialize_wled_printers(db)
+
     # Register printer telemetry callbacks
     rt.printer_manager.set_layer_change_callback(rt.on_layer_change)
     rt.printer_manager.set_print_progress_callback(rt.on_print_progress)
@@ -164,6 +168,10 @@ async def setup_mqtt_and_connections() -> None:
                     restored += 1
             if restored:
                 logger.info("Restored %s MQTT smart plug subscriptions", restored)
+
+    # Before any printer connects, or its first report re-sends every fault
+    # still listed (#3486).
+    await rt._load_notified_hms_faults()
 
     # Connect to all active printers
     async with rt.async_session() as db:
@@ -296,10 +304,14 @@ async def start_background_services() -> None:
     except Exception as e:
         logger.warning("Failed to sync virtual printers: %s", e)
 
+    from backend.app.core.tasks import spawn_background_task
+
+    spawn_background_task(virtual_printer_manager.restart_when_bind_ips_ready(), name="vp_bind_ip_wait")
+
     # Fernzugriff (Tailscale) wieder herstellen
     from backend.app.services import remote_access as remote_access_service
 
-    asyncio.create_task(remote_access_service.autostart())
+    spawn_background_task(remote_access_service.autostart(), name="remote_access_autostart")
 
 
 async def stop_background_services() -> None:
@@ -361,8 +373,13 @@ async def stop_background_services() -> None:
 
     await rt.mqtt_smart_plug_service.disconnect(timeout=2)
     await rt.mqtt_relay.disconnect(timeout=2)
+    await rt.wled_manager.shutdown()
 
     await close_cloud_http_clients()
+
+    from backend.app.core.tasks import cancel_background_tasks
+
+    await cancel_background_tasks(timeout=5)
 
     # Checkpoint WAL (SQLite only) and close all database connections
     from backend.app.core.db_dialect import is_sqlite

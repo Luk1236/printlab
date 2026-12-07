@@ -414,6 +414,10 @@ async def update_settings(
     await db.commit()
     # Expire all objects to ensure fresh reads after commit
     db.expire_all()
+    if "require_plate_clear" in update_data:
+        from backend.app.services.wled import wled_manager
+
+        wled_manager.require_plate_clear = bool(update_data["require_plate_clear"])
 
     # Reconfigure MQTT relay if any MQTT settings changed
     if mqtt_updated:
@@ -494,6 +498,9 @@ async def reset_settings(
         await db.delete(setting)
 
     await db.commit()
+    from backend.app.services.wled import wled_manager
+
+    wled_manager.require_plate_clear = False
 
     return DEFAULT_SETTINGS
 
@@ -1472,7 +1479,6 @@ async def restore_backup(
     Replaces the database and all data directories from the backup ZIP.
     Requires a restart after restore.
     """
-    import shutil
     import tempfile
 
     from fastapi import HTTPException
@@ -1493,25 +1499,14 @@ async def restore_backup(
         if not file.filename or not file.filename.endswith(".zip"):
             raise HTTPException(400, "Invalid backup file: must be a .zip file")
 
+        # Entpacken läuft im Thread: ein großes Archiv würde sonst jede Seite,
+        # jedes Live-Update und jede Druckernachricht minutenlang anhalten.
         try:
-            with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
-                for name in zf.namelist():
-                    # Reject path-traversal payloads: any entry whose resolved
-                    # path escapes temp_path would allow writing arbitrary files
-                    # on the host (ZipSlip / CVE-2006-5456).
-                    dest = (
-                        temp_path / name
-                    ).resolve()  # SEC-PATH-OK: is_relative_to containment check below before extractall
-                    # is_relative_to (Python 3.9+) covers both relative
-                    # path-traversal (../etc/passwd) and absolute-path overrides
-                    # (/etc/passwd) — str.startswith was vulnerable to
-                    # prefix-collision attacks (e.g. /tmp/abc_evil/file passing
-                    # a /tmp/abc prefix check).
-                    if not dest.is_relative_to(temp_path.resolve()):
-                        raise HTTPException(400, f"Invalid backup: unsafe path in ZIP: {name!r}")
-                zf.extractall(temp_path)
+            await asyncio.to_thread(_extract_backup_zip, content, temp_path)
         except zipfile.BadZipFile:
             raise HTTPException(400, "Invalid backup file: not a valid ZIP")
+        except _UnsafeBackupPath as exc:
+            raise HTTPException(400, f"Invalid backup: unsafe path in ZIP: {exc.name!r}") from exc
 
         # 2. Validate backup
         backup_db = temp_path / "bambuddy.db"
@@ -1543,8 +1538,6 @@ async def restore_backup(
                 raise HTTPException(400, f"Invalid backup: bambuddy.db is not readable ({exc})") from exc
 
         try:
-            import asyncio
-
             # 3. Stop virtual printer if running (releases file locks)
             try:
                 if virtual_printer_manager.is_enabled:
@@ -1658,17 +1651,7 @@ async def restore_backup(
                 # own WAL — so concurrent open sessions see their own
                 # snapshot until they close (transaction isolation) but
                 # can't corrupt the restored state.
-                import sqlite3
-
-                src_conn = sqlite3.connect(str(backup_db))
-                try:
-                    dst_conn = sqlite3.connect(str(db_path))
-                    try:
-                        src_conn.backup(dst_conn)
-                    finally:
-                        dst_conn.close()
-                finally:
-                    src_conn.close()
+                await asyncio.to_thread(_sqlite_online_restore, backup_db, db_path)
             else:
                 # Import SQLite backup into PostgreSQL
                 logger.info("Importing SQLite backup into PostgreSQL...")
@@ -1684,36 +1667,7 @@ async def restore_backup(
                 ("projects", base_dir / "projects"),
             ]
 
-            skipped_dirs = []
-            for name, dest_dir in dirs_to_restore:
-                src_dir = (
-                    temp_path / name
-                )  # SEC-PATH-OK: name iterates the dirs_to_restore tuple of constant strings ("archive", "virtual_printer", ...)
-                if src_dir.exists():
-                    logger.info("Restoring %s directory...", name)
-                    try:
-                        # Clear destination contents (not the dir itself - may be Docker mount)
-                        if dest_dir.exists():
-                            for item in dest_dir.iterdir():
-                                try:
-                                    if item.is_dir():
-                                        shutil.rmtree(item)
-                                    else:
-                                        item.unlink()
-                                except OSError as e:
-                                    logger.warning("Could not delete %s: %s", item, e)
-                        else:
-                            dest_dir.mkdir(parents=True, exist_ok=True)
-                        # Copy contents from backup
-                        for item in src_dir.iterdir():
-                            dest_item = dest_dir / item.name
-                            if item.is_dir():
-                                shutil.copytree(item, dest_item)
-                            else:
-                                shutil.copy2(item, dest_item)
-                    except OSError as e:
-                        logger.warning("Could not restore %s directory: %s", name, e)
-                        skipped_dirs.append(name)
+            skipped_dirs = await asyncio.to_thread(_restore_data_dirs, temp_path, dirs_to_restore)
 
             # 7. Reset the encryption singleton so the migration that runs
             # inside init_db() picks up the restored key file (if a new one
@@ -2013,3 +1967,71 @@ async def get_mqtt_status(
     from backend.app.services.mqtt_relay import mqtt_relay
 
     return mqtt_relay.get_status()
+
+
+class _UnsafeBackupPath(Exception):
+    def __init__(self, name: str):
+        super().__init__(name)
+        self.name = name
+
+
+def _extract_backup_zip(content: bytes, temp_path: Path) -> None:
+    """Prüft jeden Eintrag auf Pfad-Ausbruch (ZipSlip) und entpackt dann. Blockierend, im Thread aufrufen."""
+    with zipfile.ZipFile(io.BytesIO(content), "r") as zf:
+        root = temp_path.resolve()
+        for name in zf.namelist():
+            # is_relative_to deckt ../-Ausbrüche und absolute Pfade ab; str.startswith
+            # wäre für Präfix-Kollisionen (/tmp/abc_evil vs. /tmp/abc) anfällig.
+            dest = (temp_path / name).resolve()  # SEC-PATH-OK: is_relative_to containment check below
+            if not dest.is_relative_to(root):
+                raise _UnsafeBackupPath(name)
+        zf.extractall(temp_path)
+
+
+def _sqlite_online_restore(backup_db: Path, db_path: Path) -> None:
+    """Kopiert die Backup-DB seitenweise über die SQLite-Backup-API (WAL-sicher, siehe #1211/#668)."""
+    import sqlite3
+
+    src_conn = sqlite3.connect(str(backup_db))
+    try:
+        dst_conn = sqlite3.connect(str(db_path))
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+    finally:
+        src_conn.close()
+
+
+def _restore_data_dirs(temp_path: Path, dirs_to_restore: list[tuple[str, Path]]) -> list[str]:
+    """Leert die Zielordner (nicht die Ordner selbst, Docker-Mounts) und kopiert die Backup-Inhalte hinein."""
+    import shutil
+
+    skipped: list[str] = []
+    for name, dest_dir in dirs_to_restore:
+        src_dir = temp_path / name  # SEC-PATH-OK: name comes from the constant dirs_to_restore tuple
+        if not src_dir.exists():
+            continue
+        logger.info("Restoring %s directory...", name)
+        try:
+            if dest_dir.exists():
+                for item in dest_dir.iterdir():
+                    try:
+                        if item.is_dir():
+                            shutil.rmtree(item)
+                        else:
+                            item.unlink()
+                    except OSError as e:
+                        logger.warning("Could not delete %s: %s", item, e)
+            else:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+            for item in src_dir.iterdir():
+                dest_item = dest_dir / item.name
+                if item.is_dir():
+                    shutil.copytree(item, dest_item)
+                else:
+                    shutil.copy2(item, dest_item)
+        except OSError as e:
+            logger.warning("Could not restore %s directory: %s", name, e)
+            skipped.append(name)
+    return skipped

@@ -184,13 +184,18 @@ class LayerInspectionService:
                     state_val = getattr(client.state, "state", None)
                     if state_val == "RUNNING" and hasattr(client, "pause_print"):
                         try:
-                            await client.pause_print()
-                            action_taken = "paused"
-                            logger.warning(
-                                "[Schichtanalyse] Spaghetti-Fehldruck an Drucker %s bestätigt (%dx in Folge) — Druck automatisch pausiert!",
-                                printer_id,
-                                consecutive,
-                            )
+                            if client.pause_print():
+                                action_taken = "paused"
+                                logger.warning(
+                                    "[Schichtanalyse] Spaghetti-Fehldruck an Drucker %s bestätigt (%dx in Folge) — Druck automatisch pausiert!",
+                                    printer_id,
+                                    consecutive,
+                                )
+                            else:
+                                logger.error(
+                                    "[Schichtanalyse] Pause-Befehl an Drucker %s nicht gesendet (Drucker nicht verbunden?)",
+                                    printer_id,
+                                )
                         except Exception as p_exc:  # noqa: BLE001
                             logger.error("[Schichtanalyse] Automatisches Pausieren fehlgeschlagen: %s", p_exc)
 

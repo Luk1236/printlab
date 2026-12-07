@@ -91,7 +91,7 @@ def test_webauthn_register_login_and_replay_protection(tmp_path):
         "utf-8"
     )
     client_b64 = webauthn_service.b64url_encode(client_bytes)
-    auth_data = hashlib.sha256(rp_id.encode("utf-8")).digest() + b"\x01" + struct.pack(">I", 1)
+    auth_data = hashlib.sha256(rp_id.encode("utf-8")).digest() + b"\x05" + struct.pack(">I", 1)
     signature = priv.sign(auth_data + hashlib.sha256(client_bytes).digest(), ec.ECDSA(hashes.SHA256()))
 
     uid = webauthn_service.verify_authentication(
@@ -122,3 +122,103 @@ def test_webauthn_register_login_and_replay_protection(tmp_path):
 
     assert webauthn_service.delete_user_passkey(7, cred_id, store_file=store) is True
     assert webauthn_service.list_user_passkeys(7, store_file=store) == []
+
+
+def _register(store, user_id, cred_id, priv, origin="https://printlab.local", rp_id="printlab.local"):
+    spki = priv.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    opts = webauthn_service.create_registration_options(user_id=user_id, username="u", rp_id=rp_id, store_file=store)
+    client = webauthn_service.b64url_encode(
+        json.dumps({"type": "webauthn.create", "challenge": opts["challenge"], "origin": origin}).encode("utf-8")
+    )
+    return webauthn_service.verify_registration(
+        user_id=user_id,
+        credential_id=cred_id,
+        client_data_json_b64=client,
+        public_key_spki_b64=webauthn_service.b64url_encode(spki),
+        expected_origin=origin,
+        store_file=store,
+    )
+
+
+def _assertion(store, priv, flags, user_id=None, rp_id="printlab.local", origin="https://printlab.local"):
+    opts = webauthn_service.create_authentication_options(rp_id=rp_id, user_id=user_id, store_file=store)
+    client_bytes = json.dumps({"type": "webauthn.get", "challenge": opts["challenge"], "origin": origin}).encode(
+        "utf-8"
+    )
+    auth_data = hashlib.sha256(rp_id.encode("utf-8")).digest() + bytes([flags]) + struct.pack(">I", 1)
+    sig = priv.sign(auth_data + hashlib.sha256(client_bytes).digest(), ec.ECDSA(hashes.SHA256()))
+    return (
+        webauthn_service.b64url_encode(auth_data),
+        webauthn_service.b64url_encode(client_bytes),
+        webauthn_service.b64url_encode(sig),
+    )
+
+
+def test_login_requires_user_verification(tmp_path):
+    store = tmp_path / "passkeys.json"
+    priv = ec.generate_private_key(ec.SECP256R1())
+    cred = webauthn_service.b64url_encode(b"cred-uv")
+    _register(store, 1, cred, priv)
+    auth_data, client, sig = _assertion(store, priv, flags=0x01)
+    with pytest.raises(ValueError, match="verify the user"):
+        webauthn_service.verify_authentication(
+            credential_id=cred,
+            authenticator_data_b64=auth_data,
+            client_data_json_b64=client,
+            signature_b64=sig,
+            expected_origin="https://printlab.local",
+            store_file=store,
+        )
+
+
+def test_origin_is_mandatory(tmp_path):
+    store = tmp_path / "passkeys.json"
+    priv = ec.generate_private_key(ec.SECP256R1())
+    with pytest.raises(ValueError, match="origin"):
+        spki = priv.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        opts = webauthn_service.create_registration_options(
+            user_id=1, username="u", rp_id="printlab.local", store_file=store
+        )
+        client = webauthn_service.b64url_encode(
+            json.dumps({"type": "webauthn.create", "challenge": opts["challenge"], "origin": "https://x"}).encode()
+        )
+        webauthn_service.verify_registration(
+            user_id=1,
+            credential_id="c",
+            client_data_json_b64=client,
+            public_key_spki_b64=webauthn_service.b64url_encode(spki),
+            expected_origin=None,
+            store_file=store,
+        )
+
+
+def test_cannot_take_over_credential_of_other_user(tmp_path):
+    store = tmp_path / "passkeys.json"
+    priv = ec.generate_private_key(ec.SECP256R1())
+    cred = webauthn_service.b64url_encode(b"cred-shared")
+    _register(store, 1, cred, priv)
+    with pytest.raises(ValueError, match="another user"):
+        _register(store, 2, cred, ec.generate_private_key(ec.SECP256R1()))
+    assert len(webauthn_service.list_user_passkeys(1, store_file=store)) == 1
+
+
+def test_login_challenge_bound_to_requested_user(tmp_path):
+    store = tmp_path / "passkeys.json"
+    priv = ec.generate_private_key(ec.SECP256R1())
+    cred = webauthn_service.b64url_encode(b"cred-user-1")
+    _register(store, 1, cred, priv)
+    auth_data, client, sig = _assertion(store, priv, flags=0x05, user_id=2)
+    with pytest.raises(ValueError, match="does not belong"):
+        webauthn_service.verify_authentication(
+            credential_id=cred,
+            authenticator_data_b64=auth_data,
+            client_data_json_b64=client,
+            signature_b64=sig,
+            expected_origin="https://printlab.local",
+            store_file=store,
+        )

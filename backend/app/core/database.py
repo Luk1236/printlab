@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import logging
 
 from sqlalchemy import event
@@ -10,6 +11,49 @@ from backend.app.core.config import settings
 from backend.app.core.db_dialect import is_sqlite
 
 logger = logging.getLogger(__name__)
+
+
+def _make_aiosqlite_stop_idempotent() -> None:
+    """Make aiosqlite's ``Connection.stop()`` safe to call twice (#3515).
+
+    aiosqlite 0.22.1 queues a stop request for the connection's worker thread
+    on every call, and the thread exits at the first. A second call's future
+    is then never resolved, and whoever awaits it waits forever. SQLAlchemy
+    reaches this on a cancelled read: it discards the connection, and when
+    that close is cancelled in turn it calls ``stop()`` while the close is
+    still running. The close never ends, its session's exit waits on it, a
+    pooled connection is lost, and in a camera stream the cancelled wait spun
+    one CPU core at 100%.
+
+    Upstream: omnilib/aiosqlite#403, fix in #404. Once a release has it, this
+    stays harmless (a second call returns the first call's future either way)
+    and can go.
+
+    aiosqlite before 0.22.1 has no ``stop()``, and SQLAlchemy then never calls
+    one, so there is nothing to fix.
+    """
+    try:
+        from aiosqlite.core import Connection
+    except ImportError:  # PostgreSQL-only environment
+        return
+    original = getattr(Connection, "stop", None)
+    if original is None or getattr(original, "_bambuddy_idempotent", False):
+        return
+
+    @functools.wraps(original)
+    def stop(self):
+        try:
+            return self.__dict__["_bambuddy_stop_future"]
+        except KeyError:
+            future = original(self)
+            self.__dict__["_bambuddy_stop_future"] = future
+            return future
+
+    stop._bambuddy_idempotent = True  # type: ignore[attr-defined]
+    Connection.stop = stop
+
+
+_make_aiosqlite_stop_idempotent()
 
 
 def _set_sqlite_pragmas(dbapi_conn, connection_record):
@@ -119,6 +163,9 @@ def _create_engine():
     eng = create_async_engine(
         settings.database_url,
         echo=settings.debug,
+        # The debug SQL echo shows statements, never their values: those
+        # include every secret saved and every password hash.
+        hide_parameters=True,
         **kwargs,
     )
     if is_sqlite():
@@ -283,8 +330,8 @@ async def get_db() -> AsyncSession:
                 pass
 
 
-async def init_db():
-    # Import models to register them with SQLAlchemy
+def import_all_models() -> None:
+    """Registriert alle Modelle auf ``Base.metadata`` (für ``init_db`` und Alembic)."""
     from backend.app.models import (  # noqa: F401
         active_print_session,
         active_print_spoolman,
@@ -303,6 +350,7 @@ async def init_db():
         finance,
         github_backup,
         group,
+        hms_notified_fault,
         kprofile_note,
         library,
         local_preset,
@@ -347,15 +395,14 @@ async def init_db():
         virtual_printer,
     )
 
+
+async def init_db():
+    import_all_models()
+
+    from backend.app.core.schema_upgrade import migrate_schema
+
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-        # Run migrations for new columns (SQLite doesn't auto-add columns)
-        await run_migrations(conn)
-
-        from backend.app.core.schema_migrations import apply_pending_migrations
-
-        await apply_pending_migrations(conn)
+        await migrate_schema(conn)
 
     # Re-encrypt any legacy plaintext OIDC client_secret / TOTP secret rows
     # that exist from before the encryption key was configured.

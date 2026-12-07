@@ -3,6 +3,21 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.2.0 (07.12.2026) — Wartungsprotokoll, WLED, Any-model-Verteilung, Etikettendrucker, Alembic & Sicherheits-Härtung
+
+- **Wartungsprotokoll** ([`maintenance.py`](backend/app/api/routes/maintenance.py), [`MaintenanceLogModal.tsx`](frontend/src/components/MaintenanceLogModal.tsx)): Jede erledigte Wartung landet mit Zeitpunkt, Person und optionalem Kommentar im Protokoll; Export als CSV je Drucker oder für alle, Aufräumen nach Alter oder Drucker. Bestehende Wartungsdaten werden beim Update übernommen.
+- **WLED-Lichtsteuerung** ([`wled.py`](backend/app/services/wled.py), [`WLEDSettings.tsx`](frontend/src/components/WLEDSettings.tsx)): Neuer Einstellungs-Tab „WLED“: je Drucker einem Zustand (druckt, fertig, Fehler, Platte räumen …) ein WLED-Preset zuordnen, Verbindung und Preset direkt testen.
+- **Any-model-Aufträge verteilen sich gezielter**: nur an Drucker mit passender Düse, Reihenfolge wählbar, und der Aufwecker nimmt den Drucker mit den wenigsten Druckstunden.
+- **Etikettendrucker und Live-Barcode-Scanner** für Spulen und Inventar; Spulen behalten beim CSV-Umzug ihre IDs.
+- **MQTT-Relay** meldet Tür, Extruder, Filamente und HMS und setzt einen Last Will am Broker.
+- **Datenbank:** Alembic ist jetzt der einzige Migrationsweg.
+- **Fehlerbehebungen:**
+  - Die Auto-Pause der Schichtanalyse und der Erste-Schicht-Prüfung meldete „Automatisches Pausieren fehlgeschlagen“, obwohl pausiert wurde ([`layer_inspection.py`](backend/app/services/layer_inspection.py)).
+  - Ein virtueller Drucker mit fester Bind-IP startet nach dem Booten von selbst, sobald WLAN/DHCP die Adresse vergeben hat ([`bind_wait.py`](backend/app/services/virtual_printer/bind_wait.py)).
+  - Drucker, die sich neu verbinden, hängen nicht mehr im Upload-Backoff; Spulen-Zuordnungen überstehen einen Reconnect mitten im Druck; lange Uploads warten auf die vollständige Datei.
+  - HMS-Meldungen kommen nach einem Neustart nicht erneut; ein Druck, der vor der ersten Schicht endet, bucht kein Filament ab; eine abgebrochene Kamera-Ansicht blockiert keinen CPU-Kern mehr.
+- **Sicherheit & Robustheit:** Passkeys, Tracking-Secret und Backup-Wiederherstellung gehärtet; Downloads mit Prüfsumme; Rolle folgt der Gruppe „Administrators“; Deploy-Vorlagen (Proxmox, TrueNAS, Unraid, systemd) verlangen eine Anmeldung; Hintergrund-Tasks werden beim Beenden sauber abgebrochen.
+
 ## v2.1.0 (05.12.2026) — Start-G-Code-Treue, Bundle-Diät, Modulare Architektur, WebAuthn/Passkeys, ZUGFeRD PDF/A-3b, WebRTC & Playwright-E2E
 
 - **Slicer- & Start-G-Code-Zuverlässigkeit (BBL-Vererbung, Priming & Düsen-Zuordnung)**:

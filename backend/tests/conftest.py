@@ -285,6 +285,7 @@ async def test_engine():
         external_link,
         filament,
         group,
+        hms_notified_fault,  # noqa: F401
         kprofile_note,
         maintenance,
         notification,

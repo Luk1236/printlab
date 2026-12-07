@@ -29,6 +29,30 @@ def printer_usage_seconds(runtime_seconds: int | None, print_hours_offset: float
     return float(runtime_seconds or 0) + float(print_hours_offset or 0.0) * 3600.0
 
 
+MODEL_DISPATCH_ORDERS = ("fewest_hours", "most_hours", "least_recently_used", "priority")
+
+
+def order_printers(printers: list, order: str, last_finished: dict[int, datetime] | None = None) -> list:
+    """Reihenfolge, in der ein Any-model-Auftrag die möglichen Drucker nimmt (#2915).
+
+    ``fewest_hours`` (Standard, auch für jeden unbekannten Wert): geringste Betriebszeit zuerst. ``most_hours``: die
+    meistgenutzten zuerst. ``least_recently_used``: der am längsten nicht mehr fertig gewordene, einer ohne Druck
+    zuerst. ``priority``: ``dispatch_priority`` aufsteigend, ohne Wert zuletzt. Gleichstand immer nach ID.
+    """
+
+    def hours(p) -> float:
+        return printer_usage_seconds(p.runtime_seconds, p.print_hours_offset)
+
+    if order == "most_hours":
+        return sorted(printers, key=lambda p: (-hours(p), p.id))
+    if order == "least_recently_used":
+        finished = last_finished or {}
+        return sorted(printers, key=lambda p: (finished.get(p.id, datetime.min), p.id))
+    if order == "priority":
+        return sorted(printers, key=lambda p: (p.dispatch_priority is None, p.dispatch_priority or 0, p.id))
+    return sorted(printers, key=lambda p: (hours(p), p.id))
+
+
 def due_warning(
     due_at: datetime | None,
     status: str | None,

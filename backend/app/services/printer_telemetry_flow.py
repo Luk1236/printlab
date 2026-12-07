@@ -85,12 +85,17 @@ async def on_layer_change(printer_id: int, layer_num: int):
                             # einmalig je Druck (observe markiert ihn als geprüft).
                             if first_layer_service.pause_on_warning(printer_id) and fl_client.state.state == "RUNNING":
                                 try:
-                                    await fl_client.pause_print()
-                                    warning["paused"] = True
-                                    logger.warning(
-                                        "Erste Schicht auffällig (Drucker %s) — Druck pausiert.",
-                                        printer_id,
-                                    )
+                                    if fl_client.pause_print():
+                                        warning["paused"] = True
+                                        logger.warning(
+                                            "Erste Schicht auffällig (Drucker %s) — Druck pausiert.",
+                                            printer_id,
+                                        )
+                                    else:
+                                        logger.warning(
+                                            "Erste Schicht auffällig (Drucker %s) — Pause-Befehl nicht gesendet.",
+                                            printer_id,
+                                        )
                                 except Exception as pause_exc:  # noqa: BLE001
                                     logger.warning("Pause nach Erste-Schicht-Warnung fehlgeschlagen: %s", pause_exc)
                             await notification_service.on_ai_failure_detection(

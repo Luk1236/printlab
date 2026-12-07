@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import cv2
 import numpy as np
@@ -119,7 +119,7 @@ async def test_observe_failure_and_auto_pause(service, monkeypatch):
     mock_client = MagicMock()
     mock_client.state = MagicMock()
     mock_client.state.state = "RUNNING"
-    mock_client.pause_print = AsyncMock()
+    mock_client.pause_print = MagicMock(return_value=True)
 
     mock_db = MagicMock()
 
@@ -149,6 +149,37 @@ async def test_observe_failure_and_auto_pause(service, monkeypatch):
     assert res2 is not None
     assert res2["analysis"]["is_failure"]
     assert res2["history_item"]["action_taken"] == "paused"
+    assert mock_client.pause_print.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_auto_pause_not_sent_stays_alert(service):
+    """pause_print() ist synchron und meldet False, wenn der Befehl nicht rausging: dann nicht als pausiert verbuchen."""
+    service.configure(
+        1,
+        {
+            "enabled": True,
+            "layer_interval": 1,
+            "min_layer": 1,
+            "consecutive_alerts": 1,
+            "auto_pause": True,
+            "save_debug_snapshots": False,
+        },
+    )
+    mock_client = MagicMock()
+    mock_client.state.state = "RUNNING"
+    mock_client.pause_print = MagicMock(return_value=False)
+
+    res = await service.observe(
+        printer_id=1,
+        printer_name="Bambu X1C",
+        layer_num=3,
+        image_data=_make_dummy_spaghetti_image(),
+        client=mock_client,
+        db=MagicMock(),
+    )
+    assert res is not None
+    assert res["history_item"]["action_taken"] == "alert"
     assert mock_client.pause_print.call_count == 1
 
 

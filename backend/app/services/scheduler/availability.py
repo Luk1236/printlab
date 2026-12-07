@@ -17,11 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.smart_plug import SmartPlug
-from backend.app.services.queue_priority import printer_usage_seconds
+from backend.app.services.queue_priority import MODEL_DISPATCH_ORDERS, order_printers
 from backend.app.services.scheduler.filament import (
     _filament_constraints,
     _ModelCandidate,
 )
+from backend.app.services.scheduler.nozzles import _wrong_nozzle_label
 from backend.app.services.smart_plug_manager import smart_plug_manager
 from backend.app.utils.printer_models import normalize_printer_model
 
@@ -63,12 +64,33 @@ class AvailabilityMixin:
         if target_location:
             query = query.where(Printer.location == target_location)
         result = await db.execute(query)
-        # PrintLab: gleichmäßig auslasten. Der Drucker mit der geringsten Betriebszeit kommt zuerst dran, denn der
-        # Planer nimmt bei gleicher Eignung den ersten freien (und der Aufwecker den ersten ausgeschalteten).
-        return sorted(
-            result.scalars().all(),
-            key=lambda p: (printer_usage_seconds(p.runtime_seconds, p.print_hours_offset), p.id),
+        printers = list(result.scalars().all())
+        # Der Planer nimmt bei gleicher Eignung den ersten freien, der Aufwecker den ersten ausgeschalteten: die
+        # Reihenfolge hier entscheidet beides (#2915, Standard geringste Betriebszeit #3480).
+        order = await self._get_model_dispatch_order(db)
+        last_finished = None
+        if order == "least_recently_used" and printers:
+            last_finished = await self._last_finished_by_printer(db, [p.id for p in printers])
+        return order_printers(printers, order, last_finished)
+
+    async def _get_model_dispatch_order(self, db: AsyncSession) -> str:
+        from backend.app.models.settings import Settings
+
+        setting = (
+            await db.execute(select(Settings).where(Settings.key == "model_dispatch_order"))
+        ).scalar_one_or_none()
+        value = setting.value if setting else ""
+        return value if value in MODEL_DISPATCH_ORDERS else "fewest_hours"
+
+    async def _last_finished_by_printer(self, db: AsyncSession, printer_ids: list[int]) -> dict:
+        from backend.app.models.print_log import PrintLogEntry
+
+        result = await db.execute(
+            select(PrintLogEntry.printer_id, func.max(PrintLogEntry.completed_at))
+            .where(PrintLogEntry.printer_id.in_(printer_ids), PrintLogEntry.completed_at.is_not(None))
+            .group_by(PrintLogEntry.printer_id)
         )
+        return {pid: finished for pid, finished in result.all() if pid is not None and finished is not None}
 
     async def _wakeable_printer_ids(self, db: AsyncSession) -> set[int]:
         """Printer IDs that at least one enabled ``auto_on`` plug can power on.
@@ -141,7 +163,8 @@ class AvailabilityMixin:
                 continue
             required_types, filament_overrides = _filament_constraints(candidate)
             printers = await self._printers_for_model(db, candidate.target_model, target_location)
-            for printer in sorted(printers, key=lambda p: p.id):
+            # Geringste Betriebszeit zuerst, wie der Planer auswählt (#3480).
+            for printer in printers:
                 if printer.id in exclude_ids or printer.id not in wakeable_ids:
                     continue
                 if _rt().printer_manager.is_connected(printer.id):
@@ -161,6 +184,21 @@ class AvailabilityMixin:
                         "Not powering on printer %s for a %s job: it is awaiting plate-clear acknowledgment",
                         printer.id,
                         candidate.target_model,
+                    )
+                    continue
+
+                # #3536: der Matcher lehnt einen Drucker mit unpassender Düse ab; ihn zu wecken kostet nur den einen
+                # Weckvorgang dieses Durchlaufs. Ein ausgeschalteter Drucker behält seinen letzten Status, die Düse ist
+                # also lesbar. Ohne Status oder Düsenangabe gilt "passt", er wird wie bisher geweckt.
+                label = _wrong_nozzle_label(
+                    printer.name, _rt().printer_manager.get_status(printer.id), candidate.sliced_nozzle
+                )
+                if label:
+                    logger.info(
+                        "Not powering on printer %s for a %s job: its nozzle cannot print the file (%s)",
+                        printer.id,
+                        candidate.target_model,
+                        label,
                     )
                     continue
 
@@ -216,6 +254,7 @@ class AvailabilityMixin:
         filament_overrides: list[dict] | None = None,
         require_plate_clear: bool = True,
         wakeable_ids: set[int] | None = None,
+        sliced_nozzle: float | None = None,
     ) -> tuple[int | None, str | None]:
         """Find an idle, connected printer matching the model with compatible filaments.
 
@@ -233,6 +272,8 @@ class AvailabilityMixin:
             wakeable_ids: Printers a smart plug can power on (#2786). Only changes how an
                           offline printer is worded: one PrintLab will switch on reads
                           differently from one the user has to go and switch on themselves.
+            sliced_nozzle: Nozzle diameter the file was sliced for (#3536). A printer without that
+                           nozzle is passed over; None (unknown) passes every printer, as before.
 
         Returns:
             Tuple of (printer_id, waiting_reason):
@@ -255,9 +296,19 @@ class AvailabilityMixin:
         printers_offline = []
         printers_offline_no_plug = []
         printers_missing_filament: list[tuple[str, list[str]]] = []
+        printers_wrong_nozzle: list[str] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
 
         for printer in printers:
+            # #3536: vorher ging eine 0,6-mm-Datei an einen 0,4-mm-Drucker und scheiterte erst in _start_print.
+            # Zuerst geprüft: ein beschäftigter, ausgeschlossener oder ausgeschalteter Drucker mit falscher Düse darf
+            # nicht als "Busy"/"Offline" erscheinen, sonst wartet der Auftrag still für immer.
+            wrong_nozzle = _wrong_nozzle_label(
+                printer.name, _rt().printer_manager.get_status(printer.id), sliced_nozzle
+            )
+            if wrong_nozzle:
+                printers_wrong_nozzle.append(wrong_nozzle)
+                continue
             if printer.id in exclude_ids:
                 # Printer is already claimed by another job in this scheduling run.
                 # For force-color jobs, still check if the color would match — if not,
@@ -363,6 +414,16 @@ class AvailabilityMixin:
         if candidates:
             candidates.sort(key=lambda c: c[1], reverse=True)
             return candidates[0][0], None
+
+        # #3536: steht sonst nichts im Weg, ist die Düse der ganze Grund. Wartet noch etwas anderes, bleiben die
+        # unpassenden Drucker draußen, damit dieser Grund (etwa "Busy") nicht untergeht.
+        if printers_wrong_nozzle and not (
+            printers_busy or printers_offline or printers_offline_no_plug or printers_missing_filament
+        ):
+            return None, (
+                f"No {normalized_model}{location_suffix} has a {sliced_nozzle:g}mm nozzle: "
+                f"{', '.join(printers_wrong_nozzle)}"
+            )
 
         # Build waiting reason from what we found
         reasons = []
@@ -613,7 +674,7 @@ class AvailabilityMixin:
                     db=db,
                 )
             except Exception as e:
-                logger.debug("filament_short notification failed for item %s: %s", item.id, e)
+                logger.warning("filament_short notification failed for item %s: %s", item.id, e, exc_info=True)
             return True
 
         # No deficit — clear any stale flag from a previous tick.

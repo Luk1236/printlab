@@ -132,6 +132,30 @@ def get_onnx_model_catalog() -> list[dict[str, Any]]:
     return [dict(entry) for entry in ONNX_MODEL_CATALOG]
 
 
+async def _assert_host_resolves_public(url: str) -> None:
+    """Löst den Hostnamen auf und lehnt interne Ziele ab (LAN, Loopback, Link-Local, Metadaten-Dienste).
+
+    Ergänzt die reine URL-Prüfung, die Hostnamen bewusst nicht auflöst: ein öffentlicher Name,
+    der auf eine interne Adresse zeigt, soll keinen Download aus dem LAN auslösen.
+    """
+    import asyncio
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    host = urlparse(url).hostname or ""
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError(f"Host {host!r} ist nicht auflösbar.") from exc
+    for info in infos:
+        addr = ipaddress.ip_address(info[4][0].split("%", 1)[0])
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+            addr = addr.ipv4_mapped
+        if not addr.is_global:
+            raise ValueError(f"Host {host!r} zeigt auf eine interne Adresse; Download abgelehnt.")
+
+
 async def install_onnx_model_from_url(
     url: str,
     *,
@@ -139,7 +163,10 @@ async def install_onnx_model_from_url(
     target_path: Path | None = None,
     transport: Any | None = None,
 ) -> dict[str, Any]:
-    """Lädt ein ONNX-Modell über eine geprüfte HTTPS-URL, verifiziert optional SHA-256 und aktiviert es."""
+    """Lädt ein ONNX-Modell über eine geprüfte HTTPS-URL, verifiziert SHA-256 (Pflicht) und aktiviert es.
+
+    Ohne Prüfsumme würde ungeprüfter Code aus dem Netz in onnxruntime geladen.
+    """
     import hashlib
 
     import httpx
@@ -149,7 +176,11 @@ async def install_onnx_model_from_url(
     clean_url = str(url or "").strip()
     assert_safe_public_https_url(clean_url)
     clean_sha = (expected_sha256 or "").strip().lower()
-    if clean_sha and (len(clean_sha) != 64 or any(c not in "0123456789abcdef" for c in clean_sha)):
+    if not clean_sha:
+        raise ValueError("SHA-256-Prüfsumme ist Pflicht (64 Hex-Zeichen), damit nur das erwartete Modell geladen wird.")
+    if transport is None:
+        await _assert_host_resolves_public(clean_url)
+    if len(clean_sha) != 64 or any(c not in "0123456789abcdef" for c in clean_sha):
         raise ValueError("Ungültige SHA-256 Prüfsumme (64 Hex-Zeichen erwartet).")
 
     buf = bytearray()
@@ -169,7 +200,7 @@ async def install_onnx_model_from_url(
         raise ValueError("Die heruntergeladene Datei ist leer.")
 
     actual_sha = hashlib.sha256(model_bytes).hexdigest()
-    if clean_sha and actual_sha != clean_sha:
+    if actual_sha != clean_sha:
         raise ValueError(f"SHA-256 stimmt nicht überein (erwartet {clean_sha[:12]}…, erhalten {actual_sha[:12]}…).")
 
     status = save_onnx_model(model_bytes, target_path=target_path)

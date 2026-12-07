@@ -29,6 +29,8 @@ interface ConfirmModalProps {
   // used for opt-in checkboxes (e.g. the "Also remove from statistics"
   // toggle in the archive delete confirmation, #1343).
   children?: ReactNode;
+  // Bei false schließen weder Klick daneben noch Escape, nur die Knöpfe: für einen Dialog mit getipptem Text.
+  dismissible?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -46,6 +48,7 @@ export function ConfirmModal({
   loadingText,
   confirmDisabled = false,
   children,
+  dismissible = true,
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
@@ -56,7 +59,7 @@ export function ConfirmModal({
 
   const { containerRef } = useFocusTrap<HTMLDivElement>({
     isOpen: true,
-    onClose: isLoading ? undefined : onCancel,
+    onClose: isLoading || !dismissible ? undefined : onCancel,
   });
 
   const variantStyles = {
@@ -79,7 +82,7 @@ export function ConfirmModal({
   return (
     <div
       className={`fixed inset-0 bg-black/50 flex items-center justify-center p-4 ${overlayZIndex ?? 'z-50'}`}
-      onClick={isLoading ? undefined : onCancel}
+      onClick={isLoading || !dismissible ? undefined : onCancel}
     >
       <div
         ref={containerRef}

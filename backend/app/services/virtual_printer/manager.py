@@ -21,6 +21,7 @@ from backend.app.models.virtual_printer import (
     normalize_vp_mode,
 )
 from backend.app.services.virtual_printer.bind_server import BindServer
+from backend.app.services.virtual_printer.bind_wait import bind_ip_available, wait_for_bind_ips
 from backend.app.services.virtual_printer.certificate import CertificateService
 from backend.app.services.virtual_printer.ftp_server import VirtualPrinterFTPServer, compute_passive_port_slice
 from backend.app.services.virtual_printer.mqtt_bridge import MQTTBridge
@@ -1819,6 +1820,40 @@ class VirtualPrinterManager:
                 self._instances[vp.id] = instance
                 await instance.start_server()
                 logger.info("Started server-mode VP: %s on %s", instance.name, vp.bind_ip)
+
+    async def restart_when_bind_ips_ready(self, timeout: float = 180.0, interval: float = 3.0) -> list[int]:
+        """Startet VPs neu, deren bind_ip beim Start noch nicht am Gerät lag (Boot vor WLAN/DHCP).
+
+        Liefert die IDs der neu gestarteten VPs.
+        """
+        waiting = {
+            vp_id: inst.bind_ip
+            for vp_id, inst in self._instances.items()
+            if inst.bind_ip and not bind_ip_available(inst.bind_ip)
+        }
+        if not waiting:
+            return []
+        logger.warning(
+            "Virtual printer bind address(es) %s not on this device yet; waiting up to %.0fs",
+            sorted(set(waiting.values())),
+            timeout,
+        )
+        ready = await wait_for_bind_ips(set(waiting.values()), timeout=timeout, interval=interval)
+        restarted: list[int] = []
+        async with self._sync_lock:
+            for vp_id, ip in waiting.items():
+                inst = self._instances.get(vp_id)
+                if ip in ready and inst is not None and inst.bind_ip == ip:
+                    await self.remove_instance(vp_id)
+                    restarted.append(vp_id)
+            if restarted:
+                await self._sync_from_db_locked()
+        missing = sorted({ip for ip in waiting.values() if ip not in ready})
+        if missing:
+            logger.error("Virtual printer bind address(es) %s never appeared; check the VP's bind IP", missing)
+        if restarted:
+            logger.info("Restarted virtual printer(s) %s once their bind address was up", restarted)
+        return restarted
 
     async def remove_instance(self, vp_id: int) -> None:
         """Stop and remove a single VP instance."""

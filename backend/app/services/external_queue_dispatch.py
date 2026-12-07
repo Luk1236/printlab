@@ -105,7 +105,7 @@ async def dispatch_file_to_external_printer(
                 },
             )
         except Exception:
-            logger.debug("Lifecycle-Hook on_external_print_started konnte nicht gesendet werden", exc_info=True)
+            logger.warning("Lifecycle-Hook on_external_print_started konnte nicht gesendet werden", exc_info=True)
 
     return {
         "dispatched": bool(ok),

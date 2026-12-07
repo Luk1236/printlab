@@ -30,6 +30,7 @@ EnvironmentFile=-INSTALL_PATH/.env
 
 # Use virtual environment
 Environment="PATH=INSTALL_PATH/venv/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="PRINTLAB_REQUIRE_AUTH=1"
 
 # Server configuration
 # --loop asyncio is required: uvloop's SSL layer can silently truncate VP FTP

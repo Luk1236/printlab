@@ -1411,6 +1411,7 @@ async def _provision_ldap_user(db: AsyncSession, ldap_user, ldap_config) -> User
     if mapped_group_names:
         groups_result = await db.execute(select(Group).where(Group.name.in_(mapped_group_names)))
         new_user.groups = list(groups_result.scalars().all())
+    new_user.sync_role_to_groups()
 
     db.add(new_user)
     await db.flush()
@@ -1475,6 +1476,7 @@ async def _sync_ldap_user(db: AsyncSession, user: User, ldap_user, ldap_config) 
     new_group_ids = {g.id for g in new_groups}
     if current_group_ids != new_group_ids:
         user.groups = new_groups
+        user.sync_role_to_groups()
         changed = True
 
     if changed:

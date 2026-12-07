@@ -76,5 +76,36 @@ class MaintenanceHistory(Base):
     printer_maintenance: Mapped["PrinterMaintenance"] = relationship(back_populates="history")
 
 
+class MaintenanceLogEntry(Base):
+    """Eine Wartung, als Protokoll eines Druckers (#3557).
+
+    Anders als ``maintenance_history`` (die mit ihrer Druckeraufgabe geht) überlebt ein Eintrag Drucker, Aufgabe und
+    Benutzer: deren Namen stehen so drin, wie sie bei der Wartung hießen, und die Verweise werden beim Löschen auf
+    NULL gesetzt. Unter SQLite ohne Fremdschlüssel-Durchsetzung erledigen das die Löschpfade selbst.
+    """
+
+    __tablename__ = "maintenance_log_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    printer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("printers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    printer_name: Mapped[str] = mapped_column(String(255))
+    maintenance_type_id: Mapped[int | None] = mapped_column(
+        ForeignKey("maintenance_types.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    maintenance_type_name: Mapped[str] = mapped_column(String(100))
+    hours_at_maintenance: Mapped[float] = mapped_column(Float, default=0.0)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    performed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # NULL, wenn die Anmeldung aus ist oder ein API-Schlüssel zurückgesetzt hat.
+    performed_by_username: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    performed_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    # Die maintenance_history-Zeile derselben Wartung; NULL, sobald sie mit ihrer Aufgabe gelöscht ist.
+    history_id: Mapped[int | None] = mapped_column(
+        ForeignKey("maintenance_history.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+
 # Import at end to avoid circular imports
 from backend.app.models.printer import Printer  # noqa: E402

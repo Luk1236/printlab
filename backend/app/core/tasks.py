@@ -80,6 +80,25 @@ def _on_task_done(task: asyncio.Task[Any]) -> None:
         )
 
 
+async def cancel_background_tasks(timeout: float = 5.0) -> int:
+    """Bricht alle noch laufenden Hintergrund-Tasks beim Herunterfahren ab.
+
+    Ohne diesen Schritt laufen Tasks weiter, während die Datenbank schon geschlossen wird,
+    und enden mit Folgefehlern statt sauber. Gibt die Zahl der abgebrochenen Tasks zurück.
+    """
+    # Nur die Tasks dieses Loops: auf Tasks eines anderen (etwa eines schon
+    # geschlossenen) laesst sich hier weder warten noch sauber abbrechen.
+    loop = asyncio.get_running_loop()
+    pending = [t for t in _background_tasks if not t.done() and t.get_loop() is loop]
+    for task in pending:
+        task.cancel()
+    if pending:
+        _done, still_running = await asyncio.wait(pending, timeout=timeout)
+        for task in still_running:
+            logger.warning("Background task %r did not stop within %.1fs", task.get_name(), timeout)
+    return len(pending)
+
+
 def active_task_count() -> int:
     """Number of background tasks currently in flight. Used by tests."""
     return len(_background_tasks)

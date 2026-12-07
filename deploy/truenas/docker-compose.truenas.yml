@@ -9,6 +9,8 @@ services:
     environment:
       TZ: ${TZ:-Europe/Berlin}
       PORT: "8000"
+      # Anmeldung vorgeschrieben, bis /setup mit Administrator und Passwort abgeschlossen ist
+      PRINTLAB_REQUIRE_AUTH: "1"
       # Optional: PostgreSQL statt SQLite aktivieren
       # DATABASE_URL: postgresql+asyncpg://printlab:secret@postgres:5432/printlab
       # Optional: Verteiler Browser-/CLI-Slicer-Worker-Pool (Komma-separiert)

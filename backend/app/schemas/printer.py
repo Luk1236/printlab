@@ -2,6 +2,15 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from backend.app.schemas.wled import (  # noqa: F401
+    WLEDConfig,
+    WLEDConnectionInfo,
+    WLEDPreset,
+    WLEDPresetListRequest,
+    WLEDPresets,
+    WLEDPresetTestRequest,
+    WLEDStoredConfig,
+)
 from backend.app.utils.printer_models import supports_nozzle_flow_type
 
 
@@ -46,6 +55,9 @@ class PrinterCreate(PrinterBase):
     # PrinterResponse. Direct exposure on PRINTERS_READ would let a Viewer
     # connect to the printer's MQTT and bypass PrintLab's RBAC.
     access_code: str = Field(..., min_length=1, max_length=20)
+    # Eingabe prüft die URL; die Antwort liest gespeicherte Zeilen mit WLEDStoredConfig, damit eine alte URL
+    # GET /printers nicht bricht.
+    wled_config: WLEDConfig | None = None
 
 
 class PlateDetectionROI(BaseModel):
@@ -70,6 +82,8 @@ class PrinterUpdate(BaseModel):
     is_active: bool | None = None
     auto_archive: bool | None = None
     print_hours_offset: float | None = None
+    # Platz für Any-model-Aufträge bei Reihenfolge "priority" (#2915); niedrigste zuerst, null zuletzt.
+    dispatch_priority: int | None = Field(default=None, ge=0, le=100000)
     external_camera_url: str | None = None
     external_camera_type: str | None = None
     external_camera_enabled: bool | None = None
@@ -77,9 +91,11 @@ class PrinterUpdate(BaseModel):
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
+    wled_config: WLEDConfig | None = None
 
 
 class PrinterResponse(PrinterBase):
+    wled_config: WLEDStoredConfig | None = None
     id: int
     is_active: bool
     nozzle_count: int = 1  # 1 or 2, auto-detected from MQTT
@@ -89,6 +105,7 @@ class PrinterResponse(PrinterBase):
     # printer_models.supports_nozzle_flow_type.
     supports_nozzle_flow_type: bool = True
     print_hours_offset: float = 0.0
+    dispatch_priority: int | None = None  # #2915
     external_camera_url: str | None = None
     external_camera_type: str | None = None
     external_camera_enabled: bool = False
@@ -122,7 +139,9 @@ class PrinterResponse(PrinterBase):
             "nozzle_count": printer.nozzle_count,
             "supports_nozzle_flow_type": supports_nozzle_flow_type(printer.model),
             "print_hours_offset": printer.print_hours_offset,
+            "dispatch_priority": printer.dispatch_priority,
             "plate_detection_enabled": printer.plate_detection_enabled,
+            "wled_config": printer.wled_config,
             "created_at": printer.created_at,
             "updated_at": printer.updated_at,
         }
