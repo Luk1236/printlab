@@ -6,10 +6,12 @@
  * that fallback we only show N > 1 because we can't tell from the path alone
  * whether the 3MF is multi-plate.
  */
+import type { TFunction } from 'i18next';
+
 export function formatPrintName(
   name: string | null,
   gcodeFile: string | null | undefined,
-  t: (key: string, fallback: string, opts?: Record<string, unknown>) => string,
+  t: TFunction,
   plateLabel?: string | null,
 ): string {
   if (!name) return '';
