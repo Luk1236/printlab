@@ -99,8 +99,15 @@ test.describe('PrintLab Production Smoke Flows', () => {
     await expect(page.locator('#root')).toBeVisible();
   });
 
-  test('12. CamWall Route & Passkey-Login-Options Endpoint aktiv', async ({ request, page }) => {
-    const pkRes = await request.post('/api/v1/auth/passkeys/login/options', { data: {} });
+  test('12. CamWall Route & Passkey-Login-Options Endpoint aktiv', async ({ request, page, baseURL }) => {
+    // Passkeys verlangen einen Origin-Header, der zum Host passt (Schutz gegen fremde Ursprünge).
+    const noOrigin = await request.post('/api/v1/auth/passkeys/login/options', { data: {} });
+    expect(noOrigin.status()).toBe(400);
+
+    const pkRes = await request.post('/api/v1/auth/passkeys/login/options', {
+      data: {},
+      headers: { Origin: new URL(baseURL!).origin },
+    });
     expect(pkRes.ok()).toBeTruthy();
     const pkData = await pkRes.json();
     expect(pkData).toHaveProperty('challenge');
