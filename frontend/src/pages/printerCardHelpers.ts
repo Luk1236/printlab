@@ -5,6 +5,7 @@
  * (Fast Refresh) und die Karte selbst wieder eine reine Komponentendatei wird.
  */
 
+import type { TFunction } from 'i18next';
 import { type DryingPreset } from '../utils/dryingPresets';
 import { NOZZLE_TEMP_DEFAULTS, buildPresetOptions } from '../utils/temperatureFanPresets';
 import type { HMSError } from '../api/client';
@@ -283,7 +284,7 @@ export function isProject3mf(name: string): boolean {
 
 /** Hinweis nach dem Hochladen eines ungeslicten 3MF-Projekts. */
 export function needsSlicingMessage(
-  t: (key: string, fallback: string, opts?: Record<string, unknown>) => string,
+  t: TFunction,
   name: string,
 ): string {
   return t('printers.needsSlicing', '{{name}} ist ein 3MF-Projekt und noch nicht geslict — der Slicedialog ist geöffnet.', { name });
