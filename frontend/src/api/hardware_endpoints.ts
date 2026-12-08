@@ -4,6 +4,7 @@
 import { API_BASE, authToken, request } from './core';
 import type {
   LayerInspectionConfig,
+  LayerInspectionProfile,
   LayerInspectionStatus,
   LayerInspectionTestResult,
 } from './types_finance';
@@ -52,6 +53,15 @@ export const hardwareEndpoints = {
   resetLayerInspection: (printerId: number) =>
     request<{ status: string; consecutive_alerts: number }>(`/printers/${printerId}/layer-inspection/reset`, {
       method: 'POST',
+    }),
+  markLayerInspectionFalsePositive: (printerId: number, entryId: string) =>
+    request<{ status: string; profile: LayerInspectionProfile }>(
+      `/printers/${printerId}/layer-inspection/history/${encodeURIComponent(entryId)}/false-positive`,
+      { method: 'POST' },
+    ),
+  resetLayerInspectionProfile: (printerId: number) =>
+    request<{ status: string; profile: LayerInspectionProfile }>(`/printers/${printerId}/layer-inspection/profile`, {
+      method: 'DELETE',
     }),
   testLayerInspection: async (printerId: number, file?: File): Promise<LayerInspectionTestResult> => {
     if (file) {

@@ -8962,4 +8962,17 @@ export default {
     cooldownSeconds: 'Cooldown (s)',
     maxPerPrint: 'Max per print',
   },
+  layerProfile: {
+    status: 'Normal profile: {{samples}} values from {{prints}} prints',
+    active: 'active',
+    learning: 'Learning phase ({{prints}} of 2 prints) – does not pause, only notifies',
+    reset: 'Reset profile',
+    resetConfirm: 'Really delete the normal profile? The learning phase starts again, e.g. after changing the plate.',
+    resetDone: 'Normal profile reset',
+    falsePositive: 'False alarm',
+    falsePositiveDone: 'Added as normal',
+    markedNormal: 'marked as normal',
+    saturated: 'Profile no longer detects anything: normal frames here already look as busy as spaghetti. Adjust the inspection area or reset the profile.',
+    actionLearning: 'Learning',
+  },
 };

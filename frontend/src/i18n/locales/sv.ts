@@ -8992,4 +8992,17 @@ errors: {
     cooldownSeconds: 'Intervall (s)',
     maxPerPrint: 'Max per utskrift',
   },
+  layerProfile: {
+    status: 'Normalprofil: {{samples}} värden från {{prints}} utskrifter',
+    active: 'aktiv',
+    learning: 'Inlärningsfas ({{prints}} av 2 utskrifter) – pausar inte, meddelar bara',
+    reset: 'Återställ profil',
+    resetConfirm: 'Vill du verkligen radera normalprofilen? Inlärningen börjar om, t.ex. efter byte av byggplatta.',
+    resetDone: 'Normalprofil återställd',
+    falsePositive: 'Falsklarm',
+    falsePositiveDone: 'Tillagd som normal',
+    markedNormal: 'markerad som normal',
+    saturated: 'Profilen upptäcker inget längre: normala bilder ser redan lika röriga ut som spaghetti. Justera inspektionsområdet eller återställ profilen.',
+    actionLearning: 'Inlärning',
+  },
 };

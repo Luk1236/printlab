@@ -8895,4 +8895,17 @@ export default {
     cooldownSeconds: 'Délai (s)',
     maxPerPrint: 'Maximum par impression',
   },
+  layerProfile: {
+    status: 'Profil normal : {{samples}} valeurs issues de {{prints}} impressions',
+    active: 'actif',
+    learning: "Phase d'apprentissage ({{prints}} sur 2 impressions) – ne met pas en pause, signale seulement",
+    reset: 'Réinitialiser le profil',
+    resetConfirm: "Supprimer vraiment le profil normal ? La phase d'apprentissage recommence, p. ex. après un changement de plateau.",
+    resetDone: 'Profil normal réinitialisé',
+    falsePositive: 'Fausse alerte',
+    falsePositiveDone: 'Ajouté comme normal',
+    markedNormal: 'marqué comme normal',
+    saturated: "Le profil ne détecte plus rien : ici, les images normales sont déjà aussi chaotiques que des spaghettis. Ajustez la zone d'inspection ou réinitialisez le profil.",
+    actionLearning: 'Apprentissage',
+  },
 };

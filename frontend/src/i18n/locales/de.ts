@@ -8911,4 +8911,17 @@ export default {
     cooldownSeconds: 'Abstand (s)',
     maxPerPrint: 'Höchstens je Druck',
   },
+  layerProfile: {
+    status: 'Normalprofil: {{samples}} Werte aus {{prints}} Drucken',
+    active: 'aktiv',
+    learning: 'Lernphase ({{prints}} von 2 Drucken) – pausiert nicht, meldet nur',
+    reset: 'Profil zurücksetzen',
+    resetConfirm: 'Normalprofil wirklich löschen? Danach beginnt die Lernphase neu, z. B. nach Plattenwechsel.',
+    resetDone: 'Normalprofil zurückgesetzt',
+    falsePositive: 'Fehlalarm',
+    falsePositiveDone: 'Als normal übernommen',
+    markedNormal: 'als normal markiert',
+    saturated: 'Profil erkennt nichts mehr: normale Bilder sind hier schon so unruhig wie Filament-Salat. Prüfrahmen anpassen oder Profil zurücksetzen.',
+    actionLearning: 'Lernphase',
+  },
 };

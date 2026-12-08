@@ -82,6 +82,18 @@ def _rt():
     return importlib.import_module("backend.app.main")
 
 
+def _feed_layer_inspection_profile(printer_id: int, data: dict) -> None:
+    """Erfolgreiche Drucke liefern der Schichtanalyse Normalbeispiele; Fehler hier dürfen das Druckende nie stören."""
+    try:
+        from backend.app.services.layer_inspection import layer_inspection_service
+
+        learned = layer_inspection_service.on_print_finished(printer_id, data.get("status"))
+        if learned:
+            logger.info("[Schichtanalyse] %d Normalwerte für Drucker %s übernommen", learned, printer_id)
+    except Exception as exc:  # noqa: BLE001 - Druckende darf nicht abbrechen
+        logger.warning("[Schichtanalyse] Normalprofil nicht aktualisiert: %s", exc)
+
+
 async def on_print_complete(printer_id: int, data: dict):
     """Handle print completion - update the archive status."""
     import time
@@ -116,6 +128,8 @@ async def on_print_complete(printer_id: int, data: dict):
     # nothing else legitimately needs the bytes; keeping them would only risk
     # handing a stale file to the next print if it reuses the same name.
     _rt().clear_3mf_cache(printer_id)
+
+    _feed_layer_inspection_profile(printer_id, data)
 
     try:
         ws_data = {

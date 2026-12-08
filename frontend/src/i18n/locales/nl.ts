@@ -8961,4 +8961,17 @@ export default {
     cooldownSeconds: 'Wachttijd (s)',
     maxPerPrint: 'Maximaal per print',
   },
+  layerProfile: {
+    status: 'Normaalprofiel: {{samples}} waarden uit {{prints}} prints',
+    active: 'actief',
+    learning: 'Leerfase ({{prints}} van 2 prints) – pauzeert niet, meldt alleen',
+    reset: 'Profiel resetten',
+    resetConfirm: 'Normaalprofiel echt verwijderen? De leerfase begint opnieuw, bijv. na het wisselen van de plaat.',
+    resetDone: 'Normaalprofiel gereset',
+    falsePositive: 'Vals alarm',
+    falsePositiveDone: 'Als normaal overgenomen',
+    markedNormal: 'als normaal gemarkeerd',
+    saturated: 'Profiel detecteert niets meer: normale beelden zijn hier al zo onrustig als spaghetti. Pas het inspectiegebied aan of reset het profiel.',
+    actionLearning: 'Leerfase',
+  },
 };

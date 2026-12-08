@@ -8835,4 +8835,17 @@ export default {
     cooldownSeconds: 'Aralık (sn)',
     maxPerPrint: 'Baskı başına en fazla',
   },
+  layerProfile: {
+    status: 'Normal profil: {{prints}} baskıdan {{samples}} değer',
+    active: 'etkin',
+    learning: 'Öğrenme aşaması (2 baskıdan {{prints}}) – duraklatmaz, yalnızca bildirir',
+    reset: 'Profili sıfırla',
+    resetConfirm: 'Normal profil gerçekten silinsin mi? Öğrenme aşaması yeniden başlar, ör. plaka değişiminden sonra.',
+    resetDone: 'Normal profil sıfırlandı',
+    falsePositive: 'Yanlış alarm',
+    falsePositiveDone: 'Normal olarak eklendi',
+    markedNormal: 'normal olarak işaretlendi',
+    saturated: 'Profil artık hiçbir şey algılamıyor: normal görüntüler burada zaten spagetti kadar karmaşık. İnceleme alanını ayarlayın veya profili sıfırlayın.',
+    actionLearning: 'Öğrenme',
+  },
 };

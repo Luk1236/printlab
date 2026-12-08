@@ -14,6 +14,10 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# Mindest-Kantendichte für einen Fehldruck. Fehlalarm im Betrieb: 0,0137 (Schicht 4-8, chaos_score 0,77);
+# verstreute Flecken lösen ab ~0,018 aus; synthetischer Salat liegt bei ~0,14.
+MIN_FAILURE_EDGE_DENSITY = 0.03
+
 try:
     import cv2
     import numpy as np
@@ -204,7 +208,11 @@ class SpaghettiDetector:
                 # Bounding-Box für den chaotischsten Cluster finden
                 cluster_box = self._find_cluster_box(edges, roi_rect)
 
-            is_failure = chaos_score >= eff_threshold
+            # Hohe Entropie allein ist kein Filament-Salat: wenige verstreute Kanten (frühe Schichten, Staub, Rauschen)
+            # zeigen zufällig in alle Richtungen. Echter Salat ist dicht; die Dichte-Formel oben sättigt erst bei 0,055.
+            # Schwellwert 0 heißt „alles weiterreichen“ (Edge-Pipeline eskaliert dann jedes Bild an die KI).
+            dense_enough = eff_threshold <= 0 or edge_density >= MIN_FAILURE_EDGE_DENSITY
+            is_failure = chaos_score >= eff_threshold and dense_enough
             confidence = min(1.0, max(0.5, chaos_score)) if is_failure else max(0.0, 1.0 - chaos_score)
 
             # Annotiertes Vorschaubild erstellen

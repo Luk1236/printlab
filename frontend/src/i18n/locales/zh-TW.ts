@@ -8892,4 +8892,17 @@ export default {
     cooldownSeconds: '間隔（秒）',
     maxPerPrint: '每次列印上限',
   },
+  layerProfile: {
+    status: '正常檔案：來自 {{prints}} 次列印的 {{samples}} 個值',
+    active: '已啟用',
+    learning: '學習階段（{{prints}}/2 次列印）– 不暫停，僅通知',
+    reset: '重設檔案',
+    resetConfirm: '確定刪除正常檔案？學習階段將重新開始，例如更換列印板後。',
+    resetDone: '正常檔案已重設',
+    falsePositive: '誤報',
+    falsePositiveDone: '已記為正常',
+    markedNormal: '已標記為正常',
+    saturated: '檔案已無法偵測任何問題：此處的正常影像已和拉絲一樣雜亂。請調整檢測區域或重設檔案。',
+    actionLearning: '學習中',
+  },
 };

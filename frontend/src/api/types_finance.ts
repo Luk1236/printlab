@@ -63,6 +63,18 @@ export interface LayerInspectionHistoryItem {
   consecutive_count: number;
   action_taken: string;
   saved_filename?: string | null;
+  id: string;
+  progress: number;
+  profile_limit: number | null;
+  false_positive: boolean;
+}
+
+export interface LayerInspectionProfile {
+  samples: number;
+  prints: number;
+  learning: boolean;
+  pending: number;
+  saturated: boolean;
 }
 
 export interface LayerInspectionStatus {
@@ -71,6 +83,7 @@ export interface LayerInspectionStatus {
   consecutive_alerts: number;
   last_layer: number;
   history: LayerInspectionHistoryItem[];
+  profile: LayerInspectionProfile;
 }
 
 export interface LayerInspectionTestResult {

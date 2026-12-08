@@ -8529,4 +8529,17 @@ export default {
     cooldownSeconds: '간격(초)',
     maxPerPrint: '인쇄당 최대',
   },
+  layerProfile: {
+    status: '정상 프로필: 출력 {{prints}}회의 값 {{samples}}개',
+    active: '활성',
+    learning: '학습 단계 (2회 중 {{prints}}회) – 일시정지 없이 알림만',
+    reset: '프로필 초기화',
+    resetConfirm: '정상 프로필을 삭제할까요? 플레이트 교체 후처럼 학습을 다시 시작합니다.',
+    resetDone: '정상 프로필 초기화됨',
+    falsePositive: '오경보',
+    falsePositiveDone: '정상으로 추가됨',
+    markedNormal: '정상으로 표시됨',
+    saturated: '프로필이 더 이상 아무것도 감지하지 못합니다: 정상 이미지가 이미 스파게티처럼 복잡합니다. 검사 영역을 조정하거나 프로필을 초기화하세요.',
+    actionLearning: '학습 중',
+  },
 };

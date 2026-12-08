@@ -14,10 +14,12 @@ import asyncio
 import json
 import logging
 import threading
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
 from backend.app.core.config import settings
+from backend.app.services.layer_inspection_profile import LayerProfileStore, layer_profile_store
 from backend.app.services.notification_service import notification_service
 from backend.app.services.spaghetti_detector import spaghetti_detector
 from backend.app.utils import failure_images
@@ -42,13 +44,15 @@ MAX_HISTORY_ENTRIES = 50
 class LayerInspectionService:
     """Verwaltet kontinuierliche Schichtprüfungen und automatische Notpausen."""
 
-    def __init__(self, path=CONFIG_PATH):
+    def __init__(self, path=CONFIG_PATH, profile: LayerProfileStore | None = None):
         self.path = path
+        self._profile = profile if profile is not None else layer_profile_store
         self._lock = threading.RLock()
         self._config: dict[str, Any] = self._load()
         self._consecutive_counts: dict[int, int] = {}
         self._last_layer: dict[int, int] = {}
         self._print_keys: dict[int, str] = {}
+        self._learning_notified: dict[int, str] = {}
         self._history: dict[int, list[dict[str, Any]]] = {}
 
     def _load(self) -> dict[str, Any]:
@@ -120,7 +124,31 @@ class LayerInspectionService:
                 "consecutive_alerts": self._consecutive_counts.get(printer_id, 0),
                 "last_layer": self._last_layer.get(printer_id, 0),
                 "history": history[-15:],  # Letzte 15 Einträge für UI
+                "profile": self._profile.summary(printer_id),
             }
+
+    def on_print_finished(self, printer_id: int, status: str | None) -> int:
+        """Druckende: erfolgreiche Drucke wandern ins Normalprofil, alle anderen werden verworfen."""
+        if status == "completed":
+            return self._profile.commit_print(printer_id)
+        self._profile.discard_pending(printer_id)
+        return 0
+
+    def mark_false_positive(self, printer_id: int, entry_id: str) -> bool:
+        """Übernimmt einen Prüfeintrag als normal ins Profil und setzt den Fehlerzähler zurück."""
+        with self._lock:
+            entry = next((e for e in self._history.get(printer_id, []) if e.get("id") == entry_id), None)
+            if entry is None:
+                return False
+            if not entry["false_positive"]:
+                entry["false_positive"] = True
+                self._profile.add_normal(printer_id, _sample_from(entry))
+            self._consecutive_counts[printer_id] = 0
+            return True
+
+    def reset_profile(self, printer_id: int) -> None:
+        """Löscht das Normalprofil, z. B. nach Plattenwechsel; danach beginnt die Lernphase neu."""
+        self._profile.reset(printer_id)
 
     def should_inspect(self, printer_id: int, layer_num: int) -> bool:
         """Prüft, ob für diese Schicht eine Analyse fällig ist."""
@@ -142,6 +170,7 @@ class LayerInspectionService:
         db: Any = None,
         task_name: str = "",
         is_warped: bool = False,
+        progress: float | None = None,
     ) -> dict[str, Any] | None:
         """Führt die Schichtanalyse durch, steuert Not-Pausen und Notifikationen."""
         if not self.should_inspect(printer_id, layer_num):
@@ -158,15 +187,21 @@ class LayerInspectionService:
             is_warped=is_warped,
         )
 
+        progress_value = float(progress or 0.0)
+        limit = self._profile.limit_for(printer_id, progress_value, threshold)
+        learning = limit is None
+        suspicious = result.is_failure and (learning or result.chaos_score > limit)
+
         with self._lock:
             # Neuer Druckjob: Zähler automatisch auf Null setzen
             if task_name and self._print_keys.get(printer_id) != task_name:
                 self._print_keys[printer_id] = task_name
                 self._consecutive_counts[printer_id] = 0
+                self._profile.discard_pending(printer_id)
 
             self._last_layer[printer_id] = layer_num
             consecutive = self._consecutive_counts.get(printer_id, 0)
-            if result.is_failure:
+            if suspicious:
                 consecutive += 1
             else:
                 consecutive = max(0, consecutive - 1)
@@ -174,18 +209,32 @@ class LayerInspectionService:
 
         action_taken = "ok"
         saved_filename: str | None = None
+        notify = not learning
 
-        if result.is_failure:
+        if suspicious:
             trigger_count = cfg["consecutive_alerts"]
             if consecutive >= trigger_count:
                 # Kritischer Fehler bestätigt!
                 action_taken = "alert"
-                if cfg["auto_pause"] and client and hasattr(client, "state"):
+                if learning:
+                    # Ohne Normalprofil nur melden: ein fester Schwellwert pausiert sonst an Plattenstrukturen.
+                    action_taken = "learning"
+                    with self._lock:
+                        self._consecutive_counts[printer_id] = 0
+                        # Einmal pro Druck melden; jede Prüfung ist in der Lernphase sonst eine eigene Meldung.
+                        print_key = self._print_keys.get(printer_id, "")
+                        notify = self._learning_notified.get(printer_id) != print_key
+                        self._learning_notified[printer_id] = print_key
+                elif cfg["auto_pause"] and client and hasattr(client, "state"):
                     state_val = getattr(client.state, "state", None)
                     if state_val == "RUNNING" and hasattr(client, "pause_print"):
                         try:
                             if client.pause_print():
                                 action_taken = "paused"
+                                # Setzt der Benutzer fort, braucht die nächste Pause wieder die volle Anzahl
+                                # Treffer in Folge; sonst pausiert jede einzelne weitere Prüfung sofort.
+                                with self._lock:
+                                    self._consecutive_counts[printer_id] = 0
                                 logger.warning(
                                     "[Schichtanalyse] Spaghetti-Fehldruck an Drucker %s bestätigt (%dx in Folge) — Druck automatisch pausiert!",
                                     printer_id,
@@ -200,7 +249,7 @@ class LayerInspectionService:
                             logger.error("[Schichtanalyse] Automatisches Pausieren fehlgeschlagen: %s", p_exc)
 
                 # Foto in Fehlerbild-Sammlung ablegen
-                if cfg["save_debug_snapshots"] and result.debug_image:
+                if not learning and cfg["save_debug_snapshots"] and result.debug_image:
                     try:
                         saved_filename = await asyncio.to_thread(
                             failure_images.save_failure_image,
@@ -211,7 +260,7 @@ class LayerInspectionService:
                         logger.warning("[Schichtanalyse] Konnte Fehlerbild nicht ablegen: %s", s_exc)
 
                 # Benachrichtigung versenden
-                if db:
+                if db and notify:
                     try:
                         await notification_service.on_ai_failure_detection(
                             printer_id=printer_id,
@@ -220,7 +269,7 @@ class LayerInspectionService:
                             confidence=result.confidence,
                             action=f"spaghetti_{action_taken}",
                             db=db,
-                            image_data=result.debug_image or image_data,
+                            image_data=None if learning else (result.debug_image or image_data),
                         )
                     except Exception as n_exc:  # noqa: BLE001
                         logger.warning("[Schichtanalyse] Benachrichtigung fehlgeschlagen: %s", n_exc)
@@ -229,16 +278,21 @@ class LayerInspectionService:
 
         # Verlaufseintrag festhalten
         history_item = {
+            "id": uuid.uuid4().hex[:12],
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "layer_num": layer_num,
             "chaos_score": result.chaos_score,
             "orientation_entropy": result.orientation_entropy,
             "edge_density": result.edge_density,
-            "is_failure": result.is_failure,
+            "is_failure": suspicious,
             "consecutive_count": consecutive,
             "action_taken": action_taken,
             "saved_filename": saved_filename,
+            "progress": progress_value,
+            "profile_limit": limit,
+            "false_positive": False,
         }
+        self._profile.add_pending(printer_id, _sample_from(history_item))
 
         with self._lock:
             hist = self._history.setdefault(printer_id, [])
@@ -270,6 +324,15 @@ class LayerInspectionService:
             "config": cfg,
             "result": result.to_dict(include_image_b64=True),
         }
+
+
+def _sample_from(entry: dict[str, Any]) -> dict[str, float]:
+    return {
+        "chaos_score": entry["chaos_score"],
+        "orientation_entropy": entry["orientation_entropy"],
+        "edge_density": entry["edge_density"],
+        "progress": entry["progress"],
+    }
 
 
 # Globale Instanz

@@ -8918,4 +8918,17 @@ export default {
     cooldownSeconds: 'Espera (s)',
     maxPerPrint: 'Máximo por impresión',
   },
+  layerProfile: {
+    status: 'Perfil normal: {{samples}} valores de {{prints}} impresiones',
+    active: 'activo',
+    learning: 'Fase de aprendizaje ({{prints}} de 2 impresiones): no pausa, solo avisa',
+    reset: 'Restablecer perfil',
+    resetConfirm: '¿Eliminar el perfil normal? La fase de aprendizaje empieza de nuevo, p. ej. tras cambiar la placa.',
+    resetDone: 'Perfil normal restablecido',
+    falsePositive: 'Falsa alarma',
+    falsePositiveDone: 'Añadido como normal',
+    markedNormal: 'marcado como normal',
+    saturated: 'El perfil ya no detecta nada: aquí las imágenes normales ya parecen tan caóticas como el espagueti. Ajusta el área de inspección o restablece el perfil.',
+    actionLearning: 'Aprendizaje',
+  },
 };
