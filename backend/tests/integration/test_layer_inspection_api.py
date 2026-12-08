@@ -9,6 +9,7 @@ from httpx import AsyncClient
 
 from backend.app.core.config import settings as app_settings
 from backend.app.models.printer import Printer
+from backend.app.services.layer_inspection_profile import LayerProfileStore
 
 PREFIX = app_settings.api_prefix
 
@@ -27,6 +28,8 @@ def _isolated_layer_inspection_config(tmp_path, monkeypatch):
 
     monkeypatch.setattr(layer_inspection_service, "path", tmp_path / "layer_inspection.json")
     monkeypatch.setattr(layer_inspection_service, "_config", {})
+    monkeypatch.setattr(layer_inspection_service, "_history", {})
+    monkeypatch.setattr(layer_inspection_service, "_profile", LayerProfileStore(tmp_path / "profile.json"))
 
 
 @pytest.fixture
@@ -98,3 +101,45 @@ async def test_layer_inspection_test_upload(async_client: AsyncClient, sample_pr
 async def test_layer_inspection_not_found(async_client: AsyncClient):
     res = await async_client.get(f"{PREFIX}/printers/99999/layer-inspection")
     assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_layer_inspection_status_includes_profile(async_client: AsyncClient, sample_printer: Printer):
+    res = await async_client.get(f"{PREFIX}/printers/{sample_printer.id}/layer-inspection")
+    assert res.status_code == 200
+    assert res.json()["profile"] == {"samples": 0, "prints": 0, "learning": True, "pending": 0, "saturated": False}
+
+
+@pytest.mark.asyncio
+async def test_false_positive_unknown_entry_is_404(async_client: AsyncClient, sample_printer: Printer):
+    res = await async_client.post(
+        f"{PREFIX}/printers/{sample_printer.id}/layer-inspection/history/fehltgibts/false-positive"
+    )
+    assert res.status_code == 404
+    assert res.json()["detail"] == "Prüfeintrag nicht gefunden."
+
+
+@pytest.mark.asyncio
+async def test_false_positive_unknown_printer_is_404(async_client: AsyncClient):
+    res = await async_client.post(f"{PREFIX}/printers/9999/layer-inspection/history/abc/false-positive")
+    assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_false_positive_adds_sample_and_reset_clears(async_client: AsyncClient, sample_printer: Printer):
+    from backend.app.services.layer_inspection import layer_inspection_service
+
+    layer_inspection_service.configure(sample_printer.id, {"enabled": True, "layer_interval": 1, "min_layer": 1})
+    observed = await layer_inspection_service.observe(sample_printer.id, "Test", 3, _make_test_image())
+    entry_id = observed["history_item"]["id"]
+
+    res = await async_client.post(
+        f"{PREFIX}/printers/{sample_printer.id}/layer-inspection/history/{entry_id}/false-positive"
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "ok"
+    assert res.json()["profile"]["samples"] == 1
+
+    res = await async_client.delete(f"{PREFIX}/printers/{sample_printer.id}/layer-inspection/profile")
+    assert res.status_code == 200
+    assert res.json()["profile"]["samples"] == 0

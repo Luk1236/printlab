@@ -85,6 +85,25 @@ def test_spaghetti_failure_detected():
     assert data["debug_image_b64"].startswith("data:image/jpeg;base64,")
 
 
+def test_sparse_specks_are_not_spaghetti():
+    """Wenige verstreute Flecken (frühe Schichten, Staub, Rauschen) haben zufällige Kantenrichtungen und damit hohe
+    Entropie, aber kaum Kanten. Echter Filament-Salat ist dicht (synthetisch ~0,14). Nachgestellt nach einem Fehlalarm
+    bei Schicht 4-8: edge_density 0,0137, chaos_score 0,77."""
+    img = np.zeros((480, 640, 3), dtype=np.uint8) + 40
+    rng = np.random.default_rng(1)
+    for _ in range(40):
+        center = (int(rng.integers(100, 540)), int(rng.integers(80, 400)))
+        axes = (int(rng.integers(3, 10)), int(rng.integers(3, 10)))
+        cv2.ellipse(img, center, axes, int(rng.integers(0, 180)), 0, 360, (120, 120, 120), 1)
+    success, encoded = cv2.imencode(".jpg", img)
+    assert success
+
+    result = spaghetti_detector.analyze_image(encoded.tobytes(), threshold=0.65)
+
+    assert result.edge_density < 0.03
+    assert not result.is_failure
+
+
 def test_invalid_image_bytes():
     result = spaghetti_detector.analyze_image(b"invalid data string")
     assert not result.is_failure

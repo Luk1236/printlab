@@ -82,6 +82,32 @@ async def reset_layer_inspection(
     return {"status": "ok", "printer_id": printer_id, "consecutive_alerts": 0}
 
 
+@router.post("/{printer_id}/layer-inspection/history/{entry_id}/false-positive")
+async def mark_layer_inspection_false_positive(
+    printer_id: int,
+    entry_id: str,
+    db: AsyncSession = Depends(get_db),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+) -> dict[str, Any]:
+    """Markiert eine Prüfung als Fehlalarm: ihr Messwert zählt ab sofort als normal."""
+    await _get_printer_or_404(printer_id, db)
+    if not layer_inspection_service.mark_false_positive(printer_id, entry_id):
+        raise HTTPException(status_code=404, detail="Prüfeintrag nicht gefunden.")
+    return {"status": "ok", "profile": layer_inspection_service.get_status(printer_id)["profile"]}
+
+
+@router.delete("/{printer_id}/layer-inspection/profile")
+async def reset_layer_inspection_profile(
+    printer_id: int,
+    db: AsyncSession = Depends(get_db),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+) -> dict[str, Any]:
+    """Löscht das Normalprofil des Druckers, z. B. nach Plattenwechsel."""
+    await _get_printer_or_404(printer_id, db)
+    layer_inspection_service.reset_profile(printer_id)
+    return {"status": "ok", "profile": layer_inspection_service.get_status(printer_id)["profile"]}
+
+
 @router.post("/{printer_id}/layer-inspection/test")
 async def test_layer_inspection(
     printer_id: int,

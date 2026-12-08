@@ -178,6 +178,7 @@ async def on_layer_change(printer_id: int, layer_num: int):
                                 db=li_db,
                                 task_name=li_state.subtask_name or li_state.gcode_file or "",
                                 is_warped=is_warped,
+                                progress=getattr(li_state, "progress", None),
                             )
             except Exception as exc:  # noqa: BLE001 - Callback darf nicht abbrechen
                 logger.warning("Kontinuierliche Schichtanalyse fehlgeschlagen: %s", exc)

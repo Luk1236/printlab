@@ -8908,4 +8908,17 @@ export default {
     cooldownSeconds: '間隔 (秒)',
     maxPerPrint: '印刷ごとの上限',
   },
+  layerProfile: {
+    status: '正常プロファイル: {{prints}} 回の印刷から {{samples}} 件',
+    active: '有効',
+    learning: '学習中（2 回中 {{prints}} 回）– 一時停止せず通知のみ',
+    reset: 'プロファイルをリセット',
+    resetConfirm: '正常プロファイルを削除しますか？プレート交換後などに学習をやり直します。',
+    resetDone: '正常プロファイルをリセットしました',
+    falsePositive: '誤検知',
+    falsePositiveDone: '正常として登録しました',
+    markedNormal: '正常として登録済み',
+    saturated: 'プロファイルでは何も検出できません：通常の画像がすでにスパゲッティ並みに乱れています。検査範囲を調整するかプロファイルをリセットしてください。',
+    actionLearning: '学習中',
+  },
 };

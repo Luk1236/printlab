@@ -23,6 +23,12 @@ import { Card, CardContent, CardHeader } from './Card';
 import { Toggle } from './Toggle';
 import { useToast } from '../contexts/ToastContext';
 
+const ALARM_ACTIONS = new Set(['paused', 'alert', 'learning']);
+
+function isAlarmAction(action: string): boolean {
+  return ALARM_ACTIONS.has(action) || action.startsWith('warning');
+}
+
 interface LayerInspectionCardProps {
   canControl: boolean;
   printerId?: number;
@@ -93,6 +99,35 @@ export function LayerInspectionCard({ canControl, printerId: propPrinterId }: La
       showToast(err.message, 'error');
     },
   });
+
+  const falsePositiveMutation = useMutation({
+    mutationFn: (entryId: string) => api.markLayerInspectionFalsePositive(activePrinterId, entryId),
+    onSuccess: () => {
+      showToast(t('layerProfile.falsePositiveDone'));
+      queryClient.invalidateQueries({ queryKey: ['layerInspection', activePrinterId] });
+    },
+    onError: (err: Error) => {
+      showToast(err.message, 'error');
+    },
+  });
+
+  const profileResetMutation = useMutation({
+    mutationFn: () => api.resetLayerInspectionProfile(activePrinterId),
+    onSuccess: () => {
+      showToast(t('layerProfile.resetDone'));
+      queryClient.invalidateQueries({ queryKey: ['layerInspection', activePrinterId] });
+    },
+    onError: (err: Error) => {
+      showToast(err.message, 'error');
+    },
+  });
+
+  const handleProfileReset = () => {
+    if (!window.confirm(t('layerProfile.resetConfirm'))) return;
+    profileResetMutation.mutate();
+  };
+
+  const profile = statusData?.profile;
 
   // Sofort-Test Mutation
   const testMutation = useMutation({
@@ -512,6 +547,37 @@ export function LayerInspectionCard({ canControl, printerId: propPrinterId }: La
               )}
             </div>
 
+            {profile && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary/40 px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-zinc-300">
+                  <span>{t('layerProfile.status', { samples: profile.samples, prints: profile.prints })}</span>
+                  {profile.learning ? (
+                    <span className="rounded bg-amber-500/20 px-2 py-0.5 text-amber-300">
+                      {t('layerProfile.learning', { prints: profile.prints })}
+                    </span>
+                  ) : profile.saturated ? (
+                    <span className="rounded bg-red-500/20 px-2 py-0.5 text-red-300">
+                      {t('layerProfile.saturated')}
+                    </span>
+                  ) : (
+                    <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-emerald-400">
+                      {t('layerProfile.active')}
+                    </span>
+                  )}
+                </div>
+                {canControl && (profile.samples > 0 || profile.prints > 0) && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleProfileReset}
+                    disabled={profileResetMutation.isPending}
+                  >
+                    {t('layerProfile.reset')}
+                  </Button>
+                )}
+              </div>
+            )}
+
             {/* Prüfhistorie */}
             {statusData?.history && statusData.history.length > 0 && (
               <div className="space-y-2">
@@ -528,6 +594,7 @@ export function LayerInspectionCard({ canControl, printerId: propPrinterId }: La
                         <th className="px-3 py-2">Entropie</th>
                         <th className="px-3 py-2">Kanten</th>
                         <th className="px-3 py-2">Status / Aktion</th>
+                        <th className="px-3 py-2" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-bambu-dark-tertiary bg-bambu-dark">
@@ -535,7 +602,7 @@ export function LayerInspectionCard({ canControl, printerId: propPrinterId }: La
                         .slice()
                         .reverse()
                         .map((entry, idx) => (
-                          <tr key={idx} className="hover:bg-bambu-dark-secondary/50">
+                          <tr key={entry.id ?? idx} className="hover:bg-bambu-dark-secondary/50">
                             <td className="px-3 py-2 text-bambu-gray">
                               {new Date(entry.timestamp).toLocaleTimeString([], {
                                 hour: '2-digit',
@@ -571,8 +638,30 @@ export function LayerInspectionCard({ canControl, printerId: propPrinterId }: La
                                     : 'bg-emerald-500/10 text-emerald-400'
                                 }`}
                               >
-                                {entry.action_taken}
+                                {entry.action_taken === 'learning'
+                                  ? t('layerProfile.actionLearning')
+                                  : entry.action_taken}
                               </span>
+                            </td>
+                            <td className="px-3 py-2">
+                              {entry.false_positive ? (
+                                <span className="text-[10px] text-bambu-gray">
+                                  {t('layerProfile.markedNormal')}
+                                </span>
+                              ) : (
+                                canControl &&
+                                entry.id &&
+                                isAlarmAction(entry.action_taken) && (
+                                  <button
+                                    type="button"
+                                    className="rounded border border-bambu-dark-tertiary px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-bambu-dark-secondary disabled:opacity-50"
+                                    onClick={() => falsePositiveMutation.mutate(entry.id)}
+                                    disabled={falsePositiveMutation.isPending}
+                                  >
+                                    {t('layerProfile.falsePositive')}
+                                  </button>
+                                )
+                              )}
                             </td>
                           </tr>
                         ))}

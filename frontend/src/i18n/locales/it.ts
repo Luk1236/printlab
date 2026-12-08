@@ -8894,4 +8894,17 @@ export default {
     cooldownSeconds: 'Intervallo (s)',
     maxPerPrint: 'Massimo per stampa',
   },
+  layerProfile: {
+    status: 'Profilo normale: {{samples}} valori da {{prints}} stampe',
+    active: 'attivo',
+    learning: 'Fase di apprendimento ({{prints}} di 2 stampe) – non mette in pausa, notifica soltanto',
+    reset: 'Reimposta profilo',
+    resetConfirm: 'Eliminare davvero il profilo normale? La fase di apprendimento ricomincia, ad es. dopo il cambio del piatto.',
+    resetDone: 'Profilo normale reimpostato',
+    falsePositive: 'Falso allarme',
+    falsePositiveDone: 'Aggiunto come normale',
+    markedNormal: 'segnato come normale',
+    saturated: "Il profilo non rileva più nulla: qui le immagini normali sono già caotiche come gli spaghetti. Regola l'area di ispezione o reimposta il profilo.",
+    actionLearning: 'Apprendimento',
+  },
 };
