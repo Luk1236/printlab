@@ -3,6 +3,15 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.3.0 (08.12.2026) — Schichtanalyse lernt aus gelungenen Drucken
+
+- **Normalprofil für die Schichtanalyse** ([`layer_inspection_profile.py`](backend/app/services/layer_inspection_profile.py), [`LayerInspectionCard.tsx`](frontend/src/components/LayerInspectionCard.tsx)): Die Schichtanalyse merkt sich die Messwerte erfolgreich beendeter Drucke je Drucker und pausiert nur noch, wenn ein Bild deutlich davon abweicht (98. Perzentil bei ähnlichem Fortschritt + Abstand). Fehlgeschlagene und abgebrochene Drucke zählen nicht.
+- **Lernphase:** Bis zwei gelungene Drucke im Profil sind, wird nie pausiert; höchstens eine Meldung pro Druck, ohne Fehlerbild und KI-Scan.
+- **Fehlalarm melden und Profil zurücksetzen** direkt in der Karte; eine rote Warnung erscheint, wenn das Profil keine Erkennung mehr zulässt (Prüfrahmen liegt z. B. auf einer strukturierten Platte).
+- **Fehlerbehebungen:**
+  - Nach einer Auto-Pause und dem Fortsetzen pausierte jeder einzelne weitere Treffer sofort erneut; der Zähler beginnt jetzt wieder bei null ([`layer_inspection.py`](backend/app/services/layer_inspection.py)).
+  - Wenige verstreute Kanten (frühe Schichten, Staub, Plattenstruktur) gelten nicht mehr als Filament-Salat: Mindest-Kantendichte 0,03 ([`spaghetti_detector.py`](backend/app/services/spaghetti_detector.py)). Wirkt auch auf die Edge-Pipeline und den Modus „edge_only“ der lokalen KI-Überwachung (außer bei Schwellwert 0).
+
 ## v2.2.0 (07.12.2026) — Wartungsprotokoll, WLED, Any-model-Verteilung, Etikettendrucker, Alembic & Sicherheits-Härtung
 
 - **Wartungsprotokoll** ([`maintenance.py`](backend/app/api/routes/maintenance.py), [`MaintenanceLogModal.tsx`](frontend/src/components/MaintenanceLogModal.tsx)): Jede erledigte Wartung landet mit Zeitpunkt, Person und optionalem Kommentar im Protokoll; Export als CSV je Drucker oder für alle, Aufräumen nach Alter oder Drucker. Bestehende Wartungsdaten werden beim Update übernommen.
