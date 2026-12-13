@@ -16,10 +16,14 @@ text differs on that model (0300_8001 is "paused by the user" on some models and
 "paused by a pause command in the file" on others). A code Bambu lists with
 empty text is stored as "" and reads as no description.
 
-Only English ships; Bambu Studio has more languages if that is ever wanted.
+Everything inside PrintLab works on the English texts. Bambu's own translations
+sit in ``data/hms_texts/<lang>.json.gz`` and are looked up only where a person
+reads them (``translate_fault``): the printer card and notifications.
 """
 
+import gzip
 import json
+from functools import lru_cache
 from pathlib import Path
 
 _DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "hms_catalog.json"
@@ -73,6 +77,35 @@ def describe_fault(full_code: str | None, model: str | None = None) -> str | Non
     and "listed without text"; ``lookup_fault`` tells the two apart.
     """
     return lookup_fault(full_code, model) or None
+
+
+_TEXTS_DIR = _DATA_FILE.parent / "hms_texts"
+
+
+# A language is about a megabyte of text, so it is read on first use and only the two most recently used stay loaded:
+# the interface's and the notifications', which on most installs are the same one.
+@lru_cache(maxsize=2)
+def _translations(language: str) -> dict:
+    return json.loads(gzip.decompress((_TEXTS_DIR / f"{language}.json.gz").read_bytes()))
+
+
+FAULT_LANGUAGES = frozenset(path.name.removesuffix(".json.gz") for path in _TEXTS_DIR.glob("*.json.gz"))
+
+
+def translate_fault(full_code: str | None, model: str | None, language: str | None) -> str | None:
+    """Bambu's translation of exactly the sentence ``describe_fault`` returns, or None when there is none.
+
+    A model that has its own English text for a code only gets a translation made for that text. Falling back to the
+    merged one would put another model's fault on screen.
+    """
+    if language not in FAULT_LANGUAGES or not describe_fault(full_code, model):
+        return None
+    code = full_code.strip().upper()
+    section = "hms" if len(code) == 16 else "error"
+    texts = _translations(language)
+    if model and code in _CATALOG[f"{section}_by_model"].get(model.upper(), {}):
+        return texts[f"{section}_by_model"].get(model.upper(), {}).get(code)
+    return texts[section].get(code)
 
 
 def get_error_description(error_code: str, model: str | None = None) -> str | None:

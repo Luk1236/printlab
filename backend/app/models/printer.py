@@ -51,6 +51,8 @@ class Printer(Base):
     awaiting_plate_clear: Mapped[bool] = mapped_column(Boolean, default=False)
     # Optionale WLED-Presets je Druckerzustand (#3124); WLED macht alle Effekte selbst.
     wled_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Zuletzt eingelegte Druckplatte (services/plate_type.py); Merkhilfe, der Drucker meldet sie nicht.
+    loaded_bed_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 

@@ -1,12 +1,15 @@
 // HMS Error Modal. Descriptions come from the backend (HMSError.description),
 // which resolves them from the catalogue generated out of Bambu Studio (#2728).
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, AlertTriangle, AlertCircle, Info, ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import type { HMSError, Permission } from '../api/client';
 import { api } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
+import { useFaultTexts } from '../hooks/useFaultTexts';
+import { LazyPlateMismatchDialog } from './plate/LazyPlateMismatchDialog';
+import { isPlateMismatch } from './plate/plateFault';
 
 interface HMSErrorModalProps {
   printerName: string;
@@ -137,15 +140,17 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
   // printer reported that don't, listed collapsed underneath.
   const knownErrors = filterKnownHMSErrors(errors);
   const uncountedErrors = filterUncountedHMSErrors(errors);
+  const faultText = useFaultTexts(printerId, errors);
+  const [resliceOpen, setResliceOpen] = useState(false);
 
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !resliceOpen) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [onClose, resliceOpen]);
 
   // printerStatusMutation with optimistic update
   const activateActionMutation = useMutation({
@@ -208,7 +213,7 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                 // print, name the slot the firmware now expects rather than the
                 // misleading generic "insert into the same slot" text.
                 // An actionable fault can count without text; it still gets a line.
-                let description = error.description || t('hmsErrors.unknownCode');
+                let description = faultText(error) || t('hmsErrors.unknownCode');
                 // The text and remedy are PrintLab's, not Bambu's — their text says
                 // "update Studio or Handy", which is no help to someone printing
                 // from PrintLab. Same override shape as the runout guidance below.
@@ -248,6 +253,15 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                         </div>
                         <p className="text-sm text-bambu-gray mb-2">{description}</p>
                         {remedy && <p className="text-sm text-bambu-gray mb-2">{remedy}</p>}
+                        {isPlateMismatch(error) && (
+                          <button
+                            type="button"
+                            onClick={() => setResliceOpen(true)}
+                            className="my-2 block rounded-lg bg-bambu-green px-3 py-1.5 text-sm font-medium text-white hover:bg-bambu-green-light"
+                          >
+                            {t('plateMismatch.toastAction')}
+                          </button>
+                        )}
                         {error.actions && error.actions.length > 0 && (
                           <div className="flex flex-wrap gap-2 my-2">
                             {error.actions.map((action) => {
@@ -315,7 +329,7 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                           <span className="font-mono text-bambu-gray">[{getDisplayCode(error)}]</span>
                           <span className="text-bambu-gray">{t(getSeverityInfo(error.severity).labelKey)}</span>
                         </div>
-                        {error.description && <p className="mt-0.5 text-bambu-gray">{error.description}</p>}
+                        {error.description && <p className="mt-0.5 text-bambu-gray">{faultText(error)}</p>}
                       </li>
                     ))}
                   </ul>
@@ -346,6 +360,9 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
           )}
         </div>
       </div>
+      {resliceOpen && (
+        <LazyPlateMismatchDialog printerId={printerId} printerName={printerName} onClose={() => setResliceOpen(false)} />
+      )}
     </div>
   );
 }

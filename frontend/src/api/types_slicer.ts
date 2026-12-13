@@ -682,6 +682,8 @@ export interface SliceResponse {
   filament_used_g: number;
   filament_used_mm: number;
   used_embedded_settings: boolean;
+  /** Platte, für die der Slicer wirklich gerechnet hat; null, wenn sie nicht in der Datei steht. */
+  bed_type?: string | null;
   /** Why the result could not be written to the external folder the source
    * lives in, and so went to managed storage instead. Null on every normal
    * slice. Surfaced to the user — a file filed somewhere they aren't looking
@@ -695,6 +697,8 @@ export interface SliceArchiveResponse {
   filament_used_g: number;
   filament_used_mm: number;
   used_embedded_settings: boolean;
+  /** Platte, für die der Slicer wirklich gerechnet hat; null, wenn sie nicht in der Datei steht. */
+  bed_type?: string | null;
 }
 export type SliceJobStatus = 'pending' | 'running' | 'completed' | 'failed';
 export interface SliceJobEnqueueResponse {

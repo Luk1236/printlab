@@ -120,7 +120,9 @@ class TestLlm:
         await llm.chat({**CONFIG, "model": "qwen2.5:1.5b"}, [{"role": "user", "content": "Hi"}], transport(handler))
         await llm.chat({**CONFIG, "model": "qwen3.5:4b"}, [{"role": "user", "content": "Hi"}], transport(handler))
         assert "think" not in seen_bodies[0]
+        assert "reasoning_effort" not in seen_bodies[0]
         assert seen_bodies[1]["think"] is False
+        assert seen_bodies[1]["reasoning_effort"] == "none"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

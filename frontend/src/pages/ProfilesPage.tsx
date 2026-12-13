@@ -2612,7 +2612,7 @@ export function ProfilesPage() {
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex border-b border-bambu-dark-tertiary mb-6">
+      <div className="flex flex-wrap border-b border-bambu-dark-tertiary mb-6">
         <button
           onClick={() => setActiveTab('cloud')}
           className={`flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px ${

@@ -51,14 +51,14 @@ export default function QueueTimelineGantt() {
 
   return (
     <div className="rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary p-4 mb-4">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-3">
         <div className="flex items-center gap-2">
           <CalendarClock className="w-4 h-4 text-bambu-green" />
           <h2 className="text-sm font-semibold text-white uppercase tracking-wide">
             {t('queueTimeline.title', 'Timeline')}
           </h2>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-bambu-gray">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-bambu-gray">
           <span className="flex items-center gap-1">
             <span className="w-3 h-2.5 rounded-sm bg-emerald-600 inline-block" />
             {t('queueTimeline.done', 'Done')}

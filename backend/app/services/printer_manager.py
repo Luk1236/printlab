@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import Printer
+from backend.app.services import print_steps
 from backend.app.services.bambu_mqtt import (
     STAGE_NAMES,
     BambuMQTTClient,
@@ -754,6 +755,7 @@ class PrinterManager:
         printer_id = printer.id
 
         def on_state_change(state: PrinterState):
+            print_steps.record(printer_id, state, get_derived_status_name(state, printer.model))
             if self._on_status_change:
                 self._schedule_async(self._on_status_change(printer_id, state))
 
@@ -1662,6 +1664,8 @@ def printer_state_to_dict(
         # Calibration stage tracking
         "stg_cur": state.stg_cur,
         "stg_cur_name": get_derived_status_name(state, model),
+        "step": print_steps.current_step(printer_id) if printer_id else None,
+        "step_since": print_steps.current_since(printer_id) if printer_id else None,
         # Printable objects count for skip objects feature
         "printable_objects_count": len(state.printable_objects),
         # Fan speeds (0-100 percentage, None if not available)

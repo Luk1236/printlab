@@ -266,6 +266,8 @@ class SliceResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # Platte, für die der Slicer wirklich gerechnet hat (aus der fertigen Datei), None wenn sie nicht drinsteht.
+    bed_type: str | None = None
     # Set when the source lives in an external folder that could not receive
     # the result (read-only, unreachable, not writable), so the file went to
     # managed storage instead. Names which of those it was. ``None`` on every
@@ -318,3 +320,5 @@ class SliceArchiveResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # Platte, für die der Slicer wirklich gerechnet hat (aus der fertigen Datei), None wenn sie nicht drinsteht.
+    bed_type: str | None = None

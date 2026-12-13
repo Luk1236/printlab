@@ -20,6 +20,7 @@ import { getColorName } from '../../utils/colors';
 import { isGcodeCompatible, isPrinterCurrentlyDispatchable } from '../../utils/printer';
 import { getCurrencySymbol } from '../../utils/currency';
 import { getBedTypeInfo } from '../../utils/bedType';
+import { PlateMatchNotice } from '../plate/PlateMatchNotice';
 import { toDateTimeLocalValue, parseUTCDate } from '../../utils/date';
 import { queuePriorityPayload } from '../../utils/queuePriority';
 import { isPlaceholderDate, effectivePreferLowest } from '../../utils/amsHelpers';
@@ -1636,7 +1637,7 @@ export function PrintModal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4 max-sm:p-2"
       onClick={isSubmitting ? undefined : onClose}
     >
       {/* 4xl rather than the 2xl this was: the filament rows carry the most
@@ -1649,7 +1650,7 @@ export function PrintModal({
         className="w-full max-w-4xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <CardContent className="p-0">
+        <CardContent className="p-0 max-sm:p-0!">
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-bambu-dark-tertiary">
             <div className="flex items-center gap-2">
@@ -1687,6 +1688,15 @@ export function PrintModal({
                 </p>
               );
             })()}
+            {!isCrossModel && !hasEditingVariants && assignmentMode === 'printer' && (
+              <PlateMatchNotice
+                bedType={(selectedPlate != null ? plates.find((p) => p.index === selectedPlate) : plates[0])?.bed_type}
+                printers={printers}
+                selectedPrinterIds={selectedPrinters}
+                target={{ archiveId, libraryFileId: isLibraryFile ? libraryFileId : undefined, plateId: selectedPlate }}
+                onPrinted={onClose}
+              />
+            )}
 
             {/* Plate selection - first so users know filament requirements before
                 selecting printers. Cross-model has no use for it: the plate is

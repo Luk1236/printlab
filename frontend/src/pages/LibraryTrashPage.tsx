@@ -204,7 +204,7 @@ export function LibraryTrashPage() {
       </div>
 
       {isAdmin && settingsQuery.data && (
-        <div className="mb-4 border border-gray-200 dark:border-gray-700 rounded-lg p-3 flex items-center gap-3 bg-gray-50 dark:bg-gray-800/40">
+        <div className="mb-4 border border-gray-200 dark:border-gray-700 rounded-lg p-3 flex flex-wrap items-center gap-3 bg-gray-50 dark:bg-gray-800/40">
           <label htmlFor="retention-days" className="text-sm font-medium text-gray-700 dark:text-gray-300">
             {t('libraryTrash.retentionLabel')}
           </label>

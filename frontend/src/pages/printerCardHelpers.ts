@@ -189,34 +189,6 @@ export function classifyPrinterStatus(
   }
 }
 
-/**
- * Get human-readable status display text for a printer.
- * Uses stg_cur_name for detailed calibration/preparation stages,
- * otherwise formats the gcode_state nicely.
- */
-export function getStatusDisplay(state: string | null | undefined, stg_cur_name: string | null | undefined): string {
-  // If we have a specific stage name (calibration, heating, etc.), use it
-  if (stg_cur_name) {
-    return stg_cur_name;
-  }
-
-  // Format the gcode_state nicely
-  switch (state) {
-    case 'RUNNING':
-      return 'Printing';
-    case 'PAUSE':
-      return 'Paused';
-    case 'FINISH':
-      return 'Finished';
-    case 'FAILED':
-      return 'Failed';
-    case 'IDLE':
-      return 'Idle';
-    default:
-      return state ? state.charAt(0) + state.slice(1).toLowerCase() : 'Idle';
-  }
-}
-
 // Bambu models that ship with an enclosure chamber fan (firmware field
 // `big_fan2_speed`). Open-frame models (A1 / A1 Mini / A2L / P1P) have no
 // chamber fan — `big_fan2_speed` is meaningless / always 0 there, so the
@@ -290,8 +262,11 @@ export function needsSlicingMessage(
   return t('printers.needsSlicing', '{{name}} ist ein 3MF-Projekt und noch nicht geslict — der Slicedialog ist geöffnet.', { name });
 }
 
-export function buildCardScaleStyle(cardSize: number): React.CSSProperties {
-  const scale = CARD_BODY_SCALE[cardSize] ?? 1;
+// On a phone every card is full width, so the small print grows with the rest of the page (see index.css).
+const PHONE_SCALE = 1.2;
+
+export function buildCardScaleStyle(cardSize: number, isPhone = false): React.CSSProperties {
+  const scale = Math.max(CARD_BODY_SCALE[cardSize] ?? 1, isPhone ? PHONE_SCALE : 1);
   // Rounded to a tenth so the values stay readable in devtools.
   const px = (base: number) => `${Math.round(base * scale * 10) / 10}px`;
   return {

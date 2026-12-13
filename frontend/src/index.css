@@ -86,6 +86,19 @@ html {
   font-size: 14.4px;
 }
 
+/* Phones, upright or on their side: everything sized in rem (type, padding, icons, buttons) grows by about 18 %, and
+   the few fixed pixel sizes follow. A percentage, so the text size set in the browser counts too. Touch only: narrow
+   desktop windows and the stream overlay in OBS keep their size. Same query as hooks/useIsPhoneScreen.ts. */
+@media (pointer: coarse) and (max-width: 767px), (pointer: coarse) and (max-height: 480px) {
+  html {
+    font-size: 106.25%;
+  }
+
+  .text-\[9px\] { font-size: 0.65rem; }
+  .text-\[10px\] { font-size: 0.7rem; }
+  .text-\[11px\] { font-size: 0.765rem; }
+}
+
 :root {
   /* Default accent color (Prusa orange -- matches the .accent-orange class;
      see the note there for why --accent-text exists). */

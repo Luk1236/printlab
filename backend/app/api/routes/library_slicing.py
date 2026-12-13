@@ -69,6 +69,7 @@ from backend.app.services.design_settings import (
 from backend.app.services.filament_requirements import annotate_rack_groups
 from backend.app.services.pdf_thumbnail import generate_pdf_thumbnail
 from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
+from backend.app.services.plate_type import SLICE_REQUEST_KEY, normalize_bed_type, slice_request_metadata
 from backend.app.services.print_confirmation import confirm_outcome_for_new_queue_item
 from backend.app.services.process_overrides import apply_process_overrides
 from backend.app.services.slice_dispatch import SliceJobHttpError
@@ -1108,6 +1109,7 @@ async def slice_and_persist(
         metadata["used_embedded_settings"] = True
     if external_fallback:
         metadata["external_write_fallback"] = external_fallback
+    metadata.update(slice_request_metadata(request))
     if extra_metadata:
         metadata.update(extra_metadata)
 
@@ -1143,6 +1145,7 @@ async def slice_and_persist(
         filament_used_g=filament_g,
         filament_used_mm=filament_mm,
         used_embedded_settings=used_embedded_settings,
+        bed_type=normalize_bed_type(parsed_metadata.get("bed_type")),
         external_write_fallback=external_fallback,
     )
 
@@ -1289,6 +1292,9 @@ async def slice_and_persist_as_archive(
     )
     if used_embedded_settings:
         metadata["used_embedded_settings"] = True
+    # Die Kopie aus extra_data kann die Anfrage eines früheren Laufs tragen; sie gilt nicht für dieses Ergebnis.
+    metadata.pop(SLICE_REQUEST_KEY, None)
+    metadata.update(slice_request_metadata(request))
     # Der Browser-Intake trägt seinen Marker (sliced_in_browser) hier ein;
     # der Sidecar-Weg läuft ohne.
     if extra_metadata:
@@ -1367,6 +1373,7 @@ async def slice_and_persist_as_archive(
         filament_used_g=filament_g,
         filament_used_mm=filament_mm,
         used_embedded_settings=used_embedded_settings,
+        bed_type=normalize_bed_type(parsed_metadata.get("bed_type")),
     )
 
 

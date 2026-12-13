@@ -33,9 +33,8 @@ class _State:
         self.layer_num = 0
 
 
-# Two numbers no firmware in the table uses. 72 is the one reported from an H2C
-# in the field (#2916's logging change was added for exactly this gap).
-UNNAMED = [n for n in (68, 70, 71, 72, 73, 75, 76, 80, 200, 254) if n not in STAGE_NAMES]
+# Numbers past the end of Bambu Studio's list, as a newer printer might send.
+UNNAMED = [n for n in (80, 200, 254) if n not in STAGE_NAMES]
 
 
 class TestTheCard:
@@ -52,10 +51,11 @@ class TestTheCard:
         # The substitution must not swallow the table it is standing in for.
         assert get_derived_status_name(_State(stage)) == STAGE_NAMES[stage]
 
-    def test_the_label_matches_the_one_the_table_already_uses(self):
-        # Stage 74 is "Preparing" in STAGE_NAMES. An unnamed stage renders the
-        # same string rather than a second spelling of the same idea.
-        assert get_derived_status_name(_State(74)) == get_derived_status_name(_State(UNNAMED[0]))
+    def test_the_table_covers_every_stage_bambu_studio_names(self):
+        # 67-76 were missing, among them the 72 an H2C reported in the field, and 74 read "Preparing" although it is
+        # the check for objects left on the heatbed.
+        assert set(range(78)) <= set(STAGE_NAMES)
+        assert get_derived_status_name(_State(74)) == "Heatbed surface foreign object detection"
 
     def test_a_paused_printer_is_covered_too(self):
         assert get_derived_status_name(_State(UNNAMED[0], state="PAUSE")) == "Preparing"

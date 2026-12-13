@@ -113,6 +113,7 @@ export interface OverlayStatus {
   layer_num: number | null;
   total_layers: number | null;
   stg_cur_name: string | null;
+  step?: string | null;
   // Nozzle / bed / chamber readings for the overlay's temperature fields
   // (#1422). Only the keys a viewer is shown; chamber is absent on models
   // without a real sensor.
@@ -175,6 +176,7 @@ export interface Printer {
   external_camera_snapshot_url: string | null;  // optional single-frame override (#1177)
   camera_rotation: number;  // 0, 90, 180, 270 degrees
   plate_detection_enabled: boolean;  // Check plate before print
+  loaded_bed_type?: string | null;  // Zuletzt eingelegte Druckplatte (Merkhilfe)
   plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection
   created_at: string;
   updated_at: string;
@@ -371,6 +373,8 @@ export interface PrinterStatus {
   // Calibration stage tracking
   stg_cur: number;  // Current stage number (-1 = not calibrating)
   stg_cur_name: string | null;  // Human-readable current stage name
+  step?: string | null;  // Laufender Schritt, siehe utils/printSteps.ts
+  step_since?: number | null;  // Beginn dieses Schritts (Unix-Zeit)
   stg: number[];  // List of stage numbers in calibration sequence
   // Air conditioning mode (0=cooling, 1=heating)
   airduct_mode: number;

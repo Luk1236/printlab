@@ -22,6 +22,7 @@ from backend.app.services.completion_photo_plate import (
 )
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
 from backend.app.services.expected_prints import _print_ams_mappings, _print_cost_center_ids, _print_plate_ids
+from backend.app.services.plate_type import note_print_finished
 from backend.app.services.print_complete_flow import (
     _completion_belongs_to_queue_item,
     _compute_run_filament_grams,
@@ -300,6 +301,8 @@ async def on_print_complete(printer_id: int, data: dict):
                 archive = result.scalar_one_or_none()
                 if archive:
                     archive_id = archive.id
+
+    await note_print_finished(_rt().async_session, printer_id, archive_id, data.get("status", "completed"))
 
     # Cleanup: delete uploaded file from printer SD card to prevent phantom prints (Issue #374, #1542)
     # The print scheduler uploads files to the SD card root (/). Some printers (e.g. P1S, A1)

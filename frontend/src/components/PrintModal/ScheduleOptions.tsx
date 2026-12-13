@@ -129,7 +129,7 @@ export function ScheduleOptionsPanel({
       {/* Schedule type */}
       <div>
         <label className="block text-sm text-bambu-gray mb-2">{t('printModal.whenToPrint')}</label>
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-sm:flex-wrap">
           <button
             type="button"
             className={`flex-1 px-2 py-2 rounded-lg border text-sm flex items-center justify-center gap-1.5 transition-colors ${

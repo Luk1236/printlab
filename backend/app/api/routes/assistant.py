@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
@@ -27,6 +27,7 @@ from backend.app.services import (
     assistant_config,
     assistant_context,
     assistant_llm,
+    slice_advisor,
 )
 from backend.app.services.printer_manager import printer_manager
 
@@ -43,6 +44,15 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=12)
+    lang: Literal["de", "en"] = "de"
+
+
+class SliceAdviceRequest(BaseModel):
+    purpose: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    # Werte, mit denen der Dialog jetzt slicen würde (Profil plus eigene Änderungen); gelesen werden nur bekannte Schlüssel.
+    current: dict[str, Any] = Field(default_factory=dict, max_length=500)
+    material: str = Field(default="", max_length=80)
+    nozzle: float = Field(default=slice_advisor.DEFAULT_NOZZLE, ge=0.1, le=2.0)
     lang: Literal["de", "en"] = "de"
 
 
@@ -140,6 +150,40 @@ async def chat(
     text, raw_actions = assistant_actions.split_reply(reply)
     actions, rejected = assistant_actions.validate(raw_actions, pending, body.lang)
     return {"reply": text, "actions": actions, "rejected": rejected, "seconds": round(time.monotonic() - started, 1)}
+
+
+@router.post("/slice-advice")
+async def slice_advice(
+    body: SliceAdviceRequest,
+    _=RequirePermissionIfAuthEnabled(Permission.LIBRARY_UPLOAD),
+):
+    """Slicer-Werte zu einer Beschreibung vorschlagen (ohne etwas zu ändern).
+
+    ``ai`` sagt, ob das Modell mitgeholfen hat: ``used``, ``off`` (Assistent aus), ``busy`` (beantwortet gerade etwas
+    anderes) oder ``failed``. In jedem Fall gibt es Vorschläge aus den Stichwörtern.
+    """
+    config = assistant_config.read(settings.base_dir)
+    model_traits = None
+    if not config["enabled"]:
+        ai = "off"
+    elif _lock.locked():
+        ai = "busy"
+    else:
+        # Der Dialog wartet auf die Antwort: kurz halten, sonst zählen die Stichwörter.
+        short = {**config, "max_tokens": 200, "timeout_seconds": min(int(config["timeout_seconds"]), 60)}
+        async with _lock:
+            try:
+                model_traits = slice_advisor.parse_model_traits(
+                    await assistant_llm.chat(short, slice_advisor.model_messages(body.purpose))
+                )
+            except assistant_llm.AssistantError as exc:
+                logger.info("Slice-Berater ohne Modell: %s", exc)
+        ai = "failed" if model_traits is None else "used"
+    traits = slice_advisor.resolve_traits(slice_advisor.detect_traits(body.purpose), model_traits)
+    advice = slice_advisor.build_advice(
+        traits, body.current, material=body.material, nozzle=body.nozzle, lang=body.lang
+    )
+    return {"ai": ai, **advice}
 
 
 # Das Modell hängt seine Aktionsliste an ``ACTIONS:`` an — dieser Teil wird im

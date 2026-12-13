@@ -4,6 +4,7 @@
  * (siehe backend/tests/unit/test_file_size_budget.py). `client.ts` reicht die Hilfen von dort herein und bindet das
  * Ergebnis in `api` ein; die Typen werden von dort weiter ausgegeben.
  */
+import type { SliceRequest } from './types_slicer';
 
 export interface RemoteAccessStatus {
   supported: boolean;
@@ -57,6 +58,39 @@ export interface CrashReport {
   throttled_flags: string[];
   recent_logs: string[];
   dismissed: boolean;
+}
+
+/** Woraus sich ein Auftrag für eine andere Druckplatte neu slicen lässt (services/plate_type.py). */
+export interface PlateReslice {
+  name: string | null;
+  sliced_for: string | null;
+  loaded_bed_type: string | null;
+  is_active_print: boolean;
+  /** direct: gleiche Einstellungen, nur andere Platte. dialog: Slice-Fenster öffnen. none: keine Modelldatei da. */
+  mode: 'direct' | 'dialog' | 'none';
+  source: { kind: 'libraryFile' | 'archive'; id: number; filename: string } | null;
+  request: SliceRequest | null;
+}
+
+export interface PlateResliceTarget {
+  archiveId?: number;
+  libraryFileId?: number;
+  plateId?: number | null;
+}
+
+export interface PrintStepEntry {
+  step: string;
+  started_at: number;
+  seconds: number;
+}
+
+export interface PrintStepHistory {
+  name: string | null;
+  started_at: number | null;
+  ended_at: number | null;
+  current: { step: string; started_at: number } | null;
+  steps: PrintStepEntry[];
+  totals: Array<{ step: string; count: number; seconds: number }>;
 }
 
 export interface PiHealthWarning {
@@ -258,6 +292,33 @@ export interface AssistantAnswer {
   actions: AssistantAction[];
   rejected: number;
   seconds: number;
+}
+
+/** Vorschlag des KI-Slice-Beraters für eine Einstellung (services/slice_advisor.py). */
+export interface SliceAdviceSetting {
+  key: string;
+  label: string;
+  current: string | null;
+  /** Wert in der Form, die das Einstellungs-Panel bearbeitet (Prozent ohne Zeichen, Schalter als boolean). */
+  value: string | boolean;
+  /** Derselbe Wert, wie ihn das Prozess-Profil speichert („40%“, „1“). */
+  serialized: string;
+  reason: string;
+}
+
+export interface SliceAdvice {
+  ai: 'used' | 'off' | 'busy' | 'failed';
+  traits: { code: string; label: string }[];
+  settings: SliceAdviceSetting[];
+  notes: { level: 'info' | 'warning'; code: string; text: string }[];
+}
+
+export interface SliceAdviceRequest {
+  purpose: string;
+  current: Record<string, unknown>;
+  material: string;
+  nozzle?: number;
+  lang: 'de' | 'en';
 }
 
 export interface QuoteQueueRequest {
@@ -644,6 +705,8 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
       request<AssistantStatus>('/assistant/config', { method: 'PUT', body: JSON.stringify(update) }),
     assistantChat: (messages: { role: 'user' | 'assistant'; content: string }[], lang: string) =>
       request<AssistantAnswer>('/assistant/chat', { method: 'POST', body: JSON.stringify({ messages, lang }) }),
+    getSliceAdvice: (body: SliceAdviceRequest) =>
+      request<SliceAdvice>('/assistant/slice-advice', { method: 'POST', body: JSON.stringify(body) }),
     // Wort-für-Wort-Antwort über SSE (routes/assistant.py chat-stream). Aktionen kommen nur im „done“-Ereignis.
     streamAssistantChat: async (
       messages: { role: 'user' | 'assistant'; content: string }[],
@@ -1005,5 +1068,24 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
       method: 'POST',
       body: JSON.stringify(printerId ? { printer_id: printerId } : {}),
     }),
+  // Falsche Druckplatte: Quelle zum Neu-Slicen, eingelegte Platte merken.
+  getPlateReslice: (printerId: number, target: PlateResliceTarget = {}) => {
+    const params = new URLSearchParams();
+    if (target.archiveId != null) params.set('archive_id', String(target.archiveId));
+    if (target.libraryFileId != null) params.set('library_file_id', String(target.libraryFileId));
+    if (target.plateId != null) params.set('plate_id', String(target.plateId));
+    const query = params.toString();
+    return request<PlateReslice>(`/printers/${printerId}/plate-reslice${query ? `?${query}` : ''}`);
+  },
+  setLoadedPlate: (printerId: number, bedType: string | null) =>
+    request<{ loaded_bed_type: string | null }>(`/printers/${printerId}/loaded-plate`, {
+      method: 'PUT',
+      body: JSON.stringify({ bed_type: bedType }),
+    }),
+  getPrintSteps: (printerId: number) => request<PrintStepHistory>(`/printers/${printerId}/steps`),
+  getFaultTexts: (printerId: number, lang: string, codes: string[]) =>
+    request<Record<string, string>>(
+      `/printers/${printerId}/fault-texts?lang=${encodeURIComponent(lang)}&codes=${encodeURIComponent(codes.join(','))}`
+    ),
   };
 }

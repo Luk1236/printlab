@@ -39,8 +39,10 @@ from backend.app.api.routes import (
     plate_clearance_route,
     plate_station_route,
     plate_tuning,
+    plate_type_route,
     plate_wizard,
     plugins_route,
+    print_insight_route,
     push,
     quality,
     queue_precheck_route,
@@ -66,6 +68,10 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     app.include_router(hardware.router, prefix=prefix)
     app.include_router(spool_auto_fallback.router, prefix=prefix)
     app.include_router(plate_tuning.router, prefix=prefix)
+    # Falsche Druckplatte: eingelegte Platte merken, Auftrag passend neu slicen.
+    app.include_router(plate_type_route.router, prefix=prefix)
+    # Schrittverlauf des laufenden Drucks, Fehlertexte in der Sprache der Oberfläche.
+    app.include_router(print_insight_route.router, prefix=prefix)
     app.include_router(assistant.router, prefix=prefix)
     app.include_router(selftest.router, prefix=prefix)
     # Auto-Einrichtung: erledigt bei der Inbetriebnahme selbst, was ohne Zugangsdaten geht.

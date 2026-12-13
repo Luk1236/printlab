@@ -8,9 +8,8 @@ import { UpdatedStreamOverlay } from '../components/UpdatedStreamOverlay';
 import { api, ApiError, withStreamToken } from '../api/client';
 import { formatDuration, formatETA, type TimeFormat } from '../utils/date';
 import { mapModelCode } from '../utils/printerModel';
+import { currentStep, stepLabel } from '../utils/printSteps';
 import { useOverlayCameraRecovery } from '../hooks/useOverlayCameraRecovery';
-
-type TFunction = (key: string, options?: Record<string, unknown>) => string;
 
 type OverlaySize = 'small' | 'medium' | 'large';
 
@@ -75,8 +74,11 @@ function parseConfig(params: URLSearchParams): OverlayConfig {
 
 // Accepts the minimal shape shared by PrinterStatus (logged-in path) and the
 // token-authed OverlayStatus (kiosk path) — both carry state + stg_cur_name.
-function getStatusText(status: { state: string | null; stg_cur_name?: string | null }, t: TFunction): string {
-  if (status.stg_cur_name) return status.stg_cur_name;
+function getStatusText(status: { state: string | null; step?: string | null; stg_cur_name?: string | null }, t: I18nTFunction): string {
+  // Pause and print keep the overlay's own wording below; every other step is named.
+  const step = currentStep(status);
+  if (step && step !== '0' && step !== 'paused') return stepLabel(step, t);
+  if (!step && status.stg_cur_name) return status.stg_cur_name;
 
   switch (status.state) {
     case 'RUNNING': return t('streamOverlay.status.printing');
