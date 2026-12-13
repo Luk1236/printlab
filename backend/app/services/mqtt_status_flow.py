@@ -24,6 +24,7 @@ from sqlalchemy import delete, select, text  # noqa: F401 — select bleibt in d
 
 from backend.app.services import kprofile_drift, slot_unlink_grace
 from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.fault_notification import fault_texts
 from backend.app.services.hms_errors import hms_fault_counts as _hms_fault_counts
 from backend.app.services.slot_nozzle import (
     nozzle_diameter_for_extruder,
@@ -795,8 +796,14 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                         if not description or short_code in _HMS_NOTIFICATION_SUPPRESS:
                             continue
 
-                        error_type = _hms_error_title(error.module)
-                        error_detail = description
+                        error_type, error_detail = await fault_texts(
+                            db,
+                            printer_id,
+                            printer.serial_number if printer else None,
+                            state,
+                            error,
+                            _hms_error_title(error.module),
+                        )
 
                         await _rt().notification_service.on_printer_error(
                             printer_id, printer_name, error_type, db, error_detail, image_data=error_image_data

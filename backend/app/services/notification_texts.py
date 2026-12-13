@@ -12,6 +12,7 @@ from backend.app.models.notification_template import DEFAULT_TEMPLATES
 # Fünf zusätzliche Sprachen zu Englisch und Deutsch, für die häufigsten Ereignisse eines Drucks.
 _TEXT: dict[str, dict[str, tuple[str, str]]] = {
     "de": {
+        "printer_error": ("Druckerfehler: {error_type}", "{printer}\n{error_detail}"),
         "print_start": ("Druck gestartet", "{printer}: {filename}\nGeschätzt: {estimated_time}"),
         "print_complete": ("Druck fertig", "{printer}: {filename}\nZeit: {duration}\nMaterial: {filament_grams} g"),
         "print_failed": ("Druck fehlgeschlagen", "{printer}: {filename}\nZeit: {duration}\nGrund: {reason}"),
@@ -19,6 +20,7 @@ _TEXT: dict[str, dict[str, tuple[str, str]]] = {
         "print_progress": ("Druck zu {progress} % fertig", "{printer}: {filename}\nVerbleibend: {remaining_time}"),
     },
     "es": {
+        "printer_error": ("Error de la impresora: {error_type}", "{printer}\n{error_detail}"),
         "print_start": ("Impresión iniciada", "{printer}: {filename}\nEstimado: {estimated_time}"),
         "print_complete": (
             "Impresión terminada",
@@ -29,6 +31,7 @@ _TEXT: dict[str, dict[str, tuple[str, str]]] = {
         "print_progress": ("Impresión al {progress} %", "{printer}: {filename}\nRestante: {remaining_time}"),
     },
     "fr": {
+        "printer_error": ("Erreur de l'imprimante : {error_type}", "{printer}\n{error_detail}"),
         "print_start": ("Impression démarrée", "{printer} : {filename}\nEstimé : {estimated_time}"),
         "print_complete": (
             "Impression terminée",
@@ -39,6 +42,7 @@ _TEXT: dict[str, dict[str, tuple[str, str]]] = {
         "print_progress": ("Impression à {progress} %", "{printer} : {filename}\nRestant : {remaining_time}"),
     },
     "it": {
+        "printer_error": ("Errore della stampante: {error_type}", "{printer}\n{error_detail}"),
         "print_start": ("Stampa avviata", "{printer}: {filename}\nStimato: {estimated_time}"),
         "print_complete": (
             "Stampa completata",
@@ -49,6 +53,7 @@ _TEXT: dict[str, dict[str, tuple[str, str]]] = {
         "print_progress": ("Stampa al {progress}%", "{printer}: {filename}\nRimanente: {remaining_time}"),
     },
     "ja": {
+        "printer_error": ("プリンターエラー: {error_type}", "{printer}\n{error_detail}"),
         "print_start": ("印刷開始", "{printer}: {filename}\n予想時間: {estimated_time}"),
         "print_complete": ("印刷完了", "{printer}: {filename}\n時間: {duration}\nフィラメント: {filament_grams} g"),
         "print_failed": ("印刷失敗", "{printer}: {filename}\n時間: {duration}\n理由: {reason}"),
@@ -56,6 +61,7 @@ _TEXT: dict[str, dict[str, tuple[str, str]]] = {
         "print_progress": ("印刷 {progress}% 完了", "{printer}: {filename}\n残り: {remaining_time}"),
     },
     "zh-CN": {
+        "printer_error": ("打印机错误: {error_type}", "{printer}\n{error_detail}"),
         "print_start": ("开始打印", "{printer}: {filename}\n预计: {estimated_time}"),
         "print_complete": ("打印完成", "{printer}: {filename}\n用时: {duration}\n耗材: {filament_grams} g"),
         "print_failed": ("打印失败", "{printer}: {filename}\n用时: {duration}\n原因: {reason}"),

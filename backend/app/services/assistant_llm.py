@@ -32,7 +32,9 @@ def _chat_body(config: dict[str, Any], messages: list[dict[str, str]], *, stream
     }
     if str(config.get("model") or "").strip().lower().startswith(_THINKING_PREFIXES):
         # Denkmodelle (z. B. qwen3/qwen3.5) verbrauchen auf dem Pi sonst Minuten für interne <think>-Tokens.
+        # Ollama wertet unter /v1 nur ``reasoning_effort`` aus; ``think`` gilt dort nicht (nur unter /api/chat).
         body["think"] = False
+        body["reasoning_effort"] = "none"
     return body
 
 

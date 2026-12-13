@@ -292,7 +292,7 @@ export function QuoteCalculator() {
             />
           </label>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!canCompute} onClick={compute}>
             <Calculator className="w-4 h-4" />
             {t('quote.compute')}

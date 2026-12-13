@@ -37,17 +37,17 @@ def _stage_records(caplog):
 class TestUnnamedStageIsReported:
     def test_the_h2c_stage_that_prompted_this(self, client, caplog):
         with caplog.at_level(logging.INFO):
-            client._update_state({"stg_cur": 72})
+            client._update_state({"stg_cur": 82})
         records = _stage_records(caplog)
         assert len(records) == 1
         message = records[0].getMessage()
-        assert "72" in message
+        assert "82" in message
         assert "H2C" in message
 
     def test_the_message_carries_what_naming_it_later_needs(self, client, caplog):
         client._update_state({"gcode_state": "RUNNING", "layer_num": 7, "total_layer_num": 240})
         with caplog.at_level(logging.INFO):
-            client._update_state({"stg_cur": 72})
+            client._update_state({"stg_cur": 82})
         message = _stage_records(caplog)[0].getMessage()
         # Where it came from, named, so a sequence can be reconstructed from
         # several of these lines rather than only the stage in isolation.
@@ -57,20 +57,20 @@ class TestUnnamedStageIsReported:
     def test_reported_once_per_stage_not_once_per_transition(self, client, caplog):
         """A stage can be entered repeatedly within a single print."""
         with caplog.at_level(logging.INFO):
-            client._update_state({"stg_cur": 72})
+            client._update_state({"stg_cur": 82})
             client._update_state({"stg_cur": 0})
-            client._update_state({"stg_cur": 72})
+            client._update_state({"stg_cur": 82})
         assert len(_stage_records(caplog)) == 1
 
     def test_a_second_unnamed_stage_is_still_reported(self, client, caplog):
         with caplog.at_level(logging.INFO):
-            client._update_state({"stg_cur": 72})
-            client._update_state({"stg_cur": 71})
+            client._update_state({"stg_cur": 82})
+            client._update_state({"stg_cur": 83})
         assert len(_stage_records(caplog)) == 2
 
 
 class TestQuietWhereItShouldBe:
-    @pytest.mark.parametrize("stage", [0, 22, 39, 66, 74])
+    @pytest.mark.parametrize("stage", [0, 22, 39, 66, 72, 74])
     def test_a_stage_we_can_name_says_nothing_at_info(self, client, caplog, stage):
         assert stage in STAGE_NAMES
         with caplog.at_level(logging.INFO):

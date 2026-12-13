@@ -275,16 +275,25 @@ export function positionsToBinaryStl(positions: Float32Array, mirrorY = true): A
   return buffer;
 }
 
+/** Datei (STL/OBJ/3MF/AMF/PLY) → Dreiecke, mittig auf dem Ursprung und auf z=0 gestellt. */
+export async function loadModelPositions(
+  fileName: string,
+  source: ArrayBuffer | Blob,
+  transform?: Partial<ModelTransform>,
+): Promise<Float32Array> {
+  const { loadModel } = await import('three-slicer-viewer/loaders');
+  const objects = (await loadModel(fileName, source)) as LoadedObjectLike[];
+  if (objects.length === 0) throw new Error('model contains no triangles');
+  return transformAndCenterOnOrigin(objects, transform);
+}
+
 /** Datei (STL/OBJ/3MF/AMF/PLY) → Binär-STL für den Kern (siehe oben). */
 export async function prepareInput(
   fileName: string,
   source: ArrayBuffer | Blob,
   transform?: Partial<ModelTransform>,
 ): Promise<ArrayBuffer> {
-  const { loadModel } = await import('three-slicer-viewer/loaders');
-  const objects = (await loadModel(fileName, source)) as LoadedObjectLike[];
-  if (objects.length === 0) throw new Error('model contains no triangles');
-  return positionsToBinaryStl(transformAndCenterOnOrigin(objects, transform));
+  return positionsToBinaryStl(await loadModelPositions(fileName, source, transform));
 }
 
 /** Orca-Maps (+Dialog-Overrides) → Kern-Parameter. Nutzt den katalogfreien

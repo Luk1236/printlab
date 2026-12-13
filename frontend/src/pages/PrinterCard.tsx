@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { mapModelCode } from '../utils/printerModel';
+import { useIsPhoneScreen } from '../hooks/useIsPhoneScreen';
 import { formatPrintName } from '../utils/printName';
 import { computePopoverPosition, type PopoverPosition } from '../utils/popoverPosition';
 import { openCameraWindow, type CameraViewMode } from '../utils/camera';
@@ -49,6 +50,8 @@ import { PlateClearedIcon } from '../components/icons/PlateClearedIcon';
 import { SkipObjectsModal, SkipObjectsIcon } from '../components/SkipObjectsModal';
 import { FileUploadModal } from '../components/FileUploadModal';
 import { PrintModal } from '../components/PrintModal';
+import { PrintStepLine } from '../components/PrintStepLine';
+import { PlateMismatchBanner } from '../components/plate/PlateMismatchBanner';
 import { PrinterInfoModal } from '../components/PrinterInfoModal';
 import { FeedDirectionModal } from '../components/FeedDirectionModal';
 import { AmsBackupBadge, ExternalSpoolToggle, HeaterThermometer, HumidityIndicator, InletBadge, KValueLine, NozzleBadge, NozzleIcon, TemperatureIndicator } from '../components/printer/StatusIndicators';
@@ -71,7 +74,6 @@ import {
   amsSideBadge,
   buildCardScaleStyle,
   dryingBlockedKey,
-  getStatusDisplay,
   isProject3mf,
   isSlicedFileName,
   needsSlicingMessage,
@@ -135,6 +137,7 @@ export function PrinterCard({
   aiLastError = null,
 }: PrinterCardProps) {
   const { t } = useTranslation();
+  const isPhone = useIsPhoneScreen();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -1494,7 +1497,7 @@ export function PrinterCard({
   // Plain computation rather than useMemo: this sits after the card's early
   // returns, where a hook would break the rules-of-hooks ordering, and
   // building ten strings per render costs nothing.
-  const cardScaleStyle = buildCardScaleStyle(cardSize);
+  const cardScaleStyle = buildCardScaleStyle(cardSize, isPhone);
 
   const getImageSize = () => {
     switch (cardSize) {
@@ -2333,6 +2336,7 @@ export function PrinterCard({
           </>
         ) : status?.connected && (
           <>
+            <PlateMismatchBanner printerId={printer.id} printerName={printer.name} status={status} />
             {/* Compact: Simple status bar */}
             {viewMode === 'compact' ? (
               (() => {
@@ -2464,9 +2468,9 @@ export function PrinterCard({
                           printName={printName || undefined}
                           className="w-24 h-24 max-[520px]:w-20 max-[520px]:h-20"
                         />
-                        <div className="flex h-24 max-[520px]:h-20 min-w-0 flex-1 flex-col justify-between pt-1">
+                        <div className="flex min-h-24 max-[520px]:min-h-20 min-w-0 flex-1 flex-col justify-between pt-1">
                           <div className="flex min-h-[18px] items-center gap-2 pr-8">
-                            <p className="min-w-0 truncate text-sm text-bambu-gray">{getStatusDisplay(status.state, status.stg_cur_name)}</p>
+                            <PrintStepLine printerId={printer.id} printerName={printer.name} status={status} />
                             {plateStatusPill}
                           </div>
                           <p className={`min-h-[18px] truncate pr-8 text-sm ${printName ? 'text-white' : 'text-bambu-gray/70'}`}>

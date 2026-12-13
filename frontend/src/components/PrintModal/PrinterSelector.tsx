@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useQueryClient, useQueries } from '@tanstack/react-query';
 import {
   Printer as PrinterIcon,
@@ -14,6 +15,7 @@ import {
 import { api, type PrinterStatus } from '../../api/client';
 import { getColorName } from '../../utils/colors';
 import { isGcodeCompatible } from '../../utils/printer';
+import { statusLabel } from '../../utils/printSteps';
 import {
   normalizeColorForCompare,
   colorsAreSimilar,
@@ -233,6 +235,7 @@ export function PrinterSelector({
   onTargetLocationChange,
   slicedForModel,
 }: PrinterSelectorWithMappingProps) {
+  const { t } = useTranslation();
   // State for showing all printers vs only matching model
   const [showAllPrinters, setShowAllPrinters] = useState(false);
 
@@ -270,16 +273,8 @@ export function PrinterSelector({
   const getPrinterStateLabel = (printerId: number): string | null => {
     const status = printerStatusMap.get(printerId);
     if (!status) return null;
-    if (!status.connected) return 'Offline';
-    const state = status.state;
-    if (!state) return null;
-    if (state === 'RUNNING') return status.stg_cur_name || 'Printing';
-    if (state === 'PREPARE') return 'Preparing';
-    if (state === 'PAUSE') return 'Paused';
-    if (state === 'IDLE') return 'Idle';
-    if (state === 'FINISH') return 'Finished';
-    if (state === 'FAILED') return 'Failed';
-    return state;
+    if (!status.connected) return t('printers.status.offline');
+    return status.state ? statusLabel(status, t) : null;
   };
 
   // Filter by sliced model (only in printer mode, when slicedForModel is set)
@@ -575,7 +570,7 @@ export function PrinterSelector({
               type="button"
               onClick={() => handlePrinterClick(printer.id)}
               disabled={disabled}
-              className={`w-full flex items-center gap-3 p-3 rounded-lg border transition-colors ${
+              className={`w-full flex max-sm:flex-wrap items-center gap-3 p-3 rounded-lg border transition-colors ${
                 disabled
                   ? 'border-bambu-dark-tertiary bg-bambu-dark opacity-50 cursor-not-allowed'
                   : selected
@@ -594,7 +589,7 @@ export function PrinterSelector({
                   }`}
                 />
               </div>
-              <div className="text-left flex-1">
+              <div className="text-left flex-1 min-w-0">
                 <p className={`font-medium ${disabled ? 'text-bambu-gray' : 'text-white'}`}>
                   {printer.name}
                   {!printer.is_active && <span className="text-bambu-gray text-xs ml-2">(inactive)</span>}
@@ -604,7 +599,7 @@ export function PrinterSelector({
                 </p>
               </div>
               {stateLabel && (
-                <span className={`text-xs px-2 py-0.5 rounded-full ${
+                <span className={`text-xs px-2 py-0.5 rounded-full max-sm:order-1 max-sm:rounded-lg max-sm:text-left ${
                   busy
                     ? 'bg-yellow-100 dark:bg-yellow-500/20 text-yellow-700 dark:text-yellow-400'
                     : 'bg-bambu-green/20 text-bambu-green'

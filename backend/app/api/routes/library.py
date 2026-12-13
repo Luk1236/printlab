@@ -2688,7 +2688,14 @@ async def get_library_file_plates(
                 root = ET.fromstring(content)
 
                 for plate_elem in root.findall(".//plate"):
-                    plate_info = {"filaments": [], "prediction": None, "weight": None, "name": None, "objects": []}
+                    plate_info = {
+                        "filaments": [],
+                        "prediction": None,
+                        "weight": None,
+                        "name": None,
+                        "objects": [],
+                        "bed_type": None,
+                    }
 
                     plate_index = None
                     for meta in plate_elem.findall("metadata"):
@@ -2709,6 +2716,8 @@ async def get_library_file_plates(
                                 plate_info["weight"] = float(value)
                             except ValueError:
                                 pass  # Leave weight as None if not a valid number
+                        elif key == "curr_bed_type" and value:
+                            plate_info["bed_type"] = value.strip()
 
                     # Get filaments used in this plate
                     for filament_elem in plate_elem.findall("filament"):
@@ -2774,6 +2783,11 @@ async def get_library_file_plates(
                 except Exception:
                     continue
 
+            # OrcaSlicer may leave the plate out of slice_info; then the project-wide value applies to every plate.
+            project_bed_type = None
+            if not any(info["bed_type"] for info in plate_metadata.values()):
+                project_bed_type = (lib_file.file_metadata or {}).get("bed_type")
+
             # Build plate list
             for idx in plate_indices:
                 meta = plate_metadata.get(idx, {})
@@ -2805,6 +2819,7 @@ async def get_library_file_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
+                        "bed_type": meta.get("bed_type") or project_bed_type,
                     }
                 )
 

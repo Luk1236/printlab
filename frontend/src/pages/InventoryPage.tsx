@@ -1634,7 +1634,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
           <div className="bg-bambu-dark-secondary rounded-lg p-4">
             <div className="flex items-center gap-2 mb-1">
               <Package className="w-4 h-4 text-bambu-green" />
-              <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide">{t('inventory.totalInventory')}</span>
+              <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide max-sm:tracking-normal max-sm:normal-case">{t('inventory.totalInventory')}</span>
             </div>
             <div className="text-xl font-bold text-white">{formatWeight(stats.totalWeight, true)}</div>
             <div className="text-xs text-bambu-gray mt-1">{stats.totalSpools} {stats.totalSpools !== 1 ? t('inventory.spools') : t('inventory.spool')}</div>
@@ -1645,7 +1645,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
             <div className="flex items-center justify-between gap-2 mb-1">
               <div className="flex items-center gap-2">
                 <TrendingDown className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide">{t('inventory.totalConsumed')}</span>
+                <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide max-sm:tracking-normal max-sm:normal-case">{t('inventory.totalConsumed')}</span>
               </div>
               {stats.totalConsumed > 0 && resetableSpoolIds.length > 0 && (
                 <button
@@ -1666,7 +1666,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
           <div className="bg-bambu-dark-secondary rounded-lg p-4">
             <div className="flex items-center gap-2 mb-1">
               <Layers className="w-4 h-4 text-green-600 dark:text-green-400" />
-              <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide">{t('inventory.byMaterial')}</span>
+              <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide max-sm:tracking-normal max-sm:normal-case">{t('inventory.byMaterial')}</span>
             </div>
             <div className="flex flex-wrap gap-1.5 mt-1">
               {topMaterials.map(([mat, data]) => (
@@ -1684,7 +1684,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
           <div className="bg-bambu-dark-secondary rounded-lg p-4">
             <div className="flex items-center gap-2 mb-1">
               <Printer className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-              <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide">{t('inventory.inPrinter')}</span>
+              <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide max-sm:tracking-normal max-sm:normal-case">{t('inventory.inPrinter')}</span>
             </div>
             <div className="text-xl font-bold text-white">{inPrinterCount}</div>
             <div className="text-xs text-bambu-gray mt-1">{t('inventory.loadedInAms')}</div>
@@ -1694,7 +1694,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
           <div className="bg-bambu-dark-secondary rounded-lg p-4">
             <div className="flex items-center gap-2 mb-1">
               <AlertTriangle className="w-4 h-4 text-yellow-600 dark:text-yellow-400" />
-              <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide">{t('inventory.lowStock')}</span>
+              <span className="text-xs text-bambu-gray font-medium uppercase tracking-wide max-sm:tracking-normal max-sm:normal-case">{t('inventory.lowStock')}</span>
             </div>
             <div className={`text-xl font-bold ${stats.lowStock > 0 ? 'text-yellow-700 dark:text-yellow-400' : 'text-white'}`}>{stats.lowStock}</div>
             <div className="text-xs text-bambu-gray mt-1 flex items-center gap-2">

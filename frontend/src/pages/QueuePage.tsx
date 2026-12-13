@@ -1961,7 +1961,7 @@ export function QueuePage() {
 
       {/* Tab strip — Active queue is the main view; History and Timeline
           live in their own tabs so the queue page stays focused. */}
-      <div className="flex gap-1 border-b border-bambu-dark-tertiary mb-6 overflow-x-auto">
+      <div className="flex gap-1 border-b border-bambu-dark-tertiary mb-6 overflow-x-auto overflow-y-hidden">
         {([
           { id: 'queue' as const, label: t('queue.tabs.queue'), icon: Clock, count: pendingItems.length + activeItems.length },
           { id: 'batches' as const, label: t('queue.tabs.batches'), icon: Package, count: activeBatchCount },

@@ -22,10 +22,17 @@ backend/app/data/hms_catalog_extra.json holds `print_error` texts Bambu Studio d
 ship (they came from the ha-bambulab table PrintLab used before). They are
 merged in only where Studio has no entry, so Studio always wins.
 
+Studio ships the same texts translated (hms_<lang>_<model>.json). Those go into
+backend/app/data/hms_texts/<lang>.json.gz, one file per PrintLab language, in the
+same shape as the catalog but without its English: a code is only listed when
+Studio has a translation for exactly the English sentence the catalog uses, so a
+translated text can never belong to another model's meaning of the same code.
+
 Run it by hand when Bambu Studio updates its HMS files, and review the diff:
 added codes, changed texts and codes that lost their text are all visible there.
 """
 
+import gzip
 import json
 import subprocess
 import sys
@@ -35,6 +42,25 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = REPO_ROOT / "backend" / "app" / "data" / "hms_catalog.json"
 EXTRA = REPO_ROOT / "backend" / "app" / "data" / "hms_catalog_extra.json"
+
+TEXTS_DIR = REPO_ROOT / "backend" / "app" / "data" / "hms_texts"
+
+# PrintLab language -> the spelling Bambu Studio uses in its file names.
+LANGUAGES = {
+    "de": "de",
+    "es": "es",
+    "fr": "fr",
+    "it": "it",
+    "ja": "ja",
+    "ko": "ko",
+    "nl": "nl",
+    "pt-BR": "pt-BR",
+    "ru": "ru",
+    "sv": "sv",
+    "tr": "tr",
+    "zh-CN": "zh-cn",
+    "zh-TW": "zh-tw",
+}
 
 SECTIONS = {"hms": ("device_hms", 16), "error": ("device_error", 8)}
 
@@ -51,19 +77,19 @@ def _studio_commit(studio: Path) -> str:
         return "unknown"
 
 
-def _load_models(hms_dir: Path) -> tuple[dict[str, dict[str, dict[str, str]]], dict[str, int]]:
+def _load_models(hms_dir: Path, lang: str = "en") -> tuple[dict[str, dict[str, dict[str, str]]], dict[str, int]]:
     """Return {section: {model: {code: text}}} and each model file's `ver`."""
     per_model: dict[str, dict[str, dict[str, str]]] = {section: {} for section in SECTIONS}
     versions: dict[str, int] = {}
-    files = sorted(hms_dir.glob("hms_en_*.json"))
+    files = sorted(hms_dir.glob(f"hms_{lang}_*.json"))
     if not files:
-        sys.exit(f"no hms_en_*.json files in {hms_dir}")
+        sys.exit(f"no hms_{lang}_*.json files in {hms_dir}")
     for path in files:
-        model = path.stem.removeprefix("hms_en_")
+        model = path.stem.removeprefix(f"hms_{lang}_")
         doc = json.loads(path.read_text(encoding="utf-8"))
         versions[model] = doc.get("ver", 0)
         for section, (source_key, length) in SECTIONS.items():
-            entries = doc["data"][source_key]["en"]
+            entries = doc["data"][source_key][lang]
             table: dict[str, str] = {}
             for entry in entries:
                 code = entry["ecode"].strip().upper()
@@ -103,6 +129,61 @@ def _merge(tables: dict[str, dict[str, str]]) -> tuple[dict[str, str], dict[str,
     return merged, overrides, conflicts
 
 
+def _translate(
+    english: dict[str, dict[str, str]],
+    translated: dict[str, dict[str, str]],
+    merged: dict[str, str],
+    overrides: dict[str, dict[str, str]],
+) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """The translations of one language, split like the English catalog."""
+    models = sorted(translated)
+    out: dict[str, str] = {}
+    for code, text in merged.items():
+        if not text:
+            continue
+        for model in models:
+            if english.get(model, {}).get(code) == text and translated[model].get(code):
+                out[code] = translated[model][code]
+                break
+    by_model: dict[str, dict[str, str]] = {}
+    for model in models:
+        found = {code: translated[model].get(code, "") for code, text in overrides.get(model, {}).items() if text}
+        found = {code: text for code, text in found.items() if text}
+        if found:
+            by_model[model] = found
+    return out, by_model
+
+
+def _write_language(hms_dir: Path, lang: str, english: dict, catalog: dict) -> None:
+    translated, _ = _load_models(hms_dir, LANGUAGES[lang])
+    doc: dict = {}
+    for section in SECTIONS:
+        merged, by_model = _translate(
+            english[section], translated[section], catalog[section], catalog[f"{section}_by_model"]
+        )
+        doc[section] = merged
+        doc[f"{section}_by_model"] = by_model
+    # Codes without a translation of their own (the extra table, newer codes) often say word for word what another
+    # code says; that one's translation is then theirs too.
+    by_sentence: dict[str, str] = {}
+    for section in SECTIONS:
+        for code, text in doc[section].items():
+            by_sentence.setdefault(catalog[section][code], text)
+    for section in SECTIONS:
+        for code, text in catalog[section].items():
+            if text and code not in doc[section] and text in by_sentence:
+                doc[section][code] = by_sentence[text]
+    extra = json.loads(EXTRA.read_text(encoding="utf-8")).get("translations", {}).get(lang, {})
+    for code, text in extra.items():
+        if catalog["error"].get(code):
+            doc["error"].setdefault(code, text)
+    payload = json.dumps(doc, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    path = TEXTS_DIR / f"{lang}.json.gz"
+    # mtime=0: the same input gives the same file, so a rerun shows up in git only when a text changed.
+    path.write_bytes(gzip.compress(payload, compresslevel=9, mtime=0))
+    print(f"{lang}: {len(doc['hms'])} + {len(doc['error'])} texts ({path.stat().st_size // 1024} KB)")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -115,7 +196,7 @@ def main() -> None:
             "generator": "scripts/generate_hms_catalog.py",
             "bambu_studio_commit": _studio_commit(studio),
             "model_file_versions": versions,
-            "extra": str(EXTRA.relative_to(REPO_ROOT)),
+            "extra": EXTRA.relative_to(REPO_ROOT).as_posix(),
         }
     }
     for section in SECTIONS:
@@ -137,7 +218,11 @@ def main() -> None:
     catalog["error"] = dict(sorted(catalog["error"].items()))
     print(f"extra: {added} of {len(extra['error'])} codes added (the rest are now in Bambu Studio)")
 
-    OUTPUT.write_text(json.dumps(catalog, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    TEXTS_DIR.mkdir(exist_ok=True)
+    for lang in LANGUAGES:
+        _write_language(hms_dir, lang, per_model, catalog)
+
+    OUTPUT.write_text(json.dumps(catalog, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {OUTPUT.relative_to(REPO_ROOT)} ({OUTPUT.stat().st_size // 1024} KB)")
 
 

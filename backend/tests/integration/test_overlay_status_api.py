@@ -157,6 +157,7 @@ class TestOverlayFeedPayload:
             "layer_num",
             "total_layers",
             "stg_cur_name",
+            "step",  # stage key only, drawn as the translated status line
             "temperatures",
             "time_format",
         }

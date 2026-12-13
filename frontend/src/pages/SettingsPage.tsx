@@ -2432,12 +2432,12 @@ export function SettingsPage() {
 
           {/* Left Column: Providers */}
           <div>
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-lg font-semibold text-white flex items-center gap-2" id="card-providers">
                 <Bell className="w-5 h-5 text-bambu-green" />
                 {t('settings.providers')}
               </h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
                   variant="secondary"
@@ -2480,7 +2480,7 @@ export function SettingsPage() {
             {/* Notification Language Setting */}
             <Card className="mb-4">
               <CardContent className="py-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 max-sm:flex-wrap">
                   <div>
                     <p className="text-white text-sm font-medium">{t('settings.notificationLanguage')}</p>
                     <p className="text-xs text-bambu-gray">{t('settings.notificationLanguageDescription')}</p>
@@ -4150,7 +4150,7 @@ export function SettingsPage() {
       {activeTab === 'users' && (
         <div className="space-y-3">
           {/* Sub-tab Navigation */}
-          <div className="flex gap-1 border-b border-bambu-dark-tertiary">
+          <div className="flex flex-wrap gap-1 border-b border-bambu-dark-tertiary">
             <button
               onClick={() => setUsersSubTab('users')}
               className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px lg:border-b-0 lg:border-l-2 lg:-ml-px lg:mb-0 lg:justify-start flex items-center gap-2 ${
@@ -4249,7 +4249,7 @@ export function SettingsPage() {
           {/* Auth Toggle Header */}
           <Card>
             <CardContent className="py-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 max-sm:flex-wrap">
                 <div className="flex items-center gap-3">
                   <div className={`w-10 h-10 rounded-full flex items-center justify-center ${authEnabled ? 'bg-green-500/20' : 'bg-gray-500/20'}`}>
                     {authEnabled ? (

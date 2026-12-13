@@ -12,11 +12,11 @@ from typing import Any
 # Kuratierte Wissensbasis über offizielle Bambu Lab P2S Fehler- und Wartungsverfahren
 HMS_ENTRIES: list[dict[str, Any]] = [
     {
-        "id": "HMS_0300_0100_0001_0001",
-        "code": "0300-0100",
+        "id": "HMS_0300_0200_0001_0002",
+        "code": "0300-0200",
         "title": "Düsen-Temperaturanomalie (Nozzle Temperature Malfunction)",
         "category": "Extruder & Hotend",
-        "keywords": ["düse", "nozzle", "temperatur", "heater", "thermistor", "hotend", "0300-0100"],
+        "keywords": ["düse", "nozzle", "temperatur", "heater", "thermistor", "hotend", "0300-0200"],
         "cause": "Der Temperatursensor (Thermistor) oder die Heizpatrone des Hotends hat einen Wackelkontakt oder liefert unplausible Werte.",
         "steps": [
             "1. Drucker ausschalten und Hotend abkühlen lassen.",
@@ -26,14 +26,14 @@ HMS_ENTRIES: list[dict[str, Any]] = [
             "5. Falls das Problem fortbesteht: Ersatz-Hotend einbauen (2× M2×14 Schrauben mit Inbusschlüssel 1,5 mm).",
         ],
         "tools_needed": ["Inbusschlüssel 1,5 mm", "Wärmeleitpaste"],
-        "wiki_url": "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0300-0100-0001-0001",
+        "wiki_url": "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0300-0200-0001-0002",
     },
     {
-        "id": "HMS_0300_0200_0001_0002",
-        "code": "0300-0200",
+        "id": "HMS_0300_0100_0001_0001",
+        "code": "0300-0100",
         "title": "Druckbett-Heizfehler (Heatbed Temperature Malfunction)",
         "category": "Druckbett",
-        "keywords": ["bett", "heatbed", "bett-temperatur", "heizbett", "0300-0200"],
+        "keywords": ["bett", "heatbed", "bett-temperatur", "heizbett", "0300-0100"],
         "cause": "Das Heizbett erreicht die Solltemperatur nicht in der erwarteten Zeit oder die Übertemperatursicherung hat angesprochen.",
         "steps": [
             "1. Netzstecker des Druckers ziehen.",
@@ -42,14 +42,14 @@ HMS_ENTRIES: list[dict[str, Any]] = [
             "4. Druckraumtür und Deckel geschlossen halten, wenn hohe Betttemperaturen (>80 °C) für ABS/ASA gefordert werden.",
         ],
         "tools_needed": ["Sichtprüfung"],
-        "wiki_url": "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0300-0200-0001-0002",
+        "wiki_url": "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0300-0100-0001-0001",
     },
     {
-        "id": "HMS_0500_0300_0001_0002",
-        "code": "0500-0300",
+        "id": "HMS_0700_1000_0002_0002",
+        "code": "0700-1000",
         "title": "AMS-Filament-Vorschubfehler (AMS Filament Assist Motor Overload)",
         "category": "AMS (Materialsystem)",
-        "keywords": ["ams", "vorschub", "filament", "stau", "motor", "spule", "0500-0300", "verklemmt"],
+        "keywords": ["ams", "vorschub", "filament", "stau", "motor", "spule", "0700-1000", "verklemmt"],
         "cause": "Das Filament lässt sich nicht von der Spule abrollen oder klemmt im PTFE-Schlauch zum Werkzeugkopf.",
         "steps": [
             "1. Prüfen, ob die Spule im AMS sauber auf den Rollen liegt und sich frei drehen kann (Pappspulen können rutschen).",
@@ -58,14 +58,14 @@ HMS_ENTRIES: list[dict[str, Any]] = [
             "4. Filamenttrichter am AMS-Slot drücken und das Filament manuell 10 cm zurückziehen und wieder einschieben.",
         ],
         "tools_needed": ["Manuelle Entlastung"],
-        "wiki_url": "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0500-0300-0001-0002",
+        "wiki_url": "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0700-1000-0002-0002",
     },
     {
-        "id": "HMS_0700_2000_0002_0001",
-        "code": "0700-2000",
+        "id": "HMS_0300_0D00_0002_0003",
+        "code": "0300-0D00",
         "title": "Druckbett-Nivellierung fehlgeschlagen (Bed Leveling Sensor Failure)",
         "category": "Sensoren & Nivellierung",
-        "keywords": ["nivellierung", "leveling", "bett", "abtastung", "pei", "0700-2000"],
+        "keywords": ["nivellierung", "leveling", "bett", "abtastung", "pei", "0300-0d00"],
         "cause": "Die Dehnungsmessstreifen (Piezo-Sensoren) unter dem Druckbett konnten den Kontakt der Düse nicht eindeutig registrieren.",
         "steps": [
             "1. Prüfen, ob Filamentreste oder Plastikklumpen an der Düsenspitze kleben; Düse mit Drahtbürste bei 200 °C reinigen.",
@@ -74,7 +74,7 @@ HMS_ENTRIES: list[dict[str, Any]] = [
             "4. Druckbett-Kalibrierung im Menü des Druckers oder in PrintLab neu starten.",
         ],
         "tools_needed": ["Messing-Drahtbürste", "Isopropanol 99,9 %"],
-        "wiki_url": "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0700-2000-0002-0001",
+        "wiki_url": "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/0300-0D00-0002-0003",
     },
     {
         "id": "MAINT_LEADSCREW_LUBE",
@@ -124,7 +124,7 @@ def search_knowledge(query: str, limit: int = 3) -> list[dict[str, Any]]:
 
     for entry in HMS_ENTRIES:
         score = 0.0
-        # Exakter Code-Treffer (z. B. "0300-0100")
+        # Exakter Code-Treffer (z. B. "0300-0200")
         if entry["code"].lower() in clean_query or clean_query in entry["code"].lower():
             score += 15.0
 

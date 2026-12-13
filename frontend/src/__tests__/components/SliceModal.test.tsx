@@ -36,6 +36,7 @@ vi.mock('../../api/client', () => ({
     getSlicerPrinterModels: vi.fn(),
     getSlicerPresetValues: vi.fn(),
     getSlicerStatus: vi.fn(),
+    getSliceAdvice: vi.fn(),
   },
 }));
 
@@ -53,6 +54,7 @@ const mockApi = api as unknown as {
   getSlicerPrinterModels: ReturnType<typeof vi.fn>;
   getSlicerPresetValues: ReturnType<typeof vi.fn>;
   getSlicerStatus: ReturnType<typeof vi.fn>;
+  getSliceAdvice: ReturnType<typeof vi.fn>;
 };
 
 function makeUnified(overrides: Partial<UnifiedPresetsResponse> = {}): UnifiedPresetsResponse {
@@ -765,6 +767,34 @@ describe('SliceModal', () => {
     await waitFor(() => {
       const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
       expect(body).not.toHaveProperty('bed_type');
+    });
+  });
+
+  it('sends applied advisor suggestions with the slice and keeps the preset values as its baseline', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42, status: 'pending', status_url: '/api/v1/slice-jobs/42' });
+    mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: { wall_loops: '2' }, reason: 'ok' });
+    mockApi.getSliceAdvice.mockResolvedValue({
+      ai: 'off',
+      traits: [{ code: 'load_heavy', label: 'carries heavy load' }],
+      settings: [
+        { key: 'wall_loops', label: 'Walls', current: '2', value: '5', serialized: '5', reason: 'r' },
+        { key: 'sparse_infill_density', label: 'Infill', current: null, value: '40', serialized: '40%', reason: 'r' },
+      ],
+      notes: [],
+    });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' }, onClose: vi.fn() });
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+    await waitFor(() => expect(mockApi.getSlicerPresetValues).toHaveBeenCalled());
+
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox', { name: 'What does the part need to do?' }), 'strong{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Apply 2' }));
+    expect(mockApi.getSliceAdvice.mock.calls[0][0]).toMatchObject({ purpose: 'strong', current: { wall_loops: '2' } });
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body.process_overrides).toEqual({ wall_loops: '5', sparse_infill_density: '40%' });
     });
   });
 

@@ -1260,7 +1260,7 @@ export function ProjectsPage() {
             {t('projects.subtitle')}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 sm:flex-nowrap">
           <Button
             variant="secondary"
             onClick={handleImportClick}
@@ -1293,7 +1293,7 @@ export function ProjectsPage() {
 
       {/* Filter tabs */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex gap-1 p-1 bg-bambu-dark rounded-xl w-fit">
+        <div className="flex flex-wrap gap-1 p-1 bg-bambu-dark rounded-xl w-fit">
           {[
             { key: 'active', label: t('projects.statusActive'), icon: Clock },
             { key: 'completed', label: t('projects.statusCompleted'), icon: CheckCircle2 },

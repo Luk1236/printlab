@@ -4525,6 +4525,9 @@ async def get_archive_plates(
                     continue
 
             # Build plate list
+            project_bed_type = None
+            if not any(info["bed_type"] for info in plate_metadata.values()):
+                project_bed_type = archive.bed_type
             for idx in plate_indices:
                 meta = plate_metadata.get(idx, {})
                 has_thumbnail = f"Metadata/plate_{idx}.png" in namelist
@@ -4555,7 +4558,8 @@ async def get_archive_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
-                        "bed_type": meta.get("bed_type"),
+                        # Without a per-plate value the one read from the project settings applies.
+                        "bed_type": meta.get("bed_type") or project_bed_type,
                     }
                 )
 

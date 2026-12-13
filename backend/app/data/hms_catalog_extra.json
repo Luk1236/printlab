@@ -25,5 +25,29 @@
   "058740A2": "AMS-HT H communication is abnormal. Please reconnect the module cable or restart the printer.",
   "0C008001": "First layer defects were detected. If the defects are acceptable, select 'Resume' to resume the print job.",
   "0C00C003": "Possible defects were detected in the first layer."
+ },
+ "_comment_translations": "Own translations for texts above that Bambu Studio does not translate. Used only where Studio has none.",
+ "translations": {
+  "de": {
+   "03008002": "Das Micro-Lidar hat Fehler in der ersten Schicht erkannt. Bitte prüfe das Druckbild, bevor du den Druck fortsetzt.",
+   "03008004": "Das Filament ist aufgebraucht. Bitte lade neues Filament.",
+   "03008006": "Die Markierung der Druckplatte wurde nicht erkannt. Bitte prüfe, ob die Platte an allen vier Ecken bündig auf dem Heizbett liegt und die Markierung sichtbar ist.",
+   "0300801B": "Problem mit der Düsentemperatur erkannt. Bitte schließe den Hotend-Stecker nach Anleitung neu an. Schalte den Drucker vorher AUS, um einen Kurzschluss zu vermeiden.",
+   "050040A3": "Die Kommunikation mit AMS (oder AMS lite) A ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "050140A3": "Die Kommunikation mit AMS (oder AMS lite) B ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "050240A3": "Die Kommunikation mit AMS (oder AMS lite) C ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "050340A3": "Die Kommunikation mit AMS (oder AMS lite) D ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "058040A2": "Die Kommunikation mit AMS-HT A ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "058140A2": "Die Kommunikation mit AMS-HT B ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "058240A2": "Die Kommunikation mit AMS-HT C ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "058340A2": "Die Kommunikation mit AMS-HT D ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "058440A2": "Die Kommunikation mit AMS-HT E ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "058540A2": "Die Kommunikation mit AMS-HT F ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "058640A2": "Die Kommunikation mit AMS-HT G ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "058740A2": "Die Kommunikation mit AMS-HT H ist gestört. Bitte schließe das Modulkabel neu an oder starte den Drucker neu.",
+   "07FF800D": "Das Filament konnte nicht vom rechten Extruder zum Werkzeugkopf gefördert werden. Bitte entferne das Filament, behebe die Ursache und setze dann fort.",
+   "0C008001": "In der ersten Schicht wurden Fehler erkannt. Wenn sie akzeptabel sind, setze den Druck mit „Fortsetzen“ fort.",
+   "0C00C003": "In der ersten Schicht wurden mögliche Fehler erkannt."
+  }
  }
 }

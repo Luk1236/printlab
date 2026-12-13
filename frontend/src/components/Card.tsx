@@ -38,7 +38,7 @@ export function Card({ children, className = '', onClick, onContextMenu, ...rest
 export function CardHeader({ children, className = '', dense }: CardSectionProps) {
   const ctxDense = useContext(CardDensityContext) === 'dense';
   const isDense = dense ?? ctxDense;
-  const padding = isDense ? 'px-4 py-2.5' : 'px-6 py-4';
+  const padding = isDense ? 'px-4 py-2.5' : 'px-6 py-4 max-sm:px-4';
   return (
     <div className={`${padding} border-b border-bambu-dark-tertiary ${className}`}>
       {children}
@@ -49,6 +49,6 @@ export function CardHeader({ children, className = '', dense }: CardSectionProps
 export function CardContent({ children, className = '', dense }: CardSectionProps) {
   const ctxDense = useContext(CardDensityContext) === 'dense';
   const isDense = dense ?? ctxDense;
-  const padding = isDense ? 'p-4' : 'p-6';
+  const padding = isDense ? 'p-4' : 'p-6 max-sm:p-4';
   return <div className={`${padding} ${className}`}>{children}</div>;
 }

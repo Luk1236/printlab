@@ -113,6 +113,7 @@ class PrinterResponse(PrinterBase):
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     plate_detection_enabled: bool = False
     plate_detection_roi: PlateDetectionROI | None = None
+    loaded_bed_type: str | None = None  # zuletzt eingelegte Druckplatte (Merkhilfe)
     created_at: datetime
     updated_at: datetime
 
@@ -142,6 +143,7 @@ class PrinterResponse(PrinterBase):
             "dispatch_priority": printer.dispatch_priority,
             "plate_detection_enabled": printer.plate_detection_enabled,
             "wled_config": printer.wled_config,
+            "loaded_bed_type": printer.loaded_bed_type,
             "created_at": printer.created_at,
             "updated_at": printer.updated_at,
         }
@@ -394,6 +396,8 @@ class PrinterStatus(BaseModel):
     # Calibration stage tracking
     stg_cur: int = -1  # Current stage number (-1 = not calibrating)
     stg_cur_name: str | None = None  # Human-readable current stage name
+    step: str | None = None  # Laufender Schritt (services/print_steps.py)
+    step_since: float | None = None  # Beginn dieses Schritts, Unix-Zeit
     stg: list[int] = []  # List of stage numbers in calibration sequence
     # Air conditioning mode (0=cooling, 1=heating)
     airduct_mode: int = 0

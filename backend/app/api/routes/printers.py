@@ -49,7 +49,7 @@ from backend.app.schemas.printer import (
     PrintOptionsResponse,
     hms_error_responses,
 )
-from backend.app.services import drying_preflight, kprofile_drift
+from backend.app.services import drying_preflight, kprofile_drift, print_steps
 from backend.app.services.bambu_ftp import (
     DownloadLimitExceeded,
     cache_3mf_download,
@@ -808,6 +808,8 @@ async def get_printer_status(
         print_options=print_options,
         stg_cur=state.stg_cur,
         stg_cur_name=get_derived_status_name(state, printer.model),
+        step=print_steps.current_step(printer_id),
+        step_since=print_steps.current_since(printer_id),
         stg=state.stg,
         airduct_mode=state.airduct_mode,
         speed_level=state.speed_level,
@@ -937,6 +939,7 @@ async def get_overlay_status(
             "layer_num": None,
             "total_layers": None,
             "stg_cur_name": None,
+            "step": None,
             "temperatures": {},
             "time_format": time_format,
         }
@@ -955,6 +958,7 @@ async def get_overlay_status(
         "layer_num": state.layer_num,
         "total_layers": state.total_layers,
         "stg_cur_name": get_derived_status_name(state, printer.model),
+        "step": print_steps.current_step(printer_id),
         # Nozzle / bed / chamber readings for the overlay's temperature fields
         # (#1422). Filtered rather than passed through: see display_temperatures.
         "temperatures": display_temperatures(state.temperatures, printer.model),

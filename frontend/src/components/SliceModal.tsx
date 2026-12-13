@@ -20,9 +20,12 @@ import { useToast } from '../contexts/ToastContext';
 import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { resolveEngine } from '../lib/sliceEngines';
 import { DEFAULT_MODEL_TRANSFORM, type ModelTransform } from '../lib/browserSlice';
+import { headClearanceFromProfile } from '../lib/nonplanarPreview';
 import type { QuickPresetId } from '../lib/slicerQuickPresets';
 import { PlatePickerModal } from './PlatePickerModal';
 import { BrowserModelTransformBar } from './slicer/BrowserModelTransformBar';
+import { NonplanarPreview } from './slicer/NonplanarPreview';
+import { SliceAdvisor } from './slicer/SliceAdvisor';
 import { SlicerQuickPresetsBar } from './slicer/SlicerQuickPresetsBar';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
 import type { DesignOverride, PlateFilament } from '../types/plates';
@@ -42,6 +45,8 @@ import {
   statesDifferentMaterial,
   type Slot,
 } from '../utils/slicePresetPicker';
+import { BED_TYPE_OPTIONS } from '../utils/bedType';
+import { LoadedPlateHint } from './plate/LoadedPlateHint';
 
 export type SliceSource =
   | { kind: 'libraryFile'; id: number; filename: string }
@@ -53,6 +58,8 @@ interface SliceModalProps {
   // Start with auto-arrange ticked. Set when the source was just built by
   // "Combine to 3MF": its objects only become a sensible plate once arranged.
   defaultAutoArrange?: boolean;
+  /** Vorgewählte Druckplatte, z. B. aus dem Menü „falsche Platte“. */
+  initialBedType?: string | null;
   // Optional callback invoked after an in-browser slice of a library file when
   // the user ticks "Print after slice" — opens the PrintModal immediately.
   onBrowserSlicePrint?: (libraryFileId: number) => void;
@@ -220,7 +227,7 @@ function colourInputValue(raw: string | null | undefined): string {
     : SLICER_DEFAULT_COLOUR;
 }
 
-export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrowserSlicePrint }: SliceModalProps) {
+export function SliceModal({ source, onClose, defaultAutoArrange = false, initialBedType = null, onBrowserSlicePrint }: SliceModalProps) {
   const { t, i18n } = useTranslation();
   const isDe = i18n.language?.toLowerCase().startsWith('de') ?? false;
   const [printAfterBrowserSlice, setPrintAfterBrowserSlice] = useState(false);
@@ -268,7 +275,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
   // because the process preset's default plate (typically "Cool Plate") is
   // incompatible with high-temp filaments like ABS / ASA / PC, and the
   // user had no way to switch plates without cloning the preset.
-  const [bedType, setBedType] = useState<string | null>(null);
+  const [bedType, setBedType] = useState<string | null>(initialBedType);
 
   // "Slice as designed" (#2611). When on, the backend honours the source
   // 3MF's embedded project_settings.config (the designer's own wall count,
@@ -546,6 +553,17 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
     });
   }, [filamentSlots, filamentPresets, presetsQuery.data, t]);
 
+  // Material und Düse für den Slice-Berater: das gewählte Filament-Profil des ersten benutzten Slots.
+  const advisorSlot = Math.max(0, filamentSlots.findIndex((slot) => slot.used_in_plate !== false));
+  const advisorFilament = filamentPresets[advisorSlot];
+  const advisorMaterial =
+    (presetsQuery.data && advisorFilament
+      ? findPreset(presetsQuery.data, advisorFilament, 'filament')?.filament_type
+      : null)
+    ?? filamentSlots[advisorSlot]?.type
+    ?? '';
+  const advisorNozzle = Number(selectedPrinterName?.match(/(\d\.\d+)\s*(?:mm\s*)?nozzle/i)?.[1]) || undefined;
+
   // Printer / process preset names the source 3MF was prepared with. The
   // plates query resolves before the presets query (the latter is gated on
   // it), so these are known by the time the pre-pick effects run.
@@ -715,6 +733,38 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
     bedTempC: number | null;
     issues: string[];
   } | null>(null);
+  // Womit jetzt gesliced würde: Profil, darüber die angekreuzten Datei-Werte, darüber die eigenen Änderungen.
+  const effectiveProcessValues: Record<string, unknown> = {
+    ...presetValues,
+    ...Object.fromEntries(designOverrides.filter((o) => designKeys.has(o.key)).map((o) => [o.key, o.value])),
+    ...serializedProcessOverrides,
+  };
+  const effectiveLayerHeight = Number.parseFloat(String(effectiveProcessValues.layer_height)) || 0.2;
+
+  /** Modelldatei für Auswertungen im Browser; bei mehreren Platten nur die gewählte (als STL vom Server). */
+  const loadSourceModel = async (plate: number): Promise<{ name: string; bytes: ArrayBuffer }> => {
+    if (source.kind !== 'libraryFile') {
+      return { name: source.filename, bytes: await api.getArchiveFileBytes(source.id) };
+    }
+    return totalPlateCount > 1
+      ? { name: 'plate.stl', bytes: await api.getLibraryFilePlateStl(source.id, plate) }
+      : { name: source.filename, bytes: await api.getLibraryFileBytes(source.id) };
+  };
+  const loadNonplanarInput = async () => {
+    // Für Archive mit mehreren Platten gibt es keinen Einzelplatten-Export; alle zusammen ergäben ein falsches Bild.
+    if (effectivePlateId === 0 || (source.kind !== 'libraryFile' && totalPlateCount > 1)) {
+      throw new Error(t('slice.browserSingleLayoutOnly'));
+    }
+    const { loadModelPositions } = await import('../lib/browserSlice');
+    const [model, printer] = await Promise.all([
+      loadSourceModel(effectivePlateId),
+      printerPreset ? api.getSlicerPresetValues(printerPreset, 'printer').catch(() => null) : null,
+    ]);
+    return {
+      positions: await loadModelPositions(model.name, model.bytes, isBrowserEngine ? modelTransform : undefined),
+      head: headClearanceFromProfile(printer?.values as Record<string, unknown> | undefined),
+    };
+  };
   const browserSliceMutation = useMutation({
     mutationFn: async (plate: number | null) => {
       const effectivePlate = plate ?? 1;
@@ -762,13 +812,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
         }),
       ]);
 
-      const usePlateStl = isLibrary && totalPlateCount > 1;
-      const bytes = usePlateStl
-        ? await api.getLibraryFilePlateStl(source.id, effectivePlate)
-        : isLibrary
-          ? await api.getLibraryFileBytes(source.id)
-          : await api.getArchiveFileBytes(source.id);
-      const stl = await prepareInput(usePlateStl ? 'plate.stl' : source.filename, bytes, modelTransform);
+      const model = await loadSourceModel(effectivePlate);
+      const stl = await prepareInput(model.name, model.bytes, modelTransform);
       const userOverrides =
         !useEmbedded && Object.keys(serializedProcessOverrides).length > 0
           ? serializedProcessOverrides
@@ -988,12 +1033,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
 
           {presetsQuery.data && (
             <>
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-2 max-sm:flex-col">
                 <div className="flex-1 space-y-2">
                   <CloudStatusBanner status={presetsQuery.data.cloud_status} cloudName="bambu" />
                   <CloudStatusBanner status={presetsQuery.data.orca_cloud_status} cloudName="orca" />
                 </div>
-                <div className="flex flex-shrink-0 items-center gap-2">
+                <div className="flex flex-shrink-0 items-center gap-2 max-sm:w-full max-sm:flex-shrink max-sm:flex-wrap">
                   <div
                     className="inline-flex rounded-md border border-bambu-dark-tertiary bg-bambu-dark/60 p-0.5 text-[11px]"
                     role="group"
@@ -1228,6 +1273,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
                 onChange={setBedType}
                 disabled={isEnqueuing || useEmbedded}
               />
+              <LoadedPlateHint
+                printerPresetName={selectedPrinterName}
+                modelNames={compatIndex.bambuModelByShortCode}
+                value={bedType}
+                onApply={setBedType}
+                disabled={isEnqueuing || useEmbedded}
+              />
               {/* Layout passes (#2548) — the GUI's "Auto orient" / "Auto
                   arrange". Not disabled in embedded mode: these are CLI
                   actions on the geometry, so they work regardless of where
@@ -1351,6 +1403,36 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, onBrow
                       onChange={setModelTransform}
                     />
                   )}
+                  <SliceAdvisor
+                    current={effectiveProcessValues}
+                    material={advisorMaterial}
+                    nozzle={advisorNozzle}
+                    disabled={isEnqueuing || useEmbedded}
+                    onApply={(settings) => {
+                      setActiveQuickPreset(null);
+                      setProcessOverrides((prev) => ({
+                        ...prev,
+                        ...Object.fromEntries(settings.map((s) => [s.key, s.value])),
+                      }));
+                      setSerializedProcessOverrides((prev) => ({
+                        ...prev,
+                        ...Object.fromEntries(settings.map((s) => [s.key, s.serialized])),
+                      }));
+                    }}
+                  />
+                  <NonplanarPreview
+                    // Andere Platte, Drehung, Drucker oder Schichthöhe: Die alte Auswertung gilt nicht mehr.
+                    key={JSON.stringify([
+                      effectivePlateId,
+                      printerPreset,
+                      effectiveLayerHeight,
+                      isBrowserEngine && modelTransform,
+                    ])}
+                    load={loadNonplanarInput}
+                    layerHeight={effectiveLayerHeight}
+                    browserEngine={isBrowserEngine}
+                    disabled={isEnqueuing || useEmbedded}
+                  />
                   <SlicerQuickPresetsBar
                     activePresetId={activeQuickPreset}
                     disabled={isEnqueuing || useEmbedded}
@@ -1646,24 +1728,6 @@ function CloudStatusBanner({
     </div>
   );
 }
-
-// Build-plate options offered in the SliceModal (#1337). Values are the
-// canonical strings the slicer's StaticPrintConfig validator accepts as
-// `curr_bed_type` — BambuStudio is the default sidecar, so this matches its
-// enum; OrcaSlicer accepts the same set with a Supertack alias that users
-// can target via the same dropdown if they re-import their presets.
-const BED_TYPE_OPTIONS: { value: string; labelKey: string; fallback: string }[] = [
-  { value: 'Cool Plate', labelKey: 'slice.bedType.coolPlate', fallback: 'Cool Plate' },
-  {
-    value: 'Cool Plate (SuperTack)',
-    labelKey: 'slice.bedType.coolPlateSuperTack',
-    fallback: 'Cool Plate SuperTack',
-  },
-  { value: 'Engineering Plate', labelKey: 'slice.bedType.engineering', fallback: 'Engineering Plate' },
-  { value: 'High Temp Plate', labelKey: 'slice.bedType.highTemp', fallback: 'High Temp Plate' },
-  { value: 'Textured PEI Plate', labelKey: 'slice.bedType.texturedPEI', fallback: 'Textured PEI Plate' },
-  { value: 'Smooth PEI Plate', labelKey: 'slice.bedType.smoothPEI', fallback: 'Smooth PEI Plate' },
-];
 
 function BedTypeDropdown({
   value,
