@@ -72,6 +72,38 @@ class TestSliceAdvice:
         ]
 
     @pytest.mark.asyncio
+    async def test_questions_come_back_and_answers_refine_the_advice(self, async_client: AsyncClient):
+        first = (await async_client.post(URL, json={"purpose": "Ersatzteil", "material": "PLA"})).json()
+        assert [q["id"] for q in first["questions"]][:2] == ["load", "environment"]
+        assert first["answered"] == [] and first["model_traits"] is None
+        payload = {
+            "purpose": "Ersatzteil",
+            "material": "PLA",
+            "answers": {"load": "heavy", "environment": "skip", "unbekannt": "x"},
+            "model_traits": {},
+        }
+        second = (await async_client.post(URL, json=payload)).json()
+        assert second["ai"] == "reused" and "wall_loops" in keys(second)
+        assert [a["id"] for a in second["answered"]] == ["load"]
+        ids = [q["id"] for q in second["questions"]]
+        assert ids[0] == "load_duration" and "load" not in ids and "environment" not in ids
+
+    @pytest.mark.asyncio
+    async def test_follow_ups_reuse_the_model_traits_without_asking_again(self, async_client: AsyncClient, isolated):
+        assistant_config.write(isolated, {"enabled": True})
+        with patch.object(assistant_llm, "chat", AsyncMock(return_value='{"load": "light"}')) as chat:
+            first = (await async_client.post(URL, json={"purpose": "Regal für Bücher"})).json()
+            payload = {
+                "purpose": "Regal für Bücher",
+                "answers": {"priority": "looks"},
+                "model_traits": {**first["model_traits"], "wall_loops": 99, "heat": "ja"},
+            }
+            second = (await async_client.post(URL, json=payload)).json()
+        assert chat.await_count == 1
+        assert first["model_traits"] == {"load": "light"} == second["model_traits"]
+        assert {"load_light", "visible"} <= {t["code"] for t in second["traits"]}
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "payload",
         [
@@ -82,6 +114,9 @@ class TestSliceAdvice:
             {"purpose": "ok", "nozzle": 5},
             {"purpose": "ok", "material": "x" * 81},
             {"purpose": "ok", "current": {str(i): "1" for i in range(501)}},
+            {"purpose": "ok", "answers": {str(i): "skip" for i in range(21)}},
+            {"purpose": "ok", "answers": {"load": 3}},
+            {"purpose": "ok", "model_traits": "heavy"},
         ],
     )
     async def test_bad_requests(self, async_client: AsyncClient, payload):

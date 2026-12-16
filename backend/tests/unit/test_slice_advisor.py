@@ -71,7 +71,7 @@ class TestDetectTraits:
     @pytest.mark.parametrize(
         ("text", "expected"),
         [
-            ("Haken ohne Überhänge", {"load": "light", "overhangs": False}),
+            ("Haken ohne Überhänge", {"load": "light", "load_guessed": True, "overhangs": False}),
             ("schön muss es nicht sein", {"visible": False}),
             ("Aussehen egal, Oberfläche egal", {"visible": False}),
             ("this is the last part of the set", {}),
@@ -99,6 +99,22 @@ class TestParseModelReply:
     def test_unknown_keys_and_wrong_types_are_dropped(self):
         reply = '{"load": "extreme", "heat": "ja", "wall_loops": 99, "fast": true}'
         assert advisor.parse_model_traits(reply) == {"fast": True}
+
+    def test_a_filled_in_template_keeps_only_load_and_clear_yes(self):
+        # So antwortete LFM3 auf „Spielzeug für den Garten“.
+        reply = (
+            '{"load": "light", "outdoor": true, "flexible": false, "watertight": false, "visible": true, '
+            '"fast": true, "precise": true, "tall_narrow": false, "overhangs": false}'
+        )
+        assert advisor.parse_model_traits(reply) == {"outdoor": True, "load": "light"}
+
+    def test_fast_and_precise_together_cancel_out(self):
+        assert advisor.parse_model_traits('{"fast": true, "precise": true, "heat": false}') == {"heat": False}
+
+    def test_two_examples_before_the_text(self):
+        messages = advisor.model_messages("Haken")
+        assert [m["role"] for m in messages] == ["system", "user", "assistant", "user", "assistant", "user"]
+        assert messages[-1]["content"] == "Haken"
 
     @pytest.mark.parametrize("reply", ["", "keine Ahnung", "{kaputt", "[1, 2]", "}{"])
     def test_garbage_is_none(self, reply):
@@ -206,3 +222,113 @@ class TestAdvice:
                 if option["type"] == "coPercent":
                     assert item["serialized"].endswith("%")
         assert seen == set(advisor.SETTING_LABELS["de"]) == set(advisor.SETTING_LABELS["en"])
+
+
+def ask(text, answers=None, current=None, material="PLA", lang="de"):
+    """Wie die Schnittstelle: Stichwörter, dann Antworten, dann Vorschlag samt offener Rückfragen."""
+    traits = advisor.resolve_traits(advisor.detect_traits(text), None, answers)
+    return advisor.build_advice(
+        traits, STANDARD if current is None else current, material=material, lang=lang, answers=answers
+    )
+
+
+def question_ids(result):
+    return [q["id"] for q in result["questions"]]
+
+
+class TestQuestions:
+    def test_a_vague_text_asks_the_most_important_things_first(self):
+        result = ask("Ersatzteil für die Spülmaschinenklappe")
+        assert question_ids(result) == ["load", "priority", "overhangs"]
+        assert len(result["questions"]) == advisor.MAX_QUESTIONS
+        load = result["questions"][0]
+        assert load["text"] == "Muss das Teil Gewicht tragen oder Kraft aushalten?"
+        assert [o["id"] for o in load["options"]] == ["none", "light", "heavy"]
+
+    def test_what_the_text_already_says_is_not_asked(self):
+        result = ask("Wandhalter, trägt 5 kg, steht draußen, muss schön aussehen, braucht Stützen")
+        assert "load" not in question_ids(result)
+        assert "environment" not in question_ids(result)
+        assert "priority" not in question_ids(result)
+        assert "overhangs" not in question_ids(result)
+
+    def test_answers_change_the_advice(self):
+        before = ask("Ersatzteil für die Klappe")
+        after = ask("Ersatzteil für die Klappe", {"load": "heavy", "environment": "hot"})
+        assert "wall_loops" not in settings_of(before)
+        assert settings_of(after)["wall_loops"] == "5"
+        assert "heat_material" in [n["code"] for n in after["notes"]]
+        assert {"load_heavy", "heat"} <= {t["code"] for t in after["traits"]}
+
+    def test_an_answer_beats_the_keywords(self):
+        assert settings_of(ask("muss schön aussehen", {"priority": "speed"}))["layer_height"] == "0.28"
+
+    def test_answered_and_skipped_questions_are_not_asked_again(self):
+        result = ask("Ersatzteil", {"load": "none", "priority": advisor.SKIP})
+        assert "load" not in question_ids(result) and "priority" not in question_ids(result)
+        assert result["answered"] == [
+            {"id": "load", "question": "Muss das Teil Gewicht tragen oder Kraft aushalten?", "answer": "Nein"}
+        ]
+
+    def test_the_next_question_follows_from_an_answer(self):
+        result = ask("Ersatzteil", {"load": "heavy"})
+        assert question_ids(result)[0] == "load_duration"
+        assert "load_duration" not in question_ids(ask("Ersatzteil", {"load": "heavy"}, material="PETG"))
+
+    @pytest.mark.parametrize(
+        ("load", "duration", "creep"),
+        [("heavy", None, True), ("heavy", "constant", True), ("heavy", "short", False),
+         ("light", None, False), ("light", "constant", True)],
+    )  # fmt: skip
+    def test_creep_warning_follows_how_long_the_load_lasts(self, load, duration, creep):
+        answers = {"load": load, **({"load_duration": duration} if duration else {})}
+        assert ("load_creep" in [n["code"] for n in ask("Ersatzteil", answers)["notes"]]) is creep
+
+    def test_figures_are_not_asked_about_load(self):
+        assert "load" not in question_ids(ask("Deko-Figur fürs Regal"))
+
+    @pytest.mark.parametrize("material", ["ASA", "ABS", "PC"])
+    def test_robust_materials_need_no_environment_question(self, material):
+        assert "environment" not in question_ids(ask("Ersatzteil", {"load": "none"}, material=material))
+
+    def test_supports_already_on_need_no_overhang_question(self):
+        result = ask(
+            "Ersatzteil", {"load": "none", "priority": "balanced"}, current={**STANDARD, "enable_support": "1"}
+        )
+        assert "overhangs" not in question_ids(result)
+
+    @pytest.mark.parametrize(
+        "answers",
+        [{"load": "riesig"}, {"wetter": "gut"}, {"load": 3}, None, "load=heavy", {"__class__": "x"}],
+    )
+    def test_unknown_answers_are_ignored(self, answers):
+        assert advisor.clean_answers(answers) == {}
+        assert ask("Ersatzteil", answers)["answered"] == []
+
+    def test_english_questions(self):
+        result = ask("spare part", lang="en")
+        texts = json.dumps([result["questions"], ask("spare part", {"load": "light"}, lang="en")["answered"]])
+        assert "Does the part have to carry weight" in texts and "ä" not in texts
+
+    def test_every_question_has_texts_in_both_languages(self):
+        for lang in ("de", "en"):
+            for question, options in advisor._QUESTIONS.items():
+                texts = advisor._QUESTION_TEXTS[lang][question]
+                assert set(texts) == {"text", *options}
+
+
+class TestGuessedLoad:
+    @pytest.mark.parametrize("text", ["Wandhalter für den Akkuschrauber", "Haken für die Garage", "phone holder"])
+    def test_a_guessed_load_is_asked_about(self, text):
+        result = ask(text)
+        assert question_ids(result)[0] == "load"
+        assert "load_duration" not in question_ids(result)
+
+    @pytest.mark.parametrize("text", ["Haken, trägt 500 g", "stabiler Haken", "Halter ohne Last"])
+    def test_a_stated_load_is_not_asked_about(self, text):
+        assert "load" not in question_ids(ask(text))
+
+    def test_answering_settles_the_guess(self):
+        result = ask("Wandhalter für den Akkuschrauber", {"load": "heavy"})
+        assert "load" not in question_ids(result) and question_ids(result)[0] == "load_duration"
+        assert settings_of(result)["wall_loops"] == "5"

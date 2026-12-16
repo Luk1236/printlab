@@ -690,6 +690,24 @@ export interface SliceResponse {
    * with no signal is what made #2810 invisible from the UI. */
   external_write_fallback?: string | null;
 }
+/** Ergebnis eines Auto-Slice-Auftrags (POST /auto-slice): die geslicte Datei und der Eintrag in der Warteschlange, der
+ * auf „Start per Klick“ wartet. */
+export interface AutoSliceResult extends SliceResponse {
+  queue_item_id: number;
+  printer_id: number;
+  printer_name: string;
+  advice: {
+    traits: { key: string; label: string }[];
+    settings: { key: string; label: string; current: string | number | null; serialized: string }[];
+  };
+  ai: 'none' | 'off' | 'busy' | 'failed' | 'used';
+}
+export interface AutoSliceStart {
+  job_id: number;
+  status: SliceJobStatus;
+  status_url: string;
+  library_file_id: number;
+}
 export interface SliceArchiveResponse {
   archive_id: number;
   name: string;
@@ -783,7 +801,7 @@ export interface SliceJobState {
    * slicer emits its first frame (early "Initializing" phase) or when
    * the sidecar doesn't support progress. */
   progress: SliceJobProgress | null;
-  result?: SliceResponse | SliceArchiveResponse;
+  result?: SliceResponse | SliceArchiveResponse | AutoSliceResult;
   error_status?: number;
   error_detail?: string;
   /** Maschinenlesbare Ursache ("sidecar_unreachable", "timeout", …), damit

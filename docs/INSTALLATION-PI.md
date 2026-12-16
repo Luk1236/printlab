@@ -252,7 +252,8 @@ Das Modell läuft auf dem Pi (oder einem anderen Rechner), PrintLab schickt ihm 
 Warteschlange.
 
 1. Auf dem Pi: `~/printlab/werkzeuge/ki_einrichten.sh --installieren` (installiert Ollama mit dem offiziellen Skript, fragt nach
-   `sudo`, lädt das Modell `qwen2.5:3b` und macht einen Test). Anderes Modell: Name als Argument, zum Beispiel `qwen2.5:1.5b`.
+   `sudo`, lädt das Modell `lfm3` und das Bildmodell `lfm3-vl:2b` und macht einen Test). Anderes Modell: Name als Argument,
+   zum Beispiel `qwen2.5:1.5b`. Vergleich der Modelle in [KI-EINRICHTUNG.md](KI-EINRICHTUNG.md).
 2. In PrintLab: Wartung → Assistent → einschalten. Adresse (Standard `http://127.0.0.1:11434`), Modell und Zeitgrenze stehen
    dort; der Haken „Modell-Server erreichbar, Modell vorhanden" zeigt, dass alles stimmt. Ein Modell-Server auf einem anderen
    Rechner geht ebenso (Adresse eintragen; Link-Local-Adressen sind gesperrt).

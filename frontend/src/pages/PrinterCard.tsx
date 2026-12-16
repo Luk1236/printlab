@@ -22,6 +22,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { Link, Unlink, Signal, Clock, MoreVertical, Trash2, RefreshCw, RotateCw, HardDrive, AlertTriangle, Terminal, Zap, Wrench, ChevronDown, EyeOff, Pencil, Layers, Video, Loader2, Square, Play, X, Fan, Wind, AirVent, Download, CheckCircle, CheckSquare, User, Home, Printer as PrinterIcon, Info, Cable, Flame, Hourglass, DoorOpen, DoorClosed, LogIn, LogOut, Stethoscope, ScanEye, LineChart as LineChartIcon, ExternalLink, PictureInPicture2, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
 import { SliceModal, type SliceSource } from '../components/SliceModal';
+import { AutoSliceDialog } from '../components/AutoSliceDialog';
 import { useNavigate } from 'react-router-dom';
 import { api, firmwareApi } from '../api/client';
 import { formatKValue } from '../utils/kValue';
@@ -185,6 +186,8 @@ export function PrinterCard({
   // Ein 3MF-Projekt (noch nicht geslict) lässt sich nicht drucken. Statt einer
   // Sackgassen-Meldung wird es hochgeladen und der Slicedialog geöffnet.
   const [sliceAfterUpload, setSliceAfterUpload] = useState<SliceSource | null>(null);
+  // Abgelegtes Modell (STL/3MF-Projekt), für das der Auto-Slice-Dialog offen ist.
+  const [autoSliceFile, setAutoSliceFile] = useState<File | null>(null);
   // AMS drying popover state: which AMS unit has the popover open
   const [dryingPopoverAmsId, setDryingPopoverAmsId] = useState<number | null>(null);
   const [dryingPopoverModuleType, setDryingPopoverModuleType] = useState<string>('n3f');
@@ -1572,11 +1575,15 @@ export function PrinterCard({
     const file = droppedFiles[0];
     if (!file) return;
 
-    // Sliced files print as they are; a 3MF project is accepted and handed to
-    // the slice dialog instead of being refused with a dead-end toast.
+    // Sliced files print as they are. A model (STL or 3MF project) opens
+    // auto-slice: PrintLab slices it with this printer's last profiles and
+    // queues it for a manual start; the slice dialog stays one click away.
     const isSliced = isSlicedFileName(file.name);
-    const project3mf = isProject3mf(file.name);
-    if (!isSliced && !project3mf) {
+    if (!isSliced && (isProject3mf(file.name) || file.name.toLowerCase().endsWith('.stl'))) {
+      setAutoSliceFile(file);
+      return;
+    }
+    if (!isSliced) {
       showToast(t('printers.dropNotPrintable', 'Only .gcode and .gcode.3mf files can be printed'), 'error');
       return;
     }
@@ -1584,12 +1591,6 @@ export function PrinterCard({
     setIsDropUploading(true);
     try {
       const result = await api.uploadLibraryFile(file, null);
-
-      if (project3mf) {
-        setSliceAfterUpload({ kind: 'libraryFile', id: result.id, filename: result.filename });
-        showToast(needsSlicingMessage(t, result.filename), 'warning');
-        return;
-      }
 
       // Check printer compatibility if sliced_for_model is available in metadata
       const slicedFor = (result.metadata as Record<string, unknown>)?.sliced_for_model as string | undefined;
@@ -1604,6 +1605,21 @@ export function PrinterCard({
       }
 
       setPrintAfterUpload({ id: result.id, filename: result.filename });
+    } catch {
+      showToast(t('common.uploadFailed', 'Upload failed'), 'error');
+    } finally {
+      setIsDropUploading(false);
+    }
+  };
+
+  // Ohne Auto-Slice: Modell hochladen und den gewohnten Slice-Dialog öffnen.
+  const openSliceDialogFor = async (file: File) => {
+    setAutoSliceFile(null);
+    setIsDropUploading(true);
+    try {
+      const result = await api.uploadLibraryFile(file, null);
+      setSliceAfterUpload({ kind: 'libraryFile', id: result.id, filename: result.filename });
+      if (isProject3mf(result.filename)) showToast(needsSlicingMessage(t, result.filename), 'warning');
     } catch {
       showToast(t('common.uploadFailed', 'Upload failed'), 'error');
     } finally {
@@ -1915,6 +1931,7 @@ export function PrinterCard({
                 <p className="text-sm font-medium text-bambu-green">
                   {dropWouldQueue ? t('printers.dropToQueue') : t('printers.dropToPrint')}
                 </p>
+                <p className="text-xs text-bambu-green/80 mt-1">{t('autoSlice.dropHint')}</p>
               </>
             ) : (
               <>
@@ -4234,6 +4251,15 @@ export function PrinterCard({
       )}
 
       {/* Slice a dropped 3MF project (it has no G-code to print yet) */}
+      {autoSliceFile && (
+        <AutoSliceDialog
+          file={autoSliceFile}
+          printerId={printer.id}
+          printerName={printer.name}
+          onClose={() => setAutoSliceFile(null)}
+          onOpenSliceDialog={() => void openSliceDialogFor(autoSliceFile)}
+        />
+      )}
       {sliceAfterUpload && (
         <SliceModal source={sliceAfterUpload} onClose={() => setSliceAfterUpload(null)} />
       )}

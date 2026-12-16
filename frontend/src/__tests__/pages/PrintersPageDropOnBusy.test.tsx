@@ -194,12 +194,16 @@ describe('PrintersPage — drop onto a busy printer (#2849)', () => {
     });
   });
 
-  it('accepts a 3MF project and opens the slice dialog instead of refusing it', async () => {
+  it('offers auto-slice for a 3MF project, with the slice dialog one click away', async () => {
     renderWith({ state: 'IDLE' }, 'Planter.3mf');
     const el = await card();
 
     const project = new File(['zip'], 'Planter.3mf', { type: 'model/3mf' });
     fireEvent.drop(el, { dataTransfer: { files: [project] } });
+
+    expect(await screen.findByText('Auto-slice for X1C')).toBeInTheDocument();
+    expect(uploads).toEqual([]); // nothing is uploaded until the user picks a way
+    fireEvent.click(screen.getByRole('button', { name: 'Set it up myself' }));
 
     await waitFor(() => expect(uploads).toHaveLength(1));
     expect(
@@ -208,12 +212,56 @@ describe('PrintersPage — drop onto a busy printer (#2849)', () => {
     expect(await screen.findByText('Slice model')).toBeInTheDocument();
   });
 
-  it('rejects a file that is not printable, busy or not', async () => {
+  it('auto-slices a dropped STL and queues it without opening the print dialog', async () => {
+    const autoSlice: string[] = [];
     renderWith({ state: 'RUNNING' });
+    server.use(
+      http.post('/api/v1/auto-slice', () => {
+        autoSlice.push('request');
+        return HttpResponse.json(
+          { job_id: 12, status: 'pending', status_url: '/api/v1/slice-jobs/12', library_file_id: 7 },
+          { status: 202 },
+        );
+      }),
+      http.get('/api/v1/slice-jobs/12', () =>
+        HttpResponse.json({ job_id: 12, status: 'running', kind: 'library_file', source_id: 7, source_name: 'model.stl' }),
+      ),
+    );
     const el = await card();
 
     const stl = new File(['solid'], 'model.stl', { type: 'model/stl' });
     fireEvent.drop(el, { dataTransfer: { files: [stl] } });
+    fireEvent.change(await screen.findByPlaceholderText(/wall bracket/), { target: { value: 'holds 3 kg' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Slice and queue' }));
+
+    await waitFor(() => expect(autoSlice).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText('Auto-slice for X1C')).toBeNull());
+    expect(uploads).toEqual([]);
+    expect(screen.queryByText('Print Job')).toBeNull();
+  });
+
+  it('keeps the dialog open with the reason when there are no saved profiles yet', async () => {
+    renderWith({ state: 'IDLE' });
+    server.use(
+      http.post('/api/v1/auto-slice', () =>
+        HttpResponse.json({ detail: 'There are no saved slice settings for X1C yet.' }, { status: 409 }),
+      ),
+    );
+    const el = await card();
+
+    fireEvent.drop(el, { dataTransfer: { files: [new File(['solid'], 'model.stl')] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Slice and queue' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('no saved slice settings for X1C');
+    expect(screen.getByRole('button', { name: 'Set it up myself' })).toBeEnabled();
+  });
+
+  it('rejects a file that is neither printable nor a model, busy or not', async () => {
+    renderWith({ state: 'RUNNING' });
+    const el = await card();
+
+    const step = new File(['ISO-10303'], 'model.step', { type: 'model/step' });
+    fireEvent.drop(el, { dataTransfer: { files: [step] } });
 
     await waitFor(() =>
       expect(screen.getByText('Only .gcode and .gcode.3mf files can be printed')).toBeInTheDocument()

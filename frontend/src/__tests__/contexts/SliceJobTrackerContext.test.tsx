@@ -266,6 +266,53 @@ describe('SliceJobTrackerProvider — persistent progress toast', () => {
     expect(screen.getByRole('button', { name: 'Print now' })).toBeDefined();
   });
 
+  it('says an auto-slice waits in the queue instead of offering a second print', async () => {
+    mockApi.getSliceJob.mockResolvedValue({
+      job_id: 31,
+      status: 'completed',
+      kind: 'library_file',
+      source_id: 301,
+      source_name: 'Halter.stl',
+      created_at: new Date().toISOString(),
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      result: {
+        library_file_id: 556,
+        name: 'Halter',
+        print_time_seconds: 600,
+        filament_used_g: 5,
+        filament_used_mm: 1000,
+        used_embedded_settings: false,
+        queue_item_id: 9,
+        printer_id: 2,
+        printer_name: 'P2S Werkstatt',
+        advice: { traits: [], settings: [{ key: 'wall_loops', label: 'Wall loops', current: 2, serialized: '5' }] },
+        ai: 'off',
+      },
+    });
+
+    render(
+      <Wrapper>
+        <TrackTrigger id={31} name="Halter.stl" />
+      </Wrapper>,
+    );
+    act(() => {
+      screen.getByText('track-31').click();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(/Halter is waiting in the queue for P2S Werkstatt/)).toBeDefined();
+    expect(screen.getByText(/Adjusted: Wall loops/)).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Open queue' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Print now' })).toBeNull();
+  });
+
   it('replaces the persistent toast with a transient error toast on failure', async () => {
     let pollCount = 0;
     mockApi.getSliceJob.mockImplementation(async () => {
