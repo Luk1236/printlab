@@ -14,6 +14,7 @@ from backend.app.api.routes import (
     auto_ejector_route,
     auto_requeue,
     auto_setup,
+    auto_slice,
     customer_portal_route,
     customer_tracking_route,
     customers,
@@ -73,6 +74,7 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     # Schrittverlauf des laufenden Drucks, Fehlertexte in der Sprache der Oberfläche.
     app.include_router(print_insight_route.router, prefix=prefix)
     app.include_router(assistant.router, prefix=prefix)
+    app.include_router(auto_slice.router, prefix=prefix)
     app.include_router(selftest.router, prefix=prefix)
     # Auto-Einrichtung: erledigt bei der Inbetriebnahme selbst, was ohne Zugangsdaten geht.
     app.include_router(auto_setup.router, prefix=prefix)

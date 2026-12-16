@@ -4,7 +4,7 @@
  * (siehe backend/tests/unit/test_file_size_budget.py). `client.ts` reicht die Hilfen von dort herein und bindet das
  * Ergebnis in `api` ein; die Typen werden von dort weiter ausgegeben.
  */
-import type { SliceRequest } from './types_slicer';
+import type { AutoSliceStart, SliceRequest } from './types_slicer';
 
 export interface RemoteAccessStatus {
   supported: boolean;
@@ -306,11 +306,23 @@ export interface SliceAdviceSetting {
   reason: string;
 }
 
+/** Rückfrage des Beraters, wenn der Text etwas Wichtiges offen lässt. */
+export interface SliceAdviceQuestion {
+  id: string;
+  text: string;
+  options: { id: string; label: string }[];
+}
+
 export interface SliceAdvice {
-  ai: 'used' | 'off' | 'busy' | 'failed';
+  ai: 'used' | 'off' | 'busy' | 'failed' | 'reused';
+  /** Einordnung des Modells; bei Rückfragen unverändert zurückschicken, dann wird das Modell nicht erneut gefragt. */
+  model_traits: Record<string, unknown> | null;
   traits: { code: string; label: string }[];
   settings: SliceAdviceSetting[];
   notes: { level: 'info' | 'warning'; code: string; text: string }[];
+  questions: SliceAdviceQuestion[];
+  /** Bisher beantwortete Rückfragen (ohne übersprungene). */
+  answered: { id: string; question: string; answer: string }[];
 }
 
 export interface SliceAdviceRequest {
@@ -319,6 +331,9 @@ export interface SliceAdviceRequest {
   material: string;
   nozzle?: number;
   lang: 'de' | 'en';
+  /** Frage → Antwort; „skip“ überspringt eine Frage. */
+  answers?: Record<string, string>;
+  model_traits?: Record<string, unknown>;
 }
 
 export interface QuoteQueueRequest {
@@ -707,6 +722,25 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
       request<AssistantAnswer>('/assistant/chat', { method: 'POST', body: JSON.stringify({ messages, lang }) }),
     getSliceAdvice: (body: SliceAdviceRequest) =>
       request<SliceAdvice>('/assistant/slice-advice', { method: 'POST', body: JSON.stringify(body) }),
+    // Modell hochladen und im Hintergrund slicen; der Druck wartet danach mit „Start per Klick“ (routes/auto_slice.py).
+    startAutoSlice: async (file: File, printerId: number, notes: string, lang: 'de' | 'en'): Promise<AutoSliceStart> => {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('printer_id', String(printerId));
+      form.append('notes', notes);
+      form.append('lang', lang);
+      const token = getAuthToken();
+      const response = await fetch(`${apiBase}/auto-slice`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(typeof error.detail === 'string' ? error.detail : `HTTP ${response.status}`);
+      }
+      return response.json();
+    },
     // Wort-für-Wort-Antwort über SSE (routes/assistant.py chat-stream). Aktionen kommen nur im „done“-Ereignis.
     streamAssistantChat: async (
       messages: { role: 'user' | 'assistant'; content: string }[],

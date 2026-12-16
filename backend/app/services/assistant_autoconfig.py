@@ -32,7 +32,11 @@ logger = logging.getLogger(__name__)
 CANDIDATE_URLS = ("http://127.0.0.1:11434", "http://localhost:11434")
 
 # Reihenfolge = Vorliebe: möglichst schnelle Antwortzeit auf dem Raspberry Pi 5, gutes Deutsch.
+# LFM3 (1,7 Mrd., Liquid AI) ist für strukturierte Antworten gebaut und war im Test des Slice-Beraters am treffsichersten
+# bei gleicher Geschwindigkeit; Messung in docs/KI-EINRICHTUNG.md.
 PREFERRED_MODELS = (
+    "lfm3",
+    "lfm3:1.7b",
     "qwen2.5:1.5b",
     "gemma3:1b",
     "llama3.2:1b",
@@ -49,9 +53,11 @@ PREFERRED_MODELS = (
     "llama3.1:8b",
     "gemma4:12b",
 )
-_FAMILIES = ("qwen", "llama", "gemma", "phi", "mistral", "granite", "deepseek")
+_FAMILIES = ("lfm", "qwen", "llama", "gemma", "phi", "mistral", "granite", "deepseek")
 _NOT_CHAT = ("embed", "bge", "minilm", "rerank", "nomic", "snowflake", "whisper")
 _VISION_HINTS = ("vl", "llava", "vision", "gemma3", "gemma4", "minicpm-v", "moondream")
+# Bildmodelle in dieser Reihenfolge vor allen anderen: LFM3-VL prüft ein Kamerabild in Sekunden statt Minuten.
+PREFERRED_VISION_MODELS = ("lfm3-vl:2b", "lfm3-vl", "qwen2.5vl:3b")
 KEEP_ALIVE = "30m"
 
 StatusFn = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -68,16 +74,31 @@ def _is_chat(name: str) -> bool:
     return not any(word in lowered for word in _NOT_CHAT)
 
 
+def _plain(name: str) -> str:
+    """Ollama meldet ``lfm3`` als ``lfm3:latest``; für den Vergleich ist das derselbe Name."""
+    return name.lower().removesuffix(":latest")
+
+
+def _first_preferred(usable: list[str], preferred: tuple[str, ...]) -> str | None:
+    by_plain = {_plain(m): m for m in usable}
+    for name in preferred:
+        if name in by_plain:
+            return by_plain[name]
+    return None
+
+
 def pick_model(models: list[str], current: str | None = None) -> str | None:
     """Passendes Chat-Modell aus der Liste oder None, wenn keines brauchbar ist."""
     usable = [m for m in models if isinstance(m, str) and m and _is_chat(m)]
     if not usable:
         return None
-    if current and current in usable:
-        return current
-    for preferred in PREFERRED_MODELS:
-        if preferred in usable:
-            return preferred
+    if current:
+        same = [m for m in usable if _plain(m) == _plain(current)]
+        if same:
+            return same[0]
+    preferred = _first_preferred(usable, PREFERRED_MODELS)
+    if preferred:
+        return preferred
     known = [m for m in usable if m.lower().startswith(_FAMILIES)]
     pool = known or usable
     # Kleinstes Modell ab 1 Mrd. Parametern zuerst: auf dem Pi zählt die Antwortzeit.
@@ -86,11 +107,13 @@ def pick_model(models: list[str], current: str | None = None) -> str | None:
 
 
 def pick_vision_model(models: list[str]) -> str:
-    """Erstes installiertes Bildmodell (für die KI-Fehlererkennung) oder ``""``."""
-    for name in models:
-        if isinstance(name, str) and _is_chat(name) and any(hint in name.lower() for hint in _VISION_HINTS):
-            return name
-    return ""
+    """Schnellstes bekanntes, sonst erstes installiertes Bildmodell (für die KI-Fehlererkennung) oder ``""``."""
+    vision = [
+        name
+        for name in models
+        if isinstance(name, str) and _is_chat(name) and any(hint in name.lower() for hint in _VISION_HINTS)
+    ]
+    return _first_preferred(vision, PREFERRED_VISION_MODELS) or (vision[0] if vision else "")
 
 
 def _candidate_urls(config: dict[str, Any]) -> list[str]:

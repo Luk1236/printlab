@@ -54,6 +54,10 @@ class SliceAdviceRequest(BaseModel):
     material: str = Field(default="", max_length=80)
     nozzle: float = Field(default=slice_advisor.DEFAULT_NOZZLE, ge=0.1, le=2.0)
     lang: Literal["de", "en"] = "de"
+    # Antworten auf Rückfragen (Frage → Antwort); Unbekanntes wird übergangen.
+    answers: dict[str, str] = Field(default_factory=dict, max_length=20)
+    # Einordnung des Modells aus der ersten Antwort zum selben Text: dann wird das Modell nicht noch einmal gefragt.
+    model_traits: dict[str, Any] | None = Field(default=None, max_length=20)
 
 
 @router.get("/status")
@@ -160,11 +164,17 @@ async def slice_advice(
     """Slicer-Werte zu einer Beschreibung vorschlagen (ohne etwas zu ändern).
 
     ``ai`` sagt, ob das Modell mitgeholfen hat: ``used``, ``off`` (Assistent aus), ``busy`` (beantwortet gerade etwas
-    anderes) oder ``failed``. In jedem Fall gibt es Vorschläge aus den Stichwörtern.
+    anderes), ``failed`` oder ``reused`` (Einordnung aus ``model_traits`` übernommen). In jedem Fall gibt es Vorschläge
+    aus den Stichwörtern. ``questions`` sind offene Rückfragen; ihre Antworten kommen beim nächsten Aufruf in
+    ``answers``, zusammen mit ``model_traits`` aus dieser Antwort.
     """
     config = assistant_config.read(settings.base_dir)
     model_traits = None
-    if not config["enabled"]:
+    if body.model_traits is not None:
+        # Nur bekannte Schlüssel mit gültigen Werten, genau wie bei einer frischen Modellantwort.
+        model_traits = slice_advisor.parse_model_traits(json.dumps(body.model_traits)) or {}
+        ai = "reused"
+    elif not config["enabled"]:
         ai = "off"
     elif _lock.locked():
         ai = "busy"
@@ -179,11 +189,11 @@ async def slice_advice(
             except assistant_llm.AssistantError as exc:
                 logger.info("Slice-Berater ohne Modell: %s", exc)
         ai = "failed" if model_traits is None else "used"
-    traits = slice_advisor.resolve_traits(slice_advisor.detect_traits(body.purpose), model_traits)
+    traits = slice_advisor.resolve_traits(slice_advisor.detect_traits(body.purpose), model_traits, body.answers)
     advice = slice_advisor.build_advice(
-        traits, body.current, material=body.material, nozzle=body.nozzle, lang=body.lang
+        traits, body.current, material=body.material, nozzle=body.nozzle, lang=body.lang, answers=body.answers
     )
-    return {"ai": ai, **advice}
+    return {"ai": ai, "model_traits": model_traits, **advice}
 
 
 # Das Modell hängt seine Aktionsliste an ``ACTIONS:`` an — dieser Teil wird im

@@ -64,6 +64,23 @@ plattformspezifische Einstellungen (unter Linux z. B. Host-Netzwerk beim Docker-
 mit `network_mode: host` laufen, damit Drucker-Erkennung und virtueller Drucker funktionieren. Danach den
 Slicer auf den virtuellen Drucker senden; die Datei landet in der Warteschlange.
 
+## Modell auf die Druckerkarte ziehen (Auto-Slice)
+
+Eine STL- oder 3MF-Projektdatei auf eine Druckerkarte ziehen öffnet das Fenster „Automatisch slicen“. Die Notiz ist
+freiwillig: Schreib hinein, was das Teil können muss („Wandhalter, trägt 3 kg, hängt draußen“). PrintLab nimmt die
+Profile (Drucker, Prozess, Filament, Platte) vom letzten Slicen für dieses Druckermodell, passt sie über den
+Slice-Berater an die Notiz an, slict im Hintergrund und stellt den Druck mit „Start per Klick“ in die Warteschlange.
+Gestartet wird erst, wenn du in der Warteschlange auf Start klickst. Die Meldung nach dem Slicen nennt die geänderten
+Einstellungen und hat Knöpfe für die Warteschlange und die 3D-Vorschau.
+
+- **„Noch keine gespeicherten Slice-Einstellungen“:** Für dieses Druckermodell wurde noch nie über PrintLab geslict.
+  Einmal ein Modell von Hand slicen (Knopf „Selbst einstellen“), danach übernimmt Auto-Slice dessen Profile.
+- **Selbst einstellen:** öffnet den gewohnten Slice-Dialog mit allen Einstellungen.
+- **Was die Notiz ändert:** Wände, Füllung, Decken- und Bodenschichten, Stützen und Ähnliches, nie das Profil selbst.
+  Ein stärkeres Profil wird nicht abgeschwächt. Vorlieben wie „schnell“ oder „schön“ zählen nur, wenn sie in der
+  Notiz stehen; das lokale Sprachmodell (falls eingeschaltet) ergänzt nur Sachangaben wie Last, Hitze oder draußen.
+- Rechte: Hochladen in die Bibliothek und Einreihen in die Warteschlange.
+
 ## Ankuendigungen
 
 Ankündigungen sind Meldungen aus einem Feed, den du selbst einrichtest. Standardmäßig ist keiner eingetragen, es

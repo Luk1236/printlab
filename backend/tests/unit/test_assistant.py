@@ -73,12 +73,12 @@ class TestLlm:
     async def test_status_lists_models_and_knows_the_chosen_one(self):
         def handler(request):
             assert request.url.path == "/v1/models"
-            return httpx.Response(200, json={"data": [{"id": "qwen2.5:1.5b"}, {"id": "llama3.2:3b"}]})
+            return httpx.Response(200, json={"data": [{"id": "lfm3:latest"}, {"id": "llama3.2:3b"}]})
 
         result = await llm.status(CONFIG, transport(handler))
         assert result == {
             "reachable": True,
-            "models": ["qwen2.5:1.5b", "llama3.2:3b"],
+            "models": ["lfm3:latest", "llama3.2:3b"],  # so meldet Ollama das Standardmodell „lfm3“
             "model_present": True,
             "error": "",
         }
@@ -123,6 +123,32 @@ class TestLlm:
         assert "reasoning_effort" not in seen_bodies[0]
         assert seen_bodies[1]["think"] is False
         assert seen_bodies[1]["reasoning_effort"] == "none"
+
+    @pytest.mark.parametrize(
+        ("model", "names", "present"),
+        [
+            ("lfm3", ["lfm3:latest"], True),
+            ("lfm3:latest", ["lfm3"], True),
+            ("LFM3-VL:2b", ["lfm3-vl:2b"], True),
+            ("lfm3", ["lfm3-vl:2b", "lfm3:1.7b"], False),
+            ("", ["lfm3:latest"], False),
+            (None, [], False),
+        ],
+    )
+    def test_model_installed_ignores_latest(self, model, names, present):
+        assert llm.model_installed(model, names) is present
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("model", ["lfm3", "lfm3:latest", "lfm3-vl:2b", "gemma4:e2b", "qwen3-vl:2b", "QWEN3:1.7b"])
+    async def test_newer_thinking_models_get_thinking_switched_off(self, model):
+        seen = {}
+
+        def handler(request):
+            seen.update(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+        await llm.chat({**CONFIG, "model": model}, [{"role": "user", "content": "Hi"}], transport(handler))
+        assert seen["reasoning_effort"] == "none" and seen["think"] is False
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

@@ -201,7 +201,7 @@ async def _openai_vision(base_url: str, model: str, image_b64: str, timeout: flo
     if not isinstance(content, str) or not content.strip():
         raise AiScanError(
             "Das Modell hat nur intern gedacht und keine Antwort geliefert. "
-            "Ein Ollama-Bildmodell ohne Denkmodus (z. B. qwen2.5vl oder llava) hilft hier."
+            "Ein Ollama-Bildmodell ohne Denkmodus (z. B. lfm3-vl:2b oder qwen2.5vl) hilft hier."
         )
     return content
 

@@ -80,7 +80,7 @@ async def _ai_payload() -> dict:
         },
         "server": server,
         "vision_model": vision_model,
-        "vision_present": vision_model in (server.get("models") or []),
+        "vision_present": assistant_llm.model_installed(vision_model, server.get("models") or []),
         "findings": ai_error_scan.list_findings(30),
         "counts": ai_error_scan.counts(),
         "feedback": ai_error_scan.feedback_summary(),
