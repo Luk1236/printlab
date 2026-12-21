@@ -18,15 +18,22 @@ import json
 import logging
 import re
 import socket
+import tempfile
 import threading
 import time
 import zipfile
 from pathlib import Path
 from typing import Any
 
-from backend.app.services.slicer_cli import SliceOutput, resolve_bbl_profile, slice_file
+from backend.app.services.slicer_cli import (
+    PROCESS_ALIASES,
+    SliceOutput,
+    SlicerRejectedError,
+    resolve_bbl_profile,
+    slice_file,
+)
 from backend.app.services.slicer_manager import find_existing_slicer, install_orca_slicer_from_github
-from backend.app.utils.zip_limits import read_member
+from backend.app.utils.zip_limits import read_member, read_member_large
 
 logger = logging.getLogger(__name__)
 
@@ -54,46 +61,10 @@ BUNDLED_PROFILES: dict[str, list[dict[str, Any]]] = {
             "wall_loops": "2",
             "sparse_infill_density": "15%",
         },
-        {
-            "name": "0.16mm Optimal @BBL P2S",
-            "base_id": "0.16mm Optimal @BBL P2S",
-            "compatible_printers": PRINTER_NAMES,
-            "layer_height": "0.16",
-            "wall_loops": "3",
-            "sparse_infill_density": "15%",
-        },
-        {
-            "name": "0.12mm Fine @BBL P2S",
-            "base_id": "0.12mm Fine @BBL P2S",
-            "compatible_printers": PRINTER_NAMES,
-            "layer_height": "0.12",
-            "wall_loops": "3",
-            "sparse_infill_density": "18%",
-        },
-        {
-            "name": "0.08mm Extra Fine @BBL P2S",
-            "base_id": "0.08mm Extra Fine @BBL P2S",
-            "compatible_printers": PRINTER_NAMES,
-            "layer_height": "0.08",
-            "wall_loops": "4",
-            "sparse_infill_density": "20%",
-        },
-        {
-            "name": "0.24mm Draft @BBL P2S",
-            "base_id": "0.24mm Draft @BBL P2S",
-            "compatible_printers": PRINTER_NAMES,
-            "layer_height": "0.24",
-            "wall_loops": "2",
-            "sparse_infill_density": "12%",
-        },
-        {
-            "name": "0.20mm Strength @BBL P2S",
-            "base_id": "0.20mm Strength @BBL P2S",
-            "compatible_printers": PRINTER_NAMES,
-            "layer_height": "0.2",
-            "wall_loops": "6",
-            "sparse_infill_density": "25%",
-        },
+        *(
+            {"name": name, "base_id": name, "compatible_printers": PRINTER_NAMES, **values}
+            for name, (_base, values) in PROCESS_ALIASES.items()
+        ),
     ],
     "filament": [
         {
@@ -219,12 +190,11 @@ def _try_extract_existing_3mf_slice(source: Path, plate: int | None) -> SliceOut
     """Falls die 3MF bereits fertigen G-Code enthaelt, diesen direkt nutzen."""
     if source.suffix.lower() != ".3mf" or not zipfile.is_zipfile(source):
         return None
-    candidates = [f"Metadata/plate_{plate}.gcode", "Metadata/plate_1.gcode"] if plate else ["Metadata/plate_1.gcode"]
+    found = f"Metadata/plate_{plate or 1}.gcode"
     try:
         with zipfile.ZipFile(source) as zf:
             names = set(zf.namelist())
-            found = next((c for c in candidates if c in names), None)
-            if not found:
+            if found not in names:
                 return None
             gcode = read_member(zf, found).decode("utf-8", "replace")
             seconds, grams = 0, 0.0
@@ -245,6 +215,35 @@ def _try_extract_existing_3mf_slice(source: Path, plate: int | None) -> SliceOut
         return None
 
 
+_PLATE_GCODE_RE = re.compile(r"Metadata/plate_\d+\.gcode(\.md5)?")
+
+
+def _write_without_gcode(source: Path, target: Path) -> bool:
+    """Kopiert eine geslicte 3MF ohne ihren alten G-Code nach *target*, damit neu gesliced werden kann.
+
+    Gibt False zurueck, wenn die Datei keinen G-Code enthaelt (dann ist keine Kopie noetig). Fehlt das
+    3D-Modell, geht Neu-Slicen nicht und es gibt eine klare Meldung statt des alten G-Codes.
+    """
+    if source.suffix.lower() != ".3mf" or not zipfile.is_zipfile(source):
+        return False
+    with zipfile.ZipFile(source) as zin:
+        infos = zin.infolist()
+        if not any(_PLATE_GCODE_RE.fullmatch(info.filename) for info in infos):
+            return False
+        if not any(
+            info.filename.lower().endswith(".model") and b"<triangle" in read_member_large(zin, info) for info in infos
+        ):
+            raise SlicerRejectedError(
+                "Diese Datei enthält nur fertigen G-Code und kein 3D-Modell. "
+                "Zum Neu-Slicen bitte die ursprüngliche STL- oder 3MF-Datei verwenden."
+            )
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zout:
+            for info in infos:
+                if not _PLATE_GCODE_RE.fullmatch(info.filename):
+                    zout.writestr(info, read_member_large(zin, info))
+    return True
+
+
 def slice_model_builtin(
     source: Path,
     out_name: str,
@@ -257,8 +256,10 @@ def slice_model_builtin(
     """Slict eine Modell-Datei (3MF oder STL) mit der integrierten OrcaSlicer-Engine von GitHub."""
     set_slice_progress(request_id, "Checking model geometry", 10)
 
-    # 1. Schnelle Pruefung: Enthaelt die 3MF bereits fertigen G-Code?
-    existing = _try_extract_existing_3mf_slice(source, plate)
+    # 1. Fertigen G-Code nur uebernehmen, wenn keine Einstellungen mitkommen. Mit Einstellungen will der
+    #    Aufrufer neu slicen; der alte G-Code wuerde sie stillschweigend ignorieren.
+    wants_new_slice = bool(printer_json or process_json or filament_jsons)
+    existing = None if wants_new_slice else _try_extract_existing_3mf_slice(source, plate)
     if existing is not None:
         set_slice_progress(request_id, "Completed", 100)
         return existing
@@ -288,16 +289,20 @@ def slice_model_builtin(
         if getattr(slice_file, "_mock_self", None) is None:
             slicer_fn = pc_mod.slice_file
 
-    result = slicer_fn(
-        source=source,
-        name=out_name,
-        printer_json=printer_json,
-        process_json=process_json,
-        filament_jsons=filament_jsons,
-        arrange=False,
-        orient=False,
-        plate=plate,
-    )
+    with tempfile.TemporaryDirectory(prefix="printlab_reslice_") as tmp:
+        clean_source = Path(tmp) / "modell.3mf"
+        if wants_new_slice and _write_without_gcode(source, clean_source):
+            source = clean_source
+        result = slicer_fn(
+            source=source,
+            name=out_name,
+            printer_json=printer_json,
+            process_json=process_json,
+            filament_jsons=filament_jsons,
+            arrange=False,
+            orient=False,
+            plate=plate,
+        )
 
     set_slice_progress(request_id, "Completed", 100)
     logger.info(

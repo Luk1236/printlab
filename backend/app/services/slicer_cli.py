@@ -26,8 +26,50 @@ DEFAULT_PROGRAM = r"C:\Program Files\Bambu Studio\bambu-studio.exe"
 MAX_3MF_BYTES = 200 * 1024 * 1024
 
 
+# Diesen Text sucht ``library_slicing._slicer_rejection_message``: Der Slicer hat die gewaehlten Profile
+# angewendet und den Auftrag inhaltlich abgelehnt. Ein Versuch mit anderen Einstellungen wuerde das nur verdecken.
+REJECTION_PREFIX = "Slicing failed with error from slicer: "
+
+# Rueckgabewerte von OrcaSlicer/Bambu Studio fuer inhaltliche Ablehnungen: Objekt passt nicht auf die Platte,
+# Pruefung der Einstellungen, unpassende Filamente, Bahnen im gesperrten Bereich.
+_REJECTION_CODES = frozenset({*range(-52, -49), *range(-69, -59), *range(-104, -100)})
+
+# Von PrintLab angebotene Prozessprofile, die OrcaSlicer unter diesem Namen nicht kennt:
+# Name -> (echtes BBL-Profil als Basis, zugesagte Werte). Ohne diese Zuordnung landete jedes davon
+# stillschweigend auf dem 0,20-mm-Standardprofil.
+PROCESS_ALIASES: dict[str, tuple[str, dict[str, str]]] = {
+    "0.16mm Optimal @BBL P2S": (
+        "0.16mm Standard @BBL P2S",
+        {"layer_height": "0.16", "wall_loops": "3", "sparse_infill_density": "15%"},
+    ),
+    "0.12mm Fine @BBL P2S": (
+        "0.12mm High Quality @BBL P2S",
+        {"layer_height": "0.12", "wall_loops": "3", "sparse_infill_density": "18%"},
+    ),
+    "0.08mm Extra Fine @BBL P2S": (
+        "0.08mm High Quality @BBL P2S",
+        {"layer_height": "0.08", "wall_loops": "4", "sparse_infill_density": "20%"},
+    ),
+    "0.24mm Draft @BBL P2S": (
+        "0.24mm Standard @BBL P2S",
+        {"layer_height": "0.24", "wall_loops": "2", "sparse_infill_density": "12%"},
+    ),
+    "0.20mm Strength @BBL P2S": (
+        "0.20mm Standard @BBL P2S",
+        {"layer_height": "0.2", "wall_loops": "6", "sparse_infill_density": "25%"},
+    ),
+}
+
+
 class SlicerCliError(Exception):
     """Slicen fehlgeschlagen (Programm fehlt, Eingabe falsch, CLI-Fehler)."""
+
+
+class SlicerRejectedError(SlicerCliError):
+    """Inhaltliche Ablehnung: Mit diesen Einstellungen oder dieser Datei kann nicht gesliced werden."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(REJECTION_PREFIX + reason)
 
 
 @dataclass
@@ -178,7 +220,13 @@ def resolve_bbl_profile(
             # SEC-PATH-OK: safe_path_component prevents traversal via preset names
             pfile = _find_profile_file(cat_root, current_name, nozzle_diameter)
             if pfile is None:
-                break
+                alias = PROCESS_ALIASES.get(current_name) if cat_dir == "process" else None
+                if alias is None:
+                    break
+                base_name, promised = alias
+                chain.append({"name": current_name, "inherits": base_name, **promised})
+                current_name = base_name
+                continue
             try:
                 loaded = json.loads(pfile.read_text(encoding="utf-8"))
             except Exception:
@@ -368,6 +416,9 @@ def build_command(
     """
     plate_arg = str(plate) if (plate is not None and plate > 0) else "0"
     cmd = [program, "--orient", "1" if orient else "0", "--arrange", "1" if arrange else "0", "--slice", plate_arg]
+    if source.suffix.lower() == ".3mf":
+        # Dateien aus neuerem Bambu Studio (z. B. von MakerWorld) lehnt OrcaSlicer sonst mit -24 ab.
+        cmd.append("--allow-newer-file")
     if printer_json is not None and process_json is not None:
         machine = out_dir / "machine.json"
         process = out_dir / "process.json"
@@ -617,6 +668,63 @@ def _read_slice_info(path: Path) -> tuple[int, float]:
     return seconds, grams
 
 
+def _is_incomplete_profile(profile: dict[str, Any]) -> bool:
+    """True fuer Namens-Stubs und fuer Profile, die nur die Abweichungen von ihrem Elternprofil enthalten."""
+    return len(profile) < 10 or (bool(profile.get("inherits")) and len(profile) < 100)
+
+
+def _base_profile(category: str, own: dict[str, Any], default_json: str, required_key: str) -> dict[str, Any]:
+    """Sucht das Basisprofil zu *own* ueber Name und Elternprofil.
+
+    Das Standardprofil gibt es nur, wenn kein Elternprofil genannt ist oder *own* die Kernwerte selbst
+    mitbringt. Sonst wuerde unbemerkt mit anderen Einstellungen gesliced als gewaehlt.
+    """
+    for key in ("name", "inherits"):
+        wanted = str(own.get(key) or "").strip()
+        if wanted:
+            found = resolve_bbl_profile(category, wanted)
+            if found:
+                return found
+    if own.get("inherits") and not own.get(required_key) and _find_bbl_profiles_root() is not None:
+        kind = "Druckerprofil" if category == "machine" else "Prozessprofil"
+        raise SlicerRejectedError(
+            f"Das {kind} '{own.get('name') or own['inherits']}' kennt der installierte Slicer nicht. "
+            "Bitte ein anderes Profil wählen."
+        )
+    return json.loads(default_json)
+
+
+def _cli_failure(result: subprocess.CompletedProcess, out_dir: Path) -> SlicerCliError:
+    """Macht aus einem gescheiterten Slicer-Lauf eine Fehlermeldung mit dem eigentlichen Grund."""
+    output = (result.stderr or result.stdout or "").strip()
+    if "WebKitGTK" in output or "libwebkit2gtk" in output:
+        return SlicerCliError(
+            "OrcaSlicer benötigt die Linux-Bibliothek WebKitGTK 4.1 auf dem Raspberry Pi.\n\n"
+            "Bitte im Terminal auf dem Raspberry Pi einmalig ausführen:\n"
+            "sudo apt update && sudo apt install -y libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 xvfb\n\n"
+            "(Oder: sudo bash werkzeuge/pi_slicer_installieren.sh)"
+        )
+    reason = ""
+    try:
+        reason = str(json.loads((out_dir / "result.json").read_text(encoding="utf-8")).get("error_string") or "")
+    except (OSError, ValueError, AttributeError):
+        logger.debug("result.json nicht lesbar", exc_info=True)
+    reason = reason.strip() or output[-500:]
+
+    # Linux meldet den negativen Rueckgabewert als 256-n, Windows als vorzeichenlose 32-Bit-Zahl.
+    code = result.returncode
+    if code >= 2**31:
+        code -= 2**32
+    elif 128 < code < 256:
+        code -= 256
+    if code == -50 and (not reason or "run found error" in reason):
+        # OrcaSlicer nennt hier keinen Grund: Kein Objekt liegt vollstaendig im Bauraum.
+        reason = "Das Modell passt nicht auf die Druckplatte: Es ist zu groß oder liegt außerhalb."
+    if code in _REJECTION_CODES and reason:
+        return SlicerRejectedError(reason)
+    return SlicerCliError(f"Slicen fehlgeschlagen (Returncode {result.returncode}): {reason or 'keine Ausgabe'}")
+
+
 def _has_usable_filament_params(data: dict[str, Any] | None) -> bool:
     return bool(data and ("nozzle_temperature" in data or "filament_max_volumetric_speed" in data))
 
@@ -761,9 +869,8 @@ def slice_file(
         except Exception:
             prj = {}
 
-        if is_stl or (printer_json and len(pj) < 10) or (process_json and len(prj) < 10):
-            m_target_name = pj.get("name") or pj.get("inherits") or "Bambu Lab P1S 0.4 nozzle"
-            base_m = json.loads(get_default_machine_json(m_target_name))
+        if is_stl or (printer_json and _is_incomplete_profile(pj)) or (process_json and _is_incomplete_profile(prj)):
+            base_m = _base_profile("machine", pj, get_default_machine_json(), "printable_area")
             base_m_name = str(base_m.get("name") or "").strip()
             for k, v in pj.items():
                 if v is None:
@@ -773,11 +880,11 @@ def slice_file(
                 base_m[k] = v
             if base_m.get("inherits") == base_m.get("name"):
                 base_m.pop("inherits", None)
+            base_m["from"] = "system"
             base_m["layer_gcode"] = ";AFTER_LAYER_CHANGE\nG92 E0"
             use_printer_json = json.dumps(base_m)
 
-            p_target_name = prj.get("name") or prj.get("inherits") or "0.20mm Standard @BBL X1C"
-            base_p = json.loads(get_default_process_json(p_target_name))
+            base_p = _base_profile("process", prj, get_default_process_json(), "layer_height")
             base_p_name = str(base_p.get("name") or "").strip()
             for k, v in prj.items():
                 if v is None:
@@ -935,26 +1042,16 @@ def slice_file(
                 except Exception as exc:
                     logger.warning("[PC-Slicer] Auto-Korrektur fehlgeschlagen: %s", exc)
 
-        # Retry Stufe 1: Falls mit Settings versucht und gescheitert -> falls 3MF, ohne --load-settings probieren
-        has_gcodes = bool(list(tmp_path.glob("plate_*.gcode")))
-        if (
-            (result.returncode != 0 or not has_gcodes)
-            and not is_stl
-            and (use_printer_json is not None or use_process_json is not None)
-        ):
-            logger.warning("[PC-Slicer] Slicen mit Settings fehlgeschlagen; wiederhole mit eingebetteten 3MF-Settings.")
-            cmd = build_command(program, copy, tmp_path.resolve(), name, None, None, [], arrange, orient, plate)
-            try:
-                result = subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=timeout, cwd=slicer_dir, env=slicer_env, check=False
-                )
-            except (OSError, subprocess.SubprocessError) as exc:
-                raise SlicerCliError(f"Bambu Studio konnte nicht gestartet werden: {exc}") from exc
+        # Kein stiller Wiederholversuch ohne die gewaehlten Profile: Das entscheidet der Aufrufer
+        # (``_run_slicer_with_fallback``) und zeigt es dem Nutzer an.
+        failure: SlicerCliError | None = None
 
         # Retry Stufe 2: Falls mit spezifischer Platte fehlgeschlagen -> mit allen Platten (--slice 0) probieren
         has_gcodes = bool(list(tmp_path.glob("plate_*.gcode")))
         if (result.returncode != 0 or not has_gcodes) and plate is not None and plate > 0:
             logger.warning("[PC-Slicer] --slice %s fehlgeschlagen; wiederhole mit allen Platten (--slice 0).", plate)
+            # Eine fehlende Platte meldet OrcaSlicer als Erfolg ohne G-Code; das klaert erst der zweite Lauf.
+            failure = _cli_failure(result, tmp_path.resolve()) if result.returncode != 0 else None
             cmd = build_command(
                 program,
                 copy,
@@ -975,9 +1072,11 @@ def slice_file(
                 raise SlicerCliError(f"Bambu Studio konnte nicht gestartet werden: {exc}") from exc
 
         output = tmp_path / name  # SEC-PATH-OK: name ist oben auf einen reinen Dateinamen reduziert
-        has_gcodes = bool(list(tmp_path.glob("plate_*.gcode")))
+        gcode_names = {p.name for p in tmp_path.glob("plate_*.gcode")}
         if not output.is_file():
-            if has_gcodes:
+            if gcode_names and plate and f"plate_{plate}.gcode" not in gcode_names:
+                raise failure or SlicerRejectedError(f"Platte {plate} gibt es in dieser Datei nicht.")
+            if gcode_names:
                 seconds, grams = _package_gcode_3mf(
                     copy,
                     tmp_path,
@@ -988,17 +1087,7 @@ def slice_file(
                     filament_metas=resolved_filament_metas,
                 )
             else:
-                stderr = (result.stderr or result.stdout or "").strip()
-                if "WebKitGTK" in stderr or "libwebkit2gtk" in stderr:
-                    raise SlicerCliError(
-                        "OrcaSlicer benötigt die Linux-Bibliothek WebKitGTK 4.1 auf dem Raspberry Pi.\n\n"
-                        "Bitte im Terminal auf dem Raspberry Pi einmalig ausführen:\n"
-                        "sudo apt update && sudo apt install -y libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 xvfb\n\n"
-                        "(Oder: sudo bash werkzeuge/pi_slicer_installieren.sh)"
-                    )
-                raise SlicerCliError(
-                    f"Slicen fehlgeschlagen (Returncode {result.returncode}): {stderr[-500:] or 'keine Ausgabe'}"
-                )
+                raise failure or _cli_failure(result, tmp_path.resolve())
         else:
             seconds, grams = _read_slice_info(output)
 

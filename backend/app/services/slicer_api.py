@@ -138,7 +138,9 @@ def _format_sidecar_error(response: httpx.Response) -> str:
         return response.text[:500]
     if not isinstance(payload, dict):
         return str(payload)[:500]
-    message = payload.get("message") or ""
+    # PrintLab's own sidecar (``pc_slicer``) is FastAPI and answers ``{"detail": "..."}``.
+    detail = payload.get("detail")
+    message = payload.get("message") or (detail if isinstance(detail, str) else "")
     details = payload.get("details") or ""
     if message and details:
         return f"{message}: {details}"[:500]

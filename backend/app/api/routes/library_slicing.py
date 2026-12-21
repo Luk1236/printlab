@@ -862,16 +862,22 @@ async def _run_slicer_with_fallback(
             # differ from the failed attempt only in where the print
             # config came from, so dropping them here would silently
             # produce an un-arranged result the user did ask for.
-            result = await service.slice_without_profiles(
-                model_bytes=primary_bytes,
-                model_filename=model_filename,
-                plate=request.plate,
-                export_3mf=request.export_3mf,
-                arrange=arrange_flag,
-                orient=orient_flag,
-                request_id=progress_request_id,
-                on_progress=progress_callback,
-            )
+            try:
+                result = await service.slice_without_profiles(
+                    model_bytes=primary_bytes,
+                    model_filename=model_filename,
+                    plate=request.plate,
+                    export_3mf=request.export_3mf,
+                    arrange=arrange_flag,
+                    orient=orient_flag,
+                    request_id=progress_request_id,
+                    on_progress=progress_callback,
+                )
+            except SlicerApiServerError as retry_exc:
+                # The first failure is the one about the user's own settings. The
+                # retry's error only describes the embedded config they never picked.
+                logger.warning("Embedded-settings retry for %s failed too: %s", model_filename, retry_exc)
+                raise exc from retry_exc
             used_embedded_settings = True
     except SlicerInputError as exc:
         raise SliceJobHttpError(400, str(exc), "invalid_input") from exc

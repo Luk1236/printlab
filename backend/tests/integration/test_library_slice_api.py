@@ -1912,6 +1912,52 @@ class TestSliceSlicerRejection:
         # The slicer rejection must NOT trigger the embedded-settings retry.
         assert call_count["n"] == 1
 
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_first_error_wins_when_the_embedded_retry_fails_too(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        """The retry's error describes embedded settings the user never picked,
+        so the failure of their own settings is the one to report."""
+        src_3mf_path = slice_test_setup["tmp_path"] / "library" / "files" / "crash.3mf"
+        src_3mf_path.write_bytes(_make_3mf_with_settings())
+        threemf = LibraryFile(
+            filename="crash.3mf",
+            file_path=str(src_3mf_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=src_3mf_path.stat().st_size,
+        )
+        db_session.add(threemf)
+        await db_session.commit()
+        await db_session.refresh(threemf)
+
+        call_count = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            call_count["n"] += 1
+            reason = "profile problem" if call_count["n"] == 1 else "embedded problem"
+            return httpx.Response(status_code=500, json={"detail": reason})
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{threemf.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+            },
+        )
+        assert response.status_code == 202
+
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "failed", final
+        assert final["error_status"] == 502
+        assert "profile problem" in final["error_detail"]
+        assert "embedded problem" not in final["error_detail"]
+        assert call_count["n"] == 2
+
 
 # ---------------------------------------------------------------------------
 # Nozzle-class re-slice guard — single-nozzle <-> dual-nozzle (H2D) is blocked
