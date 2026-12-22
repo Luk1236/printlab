@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## Unveröffentlicht
+
+- **Modell-Werkstatt** ([`model_maker.py`](backend/app/services/model_maker.py), [`ModelMakerPage.tsx`](frontend/src/pages/ModelMakerPage.tsx)): Neue Seite, die druckfertige Teile baut. Acht Vorlagen mit einstellbaren Maßen: Schraube und Mutter mit echtem ISO-Gewinde (M3 bis M30), Unterlegscheibe, Abstandshalter, Box mit Deckel, Schild mit Text, Wandhaken und Winkel. Klare Wünsche wie „M8 Schraube 30 mm“ versteht das Textfeld ohne KI. Freie Beschreibungen übersetzt das Modell des KI-Assistenten in eine geprüfte Liste aus Grundkörpern; Code vom Modell wird nie ausgeführt. Wie gut der Entwurf ist, hängt vom Modell ab, kleine Modelle schaffen nur einfache Formen. Das Ergebnis lässt sich ansehen, in den Dateien speichern und direkt slicen. Neue Abhängigkeit: `manifold3d`.
+- **Kalibrier-Assistent** ([`slice_calibration.py`](backend/app/services/slice_calibration.py), [`CalibrationCard.tsx`](frontend/src/components/calibration/CalibrationCard.tsx)): Vier Testdrucke von MakerWorld sind fest hinterlegt: [Temperaturturm](https://makerworld.com/en/models/54325), [Fluss der ersten Schicht](https://makerworld.com/en/models/1096452), [Testblock für Fäden, Überhang und Passung](https://makerworld.com/en/models/1451728) und [Glätten](https://makerworld.com/en/models/175615). Ist einer davon fertig gedruckt, öffnet sich ein Fenster für das Ergebnis. PrintLab trägt die Werte danach bei jedem Slice mit diesem Material und dieser Düse ein, wahlweise nur für ein Filamentprofil, ein Druckermodell oder eine Druckplatte. Der genaueste Eintrag gewinnt; was im Slice-Fenster von Hand eingestellt wird, hat Vorrang.
+  - Der Temperaturturm enthält selbst keine Temperaturwechsel. PrintLab baut sie beim Slicen für PLA, PETG, ABS und ASA ein.
+  - Vorschläge unter „Einstellungen → Workflow“ nennen den nächsten Test, einen besten Wert am Rand des Turms und Tests, die nach einer neuen Temperatur wiederholt werden sollten. Der vorige Wert bleibt sichtbar.
+  - Nicht betroffen sind Slices mit den Einstellungen aus der Datei („Eingebettete Einstellungen der Datei verwenden“) und Slices im Browser. Glättwerte wirken nur, wenn Glätten eingeschaltet ist.
+
 ## v2.4.1 (22.12.2026) — Signiertes Release & Sicherheitsupdate
 
 Inhaltlich wie v2.4.0. Der Tag v2.4.0 wurde ohne Signatur veröffentlicht; Geräte mit eingerichteter Signaturprüfung lehnen ihn ab. Bitte direkt auf v2.4.1 aktualisieren.

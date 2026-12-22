@@ -97,6 +97,7 @@ export function registerCoreSettingsSearchEntries(): void {
   registerSettingsSearch({ labelKey: 'settings.concurrentUploadsTitle', labelFallback: 'Concurrent Uploads', tab: 'queue', keywords: 'concurrent parallel upload transfer ftp queue slow farm simultaneous', anchor: 'card-concurrent-uploads' });
   registerSettingsSearch({ labelKey: 'settings.gcodeInjection', labelFallback: 'G-code Injection', tab: 'queue', keywords: 'gcode injection start end autoprint farmloop swapmod autoclear printflow', anchor: 'card-gcode' });
   registerSettingsSearch({ labelKey: 'settings.slicerCard', labelFallback: 'Slicer', tab: 'queue', keywords: 'slicer orcaslicer bambustudio orca bambu api sidecar url docker preferred pc verbindung prüfen', anchor: 'card-slicer' });
+  registerSettingsSearch({ labelKey: 'sliceCalibration.title', labelFallback: 'Calibration', tab: 'queue', keywords: 'kalibrierung calibration temperature tower temperaturturm ironing glätten flow retraction rückzug erste schicht testdruck', anchor: 'card-slice-calibration' });
   registerSettingsSearch({ labelKey: 'settings.queueDrying', tab: 'queue', keywords: 'drying presets temperature time humidity ams trocknung luftfeuchtigkeit', anchor: 'card-drying' });
   registerSettingsSearch({ labelKey: 'settings.filamentChecks', tab: 'filament', keywords: 'filament check warning runout remaining warnung', anchor: 'card-filamentchecks' });
   registerSettingsSearch({ labelKey: 'settings.printModal', tab: 'filament', keywords: 'print modal custom mapping druckdialog', anchor: 'card-printmodal' });

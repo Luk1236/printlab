@@ -35,6 +35,7 @@ from backend.app.api.routes import (
     layer_inspection,
     maintenance_flow_route,
     maintenance_wear,
+    model_maker_route,
     monthly_report,
     plate_calibration,
     plate_clearance_route,
@@ -53,6 +54,7 @@ from backend.app.api.routes import (
     reorder,
     search,
     selftest,
+    slice_calibration_route,
     spool_auto_fallback,
     timelapse_export,
     webhooks_outbound,
@@ -75,6 +77,10 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     app.include_router(print_insight_route.router, prefix=prefix)
     app.include_router(assistant.router, prefix=prefix)
     app.include_router(auto_slice.router, prefix=prefix)
+    # Kalibrierwerte aus den vier Testdrucken: eintragen, beim Slicen automatisch benutzen.
+    app.include_router(slice_calibration_route.router, prefix=prefix)
+    # Modell-Werkstatt: Teile aus Maßen oder einer Beschreibung erzeugen.
+    app.include_router(model_maker_route.router, prefix=prefix)
     app.include_router(selftest.router, prefix=prefix)
     # Auto-Einrichtung: erledigt bei der Inbetriebnahme selbst, was ohne Zugangsdaten geht.
     app.include_router(auto_setup.router, prefix=prefix)
