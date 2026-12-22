@@ -467,6 +467,21 @@ def _first_str_value(val: object, default: str = "") -> str:
     return str(val).strip() if val is not None else default
 
 
+def _used_per_filament(gcode_files: list[Path], unit: str) -> list[float]:
+    """Verbrauch je Filament über alle Platten; der Slicer schreibt ihn mit Kommas getrennt ans Dateiende."""
+    totals: list[float] = []
+    for path in gcode_files:
+        with path.open("rb") as handle:
+            handle.seek(max(0, path.stat().st_size - 262144))
+            tail = handle.read().decode("utf-8", "replace")
+        match = re.search(rf"^; filament used \[{unit}\]\s*=\s*([\d., ]+)", tail, re.M)
+        values = [float(part) for part in match.group(1).split(",") if part.strip()] if match else []
+        totals += [0.0] * (len(values) - len(totals))
+        for index, value in enumerate(values):
+            totals[index] += value
+    return totals
+
+
 def _package_gcode_3mf(
     source: Path,
     tmp_path: Path,
@@ -526,6 +541,12 @@ def _package_gcode_3mf(
         elif m_cm3:
             weight_g = round(float(m_cm3.group(1)) * 1.24, 2)
 
+    # Verbrauch je Filament. Ohne ihn gilt ein zweites Filament als unbenutzt und fehlt bei der AMS-Zuordnung.
+    used_g = _used_per_filament(gcode_files, "g")
+    used_mm = _used_per_filament(gcode_files, "mm")
+    if len(used_g) > 1:
+        weight_g = sum(used_g)
+
     # Echten Filamenttyp und echte Farbe aus Metadaten / G-Code-Kommentaren ableiten
     header_type_match = re.search(r";\s*filament_type\s*=\s*([^\r\n]+)", first_gcode)
     header_colour_match = re.search(r";\s*filament_colour\s*=\s*([^\r\n]+)", first_gcode)
@@ -554,10 +575,11 @@ def _package_gcode_3mf(
         )
         project_types.append(ftype)
         project_colours.append(fcolour)
-        slot_used = weight_g if idx == 0 else 0.0
+        slot_used = used_g[idx] if len(used_g) > 1 and idx < len(used_g) else (weight_g if idx == 0 else 0.0)
+        slot_metres = used_mm[idx] / 1000 if idx < len(used_mm) else 0.0
         filament_xml_rows.append(
             f'    <filament id="{idx + 1}" type="{xml_escape(ftype)}" '
-            f'color="{xml_escape(fcolour)}" used_g="{slot_used:.2f}" used_m="0.0"/>'
+            f'color="{xml_escape(fcolour)}" used_g="{slot_used:.2f}" used_m="{slot_metres:.2f}"/>'
         )
 
     plate_idx = plate if (plate is not None and plate >= 1) else 1

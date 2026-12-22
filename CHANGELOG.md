@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.7.0 (22.12.2026) — Stützen mit Trennschicht
+
+- **Stützen mit Trennschicht** ([`support_interface.py`](backend/app/services/support_interface.py)): Neuer Schalter im Slice-Fenster. Die letzten Stützschichten vor dem Modell kommen dann aus einem zweiten Material, zum Beispiel PETG bei PLA. Weil beide kaum aneinander haften, liegt die Trennschicht ohne Luftspalt an. PrintLab stellt Stützen, Spülturm und Spülmenge ein und verschiebt die Düsentemperaturen in den Bereich, den beide Filamente vertragen. Materialien, die mit dem Modell verschweißen, werden abgelehnt.
+- **Verbrauch je Filament**: Bei mehrfarbigen Drucken steht der Verbrauch jetzt beim richtigen Filament. Bisher wurde alles dem ersten zugeschrieben, das zweite galt als unbenutzt.
+
 ## v2.6.1 (22.12.2026) — Eigener Drucker vorgewählt, Filamente aller Hersteller
 
 - **Slice-Fenster wählt den eigenen Drucker vor** ([`slicePresetPicker.ts`](frontend/src/utils/slicePresetPicker.ts)): Vorausgewählt ist jetzt der in PrintLab eingerichtete Drucker mit der eingebauten Düse. Bisher stand bei Dateien ohne Druckerangabe, etwa den Kalibrierdrucken, irgendein Profil aus der Liste. Die Angabe in der Datei zählt nur noch, wenn sie zu einem eigenen Drucker und dessen Düse passt.

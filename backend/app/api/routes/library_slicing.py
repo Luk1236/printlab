@@ -59,7 +59,7 @@ from backend.app.schemas.slicer import (
     SliceRequest,
     SliceResponse,
 )
-from backend.app.services import slice_calibration
+from backend.app.services import slice_calibration, support_interface
 from backend.app.services.archive import ThreeMFParser
 from backend.app.services.design_settings import (
     DesignOverride,
@@ -689,6 +689,36 @@ async def _run_slicer_with_fallback(
 
         filament_jsons = substitute_unused_plate_filaments(primary_bytes, request.plate or 1, filament_jsons)
 
+    # Trennschicht der Stützen aus einem weiteren Filament. Erst hier, damit die Zuordnung oben nur die Plätze der
+    # Datei sieht und die Temperaturen aus Profil und Kalibrierung schon feststehen.
+    if request.support_interface_preset is not None and not embedded_mode:
+        if built_in is not None or calibration_test:
+            raise HTTPException(
+                status_code=400,
+                detail="Kalibrierdrucke bitte ohne „Stützen mit Trennschicht“ slicen, sonst stimmen die Messwerte nicht.",
+            )
+        interface_json = await resolve_preset_ref(db, user, request.support_interface_preset, "filament")
+        interface_json = _patch_filament_colours([interface_json], [request.support_interface_colour], b"")[0]
+        try:
+            presets["process"], filament_jsons = await asyncio.to_thread(
+                support_interface.apply,
+                presets["printer"],
+                presets["process"],
+                filament_jsons,
+                interface_json,
+                chosen=request.process_overrides,
+            )
+            if is_3mf:
+                primary_bytes = await asyncio.to_thread(
+                    support_interface.add_project_slot,
+                    primary_bytes,
+                    presets["printer"],
+                    presets["process"],
+                    filament_jsons,
+                )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # Arrange slice-all loop (#1493): when the user asks for ``plate=0``
     # (all plates) AND arrange is on, ``--slice 0 --arrange 1``
     # consolidates every plate's objects onto a single target bed (BS's
@@ -853,7 +883,8 @@ async def _run_slicer_with_fallback(
                 # (e.g. re-slicing an H2D model for an X1C: the object is off
                 # the smaller bed). Surface the slicer's reason instead.
                 raise HTTPException(status_code=400, detail=rejection) from exc
-            if not is_3mf or embedded_mode:
+            # Mit den Einstellungen der Datei fehlte die Trennschicht, ohne dass es jemand merkt.
+            if not is_3mf or embedded_mode or request.support_interface_preset is not None:
                 # embedded_mode already sliced with the file's own settings —
                 # there is nothing to fall back TO, so surface the server
                 # error (the outer handler turns it into a 502) instead of

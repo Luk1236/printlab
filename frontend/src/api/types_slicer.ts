@@ -485,6 +485,11 @@ export interface SliceRequest {
   // any position hands that slot back to the backend's fallback chain (the
   // preset's own default_filament_colour, then the source plate's colour).
   filament_colours?: string[];
+  // Filament for the support layers that touch the model, loaded as an extra
+  // filament after `filament_presets`. The backend switches supports on and
+  // aligns the nozzle temperatures.
+  support_interface_preset?: PresetRef;
+  support_interface_colour?: string;
   plate?: number;
   export_3mf?: boolean;
   // Build-plate override (#1337). When omitted, the slicer uses the process
