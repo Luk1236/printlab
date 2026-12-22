@@ -19,6 +19,7 @@ export default {
     profiles: '配置文件',
     maintenance: '维护',
     errorHelp: '故障排查',
+    calibration: '校准',
     modelMaker: '模型工坊',
     projects: '项目',
     finance: '财务',
@@ -9037,9 +9038,9 @@ export default {
   },
   sliceCalibration: {
     title: "校准",
-    intro: "按顺序打印四个测试模型并填写结果。之后每次使用该材料和喷嘴切片时，PrintLab 都会采用这些数值。你在切片窗口中自行设置的内容优先。",
+    intro: "模型已包含在 PrintLab 中。按顺序打印四个测试模型并填写结果。之后每次使用该材料和喷嘴切片时，PrintLab 都会采用这些数值。你在切片窗口中自行设置的内容优先。",
     enabled: "切片时使用",
-    getModel: "获取模型",
+    start: "开始测试打印",
     enter: "填写结果",
     saved: "已保存，从下次切片起生效。",
     loadFailed: "无法加载校准数值。",
@@ -9064,13 +9065,13 @@ export default {
     tests: {
       temperature: {
         name: "温度塔",
-        print: "PrintLab 切片时会自动加入温度阶梯：PLA 230–190 °C，PETG 250–220 °C，ABS 和 ASA 270–230 °C。其他材料保持同一温度。",
+        print: "PrintLab 切片时会自动加入温度阶梯：PLA 230–190 °C，PETG 250–220 °C，ABS 和 ASA 270–230 °C。",
         read: "找出边缘干净、拉丝少且层间粘合牢固的一级。底部温度最高，每级降低 5 °C。",
       },
       first_layer: {
         name: "首层流量",
         print: "请使用与喷嘴对应的配置打印。按喷嘴和打印板分别生效。",
-        read: "找出表面密实平滑、没有凸棱的区域。两个都好时取较高的值。",
+        read: "找出表面密实平滑、没有凸棱的区域。两个都好时取较高的值。数字为流量百分比：97 填写为 0.97。",
       },
       block: {
         name: "测试块：拉丝、悬垂、配合",
@@ -9080,7 +9081,7 @@ export default {
       ironing: {
         name: "熨烫测试",
         print: "展示多个不同流量和速度的区域。仅当切片时启用熨烫，数值才会生效。",
-        read: "找出最平滑的区域，填写其流量和速度。",
+        read: "找出最平滑的区域，填写其流量和速度。每个区域标有流量/速度，例如 15/40。",
       },
     },
     fields: {

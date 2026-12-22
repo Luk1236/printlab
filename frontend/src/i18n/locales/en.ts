@@ -20,6 +20,7 @@ export default {
     maintenance: 'Maintenance',
     assistant: 'AI Assistant',
     errorHelp: 'Troubleshooting',
+    calibration: 'Calibration',
     modelMaker: 'Model workshop',
     projects: 'Projects',
     finance: 'Finance',
@@ -9107,9 +9108,9 @@ export default {
   },
   sliceCalibration: {
     title: "Calibration",
-    intro: "Print the four test models in order and enter the result. From then on PrintLab uses the values for every slice with this material and nozzle. Anything you set yourself in the slice window takes priority.",
+    intro: "The models are included in PrintLab. Print the four test models in order and enter the result. From then on PrintLab uses the values for every slice with this material and nozzle. Anything you set yourself in the slice window takes priority.",
     enabled: "Use when slicing",
-    getModel: "Get model",
+    start: "Start test print",
     enter: "Enter result",
     saved: "Saved. Applies from the next slice.",
     loadFailed: "The calibration values could not be loaded.",
@@ -9134,13 +9135,13 @@ export default {
     tests: {
       temperature: {
         name: "Temperature tower",
-        print: "PrintLab adds the temperature steps itself when slicing: PLA 230–190 °C, PETG 250–220 °C, ABS and ASA 270–230 °C. Other materials keep one temperature.",
+        print: "PrintLab adds the temperature steps itself when slicing: PLA 230–190 °C, PETG 250–220 °C, ABS and ASA 270–230 °C.",
         read: "Find the step with clean edges, little stringing and strong layer adhesion. The bottom is hottest, each step is 5 °C cooler.",
       },
       first_layer: {
         name: "First layer flow",
         print: "Print with the profile for your nozzle. Applies per nozzle and build plate.",
-        read: "Find the field with a closed, smooth surface and no ridges. Between two good fields, take the higher one.",
+        read: "Find the field with a closed, smooth surface and no ridges. Between two good fields, take the higher one. The number is the flow in percent: enter 97 as 0.97.",
       },
       block: {
         name: "Test block: stringing, overhang, fit",
@@ -9150,7 +9151,7 @@ export default {
       ironing: {
         name: "Ironing test",
         print: "Shows many fields with different flow and speed. The values only take effect when ironing is switched on for the slice.",
-        read: "Find the smoothest field and enter its flow and speed.",
+        read: "Find the smoothest field and enter its flow and speed. Each field shows flow/speed, for example 15/40.",
       },
     },
     fields: {

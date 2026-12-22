@@ -20,6 +20,7 @@ export default {
     maintenance: 'Wartung',
     assistant: 'KI-Assistent',
     errorHelp: 'Fehlerhilfe',
+    calibration: 'Kalibrierung',
     modelMaker: 'Modell-Werkstatt',
     projects: 'Projekte',
     finance: 'Finanzen',
@@ -9056,9 +9057,9 @@ export default {
   },
   sliceCalibration: {
     title: "Kalibrierung",
-    intro: "Die vier Testdrucke der Reihe nach drucken und das Ergebnis eintragen. PrintLab benutzt die Werte danach bei jedem Slice mit diesem Material und dieser Düse. Was du im Slice-Fenster selbst einstellst, hat Vorrang.",
+    intro: "Die Modelle sind in PrintLab enthalten. Die vier Testdrucke der Reihe nach drucken und das Ergebnis eintragen. PrintLab benutzt die Werte danach bei jedem Slice mit diesem Material und dieser Düse. Was du im Slice-Fenster selbst einstellst, hat Vorrang.",
     enabled: "Beim Slicen benutzen",
-    getModel: "Modell holen",
+    start: "Testdruck starten",
     enter: "Ergebnis eintragen",
     saved: "Gespeichert. Gilt ab dem nächsten Slice.",
     loadFailed: "Die Kalibrierwerte konnten nicht geladen werden.",
@@ -9083,13 +9084,13 @@ export default {
     tests: {
       temperature: {
         name: "Temperaturturm",
-        print: "PrintLab setzt die Temperaturstufen beim Slicen selbst: PLA 230–190 °C, PETG 250–220 °C, ABS und ASA 270–230 °C. Bei anderen Materialien bleibt die Temperatur gleich.",
+        print: "PrintLab setzt die Temperaturstufen beim Slicen selbst: PLA 230–190 °C, PETG 250–220 °C, ABS und ASA 270–230 °C.",
         read: "Die Stufe mit sauberen Kanten, wenig Fäden und fester Schichthaftung suchen. Unten ist es am heißesten, je Stufe 5 °C weniger.",
       },
       first_layer: {
         name: "Fluss der ersten Schicht",
         print: "Mit dem Profil für deine Düse drucken. Gilt je Düse und Druckplatte.",
-        read: "Das Feld mit geschlossener, glatter Fläche ohne Wülste suchen. Zwischen zwei guten Feldern das höhere nehmen.",
+        read: "Das Feld mit geschlossener, glatter Fläche ohne Wülste suchen. Zwischen zwei guten Feldern das höhere nehmen. Die Zahl ist der Fluss in Prozent: 97 als 0,97 eintragen.",
       },
       block: {
         name: "Testblock: Fäden, Überhang, Passung",
@@ -9099,7 +9100,7 @@ export default {
       ironing: {
         name: "Glätten (Ironing)",
         print: "Zeigt viele Felder mit verschiedenem Fluss und Tempo. Die Werte wirken nur, wenn Glätten beim Slicen eingeschaltet ist.",
-        read: "Das glatteste Feld suchen und Fluss und Tempo davon eintragen.",
+        read: "Das glatteste Feld suchen und Fluss und Tempo davon eintragen. Auf dem Feld steht Fluss/Tempo, zum Beispiel 15/40.",
       },
     },
     fields: {

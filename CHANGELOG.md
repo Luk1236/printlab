@@ -3,6 +3,12 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.6.0 (22.12.2026) — Eingebaute Kalibrierdrucke
+
+- **Kalibrierung als eigener Menüpunkt mit eingebauten Testdrucken** ([`calibration_models.py`](backend/app/services/calibration_models.py), [`CalibrationPage.tsx`](frontend/src/pages/CalibrationPage.tsx)): „Kalibrierung“ steht jetzt in der Seitenleiste unter „Drucken“. Alle vier Testdrucke stecken in PrintLab; ein Klick auf „Testdruck starten“ legt die Datei ab und öffnet das Slice-Fenster. MakerWorld und ein Konto dort sind nicht mehr nötig. Es sind eigene Modelle, weil die Vorlagen von MakerWorld nicht weitergegeben werden dürfen. Schon geladene MakerWorld-Vorlagen werden weiter erkannt.
+  - Den Temperaturturm gibt es für PLA, PETG, ABS und ASA. Passt das gewählte Filament nicht zur Beschriftung, lehnt PrintLab das Slicen mit einem Hinweis ab.
+  - Beim Fluss der ersten Schicht (88 bis 112 %) und beim Glätten (10 bis 25 % Fluss, 20 bis 80 mm/s) hat jedes Feld seine eigenen Slicer-Werte, die als Zahl darauf stehen.
+
 ## v2.5.0 (22.12.2026) — Kalibrier-Assistent & Modell-Werkstatt
 
 - **Modell-Werkstatt** ([`model_maker.py`](backend/app/services/model_maker.py), [`ModelMakerPage.tsx`](frontend/src/pages/ModelMakerPage.tsx)): Neue Seite, die druckfertige Teile baut. Acht Vorlagen mit einstellbaren Maßen: Schraube und Mutter mit echtem ISO-Gewinde (M3 bis M30), Unterlegscheibe, Abstandshalter, Box mit Deckel, Schild mit Text, Wandhaken und Winkel. Klare Wünsche wie „M8 Schraube 30 mm“ versteht das Textfeld ohne KI. Freie Beschreibungen übersetzt das Modell des KI-Assistenten in eine geprüfte Liste aus Grundkörpern; Code vom Modell wird nie ausgeführt. Wie gut der Entwurf ist, hängt vom Modell ab, kleine Modelle schaffen nur einfache Formen. Das Ergebnis lässt sich ansehen, in den Dateien speichern und direkt slicen. Neue Abhängigkeit: `manifold3d`.

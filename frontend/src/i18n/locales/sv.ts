@@ -19,6 +19,7 @@ export default {
     profiles: 'Profiler',
     maintenance: 'Underhåll',
     errorHelp: 'Felsökning',
+    calibration: 'Kalibrering',
     modelMaker: 'Modellverkstad',
     projects: 'Projekt',
     finance: 'Finanser',
@@ -9137,9 +9138,9 @@ errors: {
   },
   sliceCalibration: {
     title: "Kalibrering",
-    intro: "Skriv ut de fyra testmodellerna i ordning och fyll i resultatet. Därefter använder PrintLab värdena vid varje slicing med detta material och munstycke. Det du själv ställer in i slicefönstret går före.",
+    intro: "Modellerna ingår i PrintLab. Skriv ut de fyra testmodellerna i ordning och fyll i resultatet. Därefter använder PrintLab värdena vid varje slicing med detta material och munstycke. Det du själv ställer in i slicefönstret går före.",
     enabled: "Använd vid slicing",
-    getModel: "Hämta modell",
+    start: "Starta testutskrift",
     enter: "Fyll i resultat",
     saved: "Sparat. Gäller från nästa slicing.",
     loadFailed: "Kalibreringsvärdena kunde inte laddas.",
@@ -9164,13 +9165,13 @@ errors: {
     tests: {
       temperature: {
         name: "Temperaturtorn",
-        print: "PrintLab lägger själv in temperaturstegen vid slicing: PLA 230–190 °C, PETG 250–220 °C, ABS och ASA 270–230 °C. Andra material behåller en temperatur.",
+        print: "PrintLab lägger själv in temperaturstegen vid slicing: PLA 230–190 °C, PETG 250–220 °C, ABS och ASA 270–230 °C.",
         read: "Hitta steget med rena kanter, lite trådar och stark lagervidhäftning. Längst ner är det varmast, varje steg är 5 °C svalare.",
       },
       first_layer: {
         name: "Första lagrets flöde",
         print: "Skriv ut med profilen för ditt munstycke. Gäller per munstycke och platta.",
-        read: "Hitta fältet med sluten, slät yta utan valkar. Mellan två bra fält, ta det högre.",
+        read: "Hitta fältet med sluten, slät yta utan valkar. Mellan två bra fält, ta det högre. Siffran är flödet i procent: ange 97 som 0,97.",
       },
       block: {
         name: "Testblock: trådar, överhäng, passning",
@@ -9180,7 +9181,7 @@ errors: {
       ironing: {
         name: "Strykningstest",
         print: "Visar många fält med olika flöde och hastighet. Värdena verkar bara när strykning är på vid slicing.",
-        read: "Hitta det slätaste fältet och ange dess flöde och hastighet.",
+        read: "Hitta det slätaste fältet och ange dess flöde och hastighet. På varje fält står flöde/hastighet, till exempel 15/40.",
       },
     },
     fields: {

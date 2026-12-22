@@ -477,14 +477,19 @@ async def _run_slicer_with_fallback(
     # Eigene Kalibrierwerte (Temperatur, erste Schicht, Rückzug, Glätten) über die Profile legen. Vor den Werten
     # aus der Datei und denen aus dem Slice-Fenster: Was jemand ausdrücklich wählt, gewinnt.
     calibration_test = slice_calibration.detect_test(model_filename, model_bytes, slice_calibration.SOURCE_URL.get())
-    presets["printer"], presets["process"], filament_jsons = await asyncio.to_thread(
-        slice_calibration.apply,
-        presets["printer"],
-        presets["process"],
-        filament_jsons,
-        bed_type=(request.process_overrides or {}).get("curr_bed_type") or request.bed_type,
-        test=calibration_test,
-    )
+    built_in = slice_calibration.built_in_test(model_bytes)
+    try:
+        presets["printer"], presets["process"], filament_jsons = await asyncio.to_thread(
+            slice_calibration.apply,
+            presets["printer"],
+            presets["process"],
+            filament_jsons,
+            bed_type=(request.process_overrides or {}).get("curr_bed_type") or request.bed_type,
+            test=calibration_test,
+            tower_material=built_in[1] if built_in else "",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Slicer routing — pick the sidecar URL by preferred_slicer.
     # The per-install URL setting (Settings UI → Slicer card) wins; an
@@ -589,7 +594,10 @@ async def _run_slicer_with_fallback(
     # gates the toggle on the picked printer matching the design's target,
     # so this path never re-targets across printer models.
     # Der Temperaturturm braucht unsere Temperaturwechsel, mit den Dateieinstellungen druckte er alles gleich warm.
-    embedded_mode = bool(request.use_embedded_settings and is_3mf and calibration_test != "temperature")
+    # Die mitgelieferten Testdrucke haben gar keine vollständigen Einstellungen dabei.
+    embedded_mode = bool(
+        request.use_embedded_settings and is_3mf and calibration_test != "temperature" and built_in is None
+    )
     # Bounds silence rather than total slicing time (#2730), so a heavy model
     # that keeps reporting progress runs to completion however long it takes.
     service = SlicerApiService(api_url, timeout_seconds=await get_stall_timeout_seconds(db))

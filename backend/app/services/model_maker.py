@@ -473,6 +473,15 @@ def build_parts(parts: Any) -> Model:
     return _finish(solid)
 
 
+def mesh_arrays(body) -> tuple[np.ndarray, np.ndarray]:
+    """Punkte und Dreiecke; gleiche Punkte sind zusammengelegt, entartete Dreiecke fallen weg."""
+    mesh = body.simplify(0.002).to_mesh()
+    vertices, index = np.unique(np.asarray(mesh.vert_properties, dtype="<f4")[:, :3], axis=0, return_inverse=True)
+    faces = index.reshape(-1)[np.asarray(mesh.tri_verts)]
+    distinct = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])
+    return vertices, faces[distinct]
+
+
 def _finish(body) -> Model:
     """Auf die Platte stellen, mittig ausrichten, als binäre STL ausgeben."""
     if body.is_empty() or body.volume() < 0.5:
@@ -482,12 +491,7 @@ def _finish(body) -> Model:
     if max(size) > MAX_MM * 1.5:
         raise ModelMakerError("size", f"{max(size):.0f} mm")
     body = body.translate((-(x0 + x1) / 2, -(y0 + y1) / 2, -z0))
-    mesh = body.simplify(0.002).to_mesh()
-    # STL kennt nur Koordinaten: gleiche Punkte zusammenlegen und dabei entartete Dreiecke weglassen.
-    vertices, index = np.unique(np.asarray(mesh.vert_properties, dtype="<f4")[:, :3], axis=0, return_inverse=True)
-    faces = index.reshape(-1)[np.asarray(mesh.tri_verts)]
-    distinct = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])
-    faces = faces[distinct]
+    vertices, faces = mesh_arrays(body)
     corners = vertices[faces]
     normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     lengths = np.linalg.norm(normals, axis=1, keepdims=True)

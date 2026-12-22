@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { render } from '../utils';
 import { server } from '../mocks/server';
+import { SliceJobTrackerProvider } from '../../contexts/SliceJobTrackerContext';
 import { CalibrationCard } from '../../components/calibration/CalibrationCard';
 import { CalibrationPrompt } from '../../components/calibration/CalibrationPrompt';
 import {
@@ -23,7 +24,6 @@ const PRINT = {
 };
 const STATE: CalibrationState = {
   enabled: true,
-  models: { temperature: 54325, first_layer: 1096452, block: 1451728, ironing: 175615 },
   hints: [{ kind: 'next', test: 'first_layer', material: 'PLA', filament: '', nozzle: '0.4', printer_model: '' }],
   entries: [
     {
@@ -122,10 +122,27 @@ describe('CalibrationCard', () => {
     expect(screen.getByText(/Before: Nozzle temperature: 210 °C/)).toBeInTheDocument();
     expect(screen.getByText('Next: print "First layer flow".')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Enter result' })).toHaveLength(4);
-    expect(screen.getAllByRole('link', { name: 'Get model' })[0]).toHaveAttribute(
-      'href',
-      `/makerworld?url=${encodeURIComponent('https://makerworld.com/en/models/54325')}`,
+  });
+
+  it('legt den Testdruck ab und öffnet damit das Slice-Fenster', async () => {
+    const requested: unknown[] = [];
+    server.use(
+      http.post('/api/v1/slice-calibration/models/:test', async ({ params, request }) => {
+        requested.push([params.test, await request.json()]);
+        return HttpResponse.json({ id: 42, filename: 'Kalibrierung Temperaturturm PETG.3mf' });
+      }),
     );
+    render(
+      <SliceJobTrackerProvider>
+        <CalibrationCard canUpdate />
+      </SliceJobTrackerProvider>,
+    );
+    const buttons = await screen.findAllByRole('button', { name: 'Start test print' });
+    expect(buttons).toHaveLength(4);
+    fireEvent.change(screen.getByLabelText('Material'), { target: { value: 'PETG' } });
+    fireEvent.click(buttons[0]);
+    expect(await screen.findByText(/Kalibrierung Temperaturturm PETG/)).toBeInTheDocument();
+    expect(requested).toEqual([['temperature', { material: 'PETG' }]]);
   });
 
   it('übernimmt beim Bearbeiten die alten Werte', async () => {

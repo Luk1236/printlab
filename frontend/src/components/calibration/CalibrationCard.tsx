@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
-import { Download, Lightbulb, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Lightbulb, Loader2, Pencil, Play, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { Button } from '../Button';
 import { Card, CardContent, CardHeader } from '../Card';
 import { ConfirmModal } from '../ConfirmModal';
+import { SliceModal } from '../SliceModal';
 import { Toggle } from '../Toggle';
 import { CalibrationResultDialog } from './CalibrationResultDialog';
 import {
   CALIBRATION_FIELDS,
   CALIBRATION_KEY,
   CALIBRATION_TESTS,
+  TOWER_MATERIALS,
   sliceCalibrationApi,
   type CalibrationEntry,
   type CalibrationHint,
@@ -20,11 +22,14 @@ import {
   type CalibrationTest,
 } from './sliceCalibration';
 
-/** Einstellungen: die vier Testdrucke, ihre gespeicherten Ergebnisse und Vorschläge, was als Nächstes lohnt. */
+/** Die vier Testdrucke, ihre gespeicherten Ergebnisse und Vorschläge, was als Nächstes lohnt. */
 export function CalibrationCard({ canUpdate }: { canUpdate: boolean }) {
   const { t, i18n } = useTranslation();
   const { showToast } = useToast();
+  const { hasPermission } = useAuth();
+  const canStart = hasPermission('library:upload');
   const queryClient = useQueryClient();
+  const [towerMaterial, setTowerMaterial] = useState(TOWER_MATERIALS[0]);
   const [dialog, setDialog] = useState<{ test: CalibrationTest; entry?: CalibrationEntry } | null>(null);
   const [deleting, setDeleting] = useState<CalibrationEntry | null>(null);
   const { data, isError } = useQuery({ queryKey: CALIBRATION_KEY, queryFn: sliceCalibrationApi.get });
@@ -35,6 +40,12 @@ export function CalibrationCard({ canUpdate }: { canUpdate: boolean }) {
       queryClient.setQueryData(CALIBRATION_KEY, state);
       setDeleting(null);
     },
+    onError: (error: Error) => showToast(error.message, 'error'),
+  });
+
+  const start = useMutation({
+    mutationFn: (test: CalibrationTest) => sliceCalibrationApi.provideModel(test, towerMaterial),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['library-files'] }),
     onError: (error: Error) => showToast(error.message, 'error'),
   });
 
@@ -101,7 +112,6 @@ export function CalibrationCard({ canUpdate }: { canUpdate: boolean }) {
           <ol className="space-y-3">
             {CALIBRATION_TESTS.map(({ id }, index) => {
               const entries = data.entries.filter((entry) => entry.test === id);
-              const url = `https://makerworld.com/en/models/${data.models[id]}`;
               return (
                 <li key={id} className="rounded-lg border border-bambu-dark-tertiary p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -109,13 +119,28 @@ export function CalibrationCard({ canUpdate }: { canUpdate: boolean }) {
                       {index + 1}. {t(`sliceCalibration.tests.${id}.name`)}
                     </h4>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        to={`/makerworld?url=${encodeURIComponent(url)}`}
-                        className="inline-flex items-center gap-1 text-xs text-bambu-green hover:underline"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {t('sliceCalibration.getModel')}
-                      </Link>
+                      {canStart && id === 'temperature' && (
+                        <select
+                          aria-label={t('sliceCalibration.material')}
+                          value={towerMaterial}
+                          onChange={(event) => setTowerMaterial(event.target.value)}
+                          className="px-2 py-1.5 text-sm bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                        >
+                          {TOWER_MATERIALS.map((material) => (
+                            <option key={material}>{material}</option>
+                          ))}
+                        </select>
+                      )}
+                      {canStart && (
+                        <Button size="sm" disabled={start.isPending} onClick={() => start.mutate(id)}>
+                          {start.isPending && start.variables === id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Play className="w-4 h-4" />
+                          )}
+                          {t('sliceCalibration.start')}
+                        </Button>
+                      )}
                       {canUpdate && (
                         <Button size="sm" variant="secondary" onClick={() => setDialog({ test: id })}>
                           {t('sliceCalibration.enter')}
@@ -173,6 +198,12 @@ export function CalibrationCard({ canUpdate }: { canUpdate: boolean }) {
         )}
       </CardContent>
       {dialog && <CalibrationResultDialog {...dialog} onClose={() => setDialog(null)} />}
+      {start.data && (
+        <SliceModal
+          source={{ kind: 'libraryFile', id: start.data.id, filename: start.data.filename }}
+          onClose={() => start.reset()}
+        />
+      )}
       {deleting && (
         <ConfirmModal
           title={t('sliceCalibration.deleteTitle')}

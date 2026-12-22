@@ -19,6 +19,7 @@ export default {
     profiles: 'Perfis',
     maintenance: 'Manutenção',
     errorHelp: 'Solução de problemas',
+    calibration: 'Calibração',
     modelMaker: 'Oficina de modelos',
     projects: 'Projetos',
     inventory: 'Inventário',
@@ -9039,9 +9040,9 @@ export default {
   },
   sliceCalibration: {
     title: "Calibração",
-    intro: "Imprima os quatro modelos de teste em ordem e informe o resultado. Depois disso, o PrintLab usa os valores em todo fatiamento com este material e este bico. O que você ajustar na janela de fatiamento tem prioridade.",
+    intro: "Os modelos já vêm no PrintLab. Imprima os quatro modelos de teste em ordem e informe o resultado. Depois disso, o PrintLab usa os valores em todo fatiamento com este material e este bico. O que você ajustar na janela de fatiamento tem prioridade.",
     enabled: "Usar ao fatiar",
-    getModel: "Obter modelo",
+    start: "Iniciar impressão de teste",
     enter: "Informar resultado",
     saved: "Salvo. Vale a partir do próximo fatiamento.",
     loadFailed: "Não foi possível carregar os valores de calibração.",
@@ -9066,13 +9067,13 @@ export default {
     tests: {
       temperature: {
         name: "Torre de temperatura",
-        print: "O PrintLab insere os degraus de temperatura ao fatiar: PLA 230–190 °C, PETG 250–220 °C, ABS e ASA 270–230 °C. Outros materiais mantêm uma única temperatura.",
+        print: "O PrintLab insere os degraus de temperatura ao fatiar: PLA 230–190 °C, PETG 250–220 °C, ABS e ASA 270–230 °C.",
         read: "Procure o degrau com bordas limpas, poucos fios e boa adesão entre camadas. Embaixo é mais quente; cada degrau cai 5 °C.",
       },
       first_layer: {
         name: "Fluxo da primeira camada",
         print: "Imprima com o perfil do seu bico. Vale por bico e mesa.",
-        read: "Procure o campo com superfície fechada e lisa, sem saliências. Entre dois campos bons, use o maior.",
+        read: "Procure o campo com superfície fechada e lisa, sem saliências. Entre dois campos bons, use o maior. O número é o fluxo em porcentagem: informe 97 como 0,97.",
       },
       block: {
         name: "Bloco de teste: fios, balanço, encaixe",
@@ -9082,7 +9083,7 @@ export default {
       ironing: {
         name: "Teste de alisamento",
         print: "Mostra muitos campos com fluxo e velocidade diferentes. Os valores só valem com o alisamento ligado ao fatiar.",
-        read: "Procure o campo mais liso e informe o fluxo e a velocidade dele.",
+        read: "Procure o campo mais liso e informe o fluxo e a velocidade dele. Cada campo mostra fluxo/velocidade, por exemplo 15/40.",
       },
     },
     fields: {

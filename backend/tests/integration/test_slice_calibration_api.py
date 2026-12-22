@@ -2,13 +2,15 @@
 
 import io
 import json
+import re
 import zipfile
 from datetime import datetime, timedelta, timezone
+from xml.etree import ElementTree
 
 import pytest
 
 from backend.app.models.library import LibraryFile
-from backend.app.services import slice_calibration as cal
+from backend.app.services import calibration_models, slice_calibration as cal
 
 pytestmark = pytest.mark.integration
 
@@ -129,6 +131,45 @@ class TestTower:
     def test_unknown_material_stays_untouched(self):
         assert cal.apply(PRINTER, PROCESS, [filament("TPU", "TPU")], test="temperature")[0] == PRINTER
 
+    def test_our_tower_refuses_a_filament_it_is_not_labelled_for(self):
+        with pytest.raises(ValueError, match="PETG"):
+            apply([filament("PETG", "Bambu PETG HF")], test="temperature", tower_material="PLA")
+        _, _, [profile] = apply([filament("PLA-CF", "Bambu PLA-CF")], test="temperature", tower_material="PLA")
+        assert profile["nozzle_temperature"][0] == "230"
+
+
+class TestBuiltInModels:
+    @pytest.mark.parametrize("test", list(cal.TESTS))
+    def test_every_test_print_is_known_and_solid(self, test):
+        name, content = calibration_models.make_file(test, "PETG")
+        assert cal.built_in_test(content) == (test, "PETG" if test == "temperature" else "")
+        # Auch umbenannt und ohne Herkunft.
+        assert cal.detect_test("x.3mf", content) == test
+        assert calibration_models.make_file(test, "PETG") == (name, content)
+        parts = calibration_models.build(test, "PETG")
+        boxes = [part.body.bounding_box() for part in parts]
+        assert all(len(part.body.decompose()) == 1 and part.body.volume() > 0 for part in parts)
+        assert min(box[2] for box in boxes) == pytest.approx(0)
+        assert max(b[3] for b in boxes) - min(b[0] for b in boxes) <= 120
+
+    def test_each_field_is_its_own_object_with_its_own_value(self):
+        for test, key, values in (
+            ("first_layer", "initial_layer_flow_ratio", ["0.88", "1.12"]),
+            ("ironing", "ironing_flow", ["10%", "25%"]),
+        ):
+            with zipfile.ZipFile(io.BytesIO(calibration_models.make_file(test)[1])) as archive:
+                config = ElementTree.fromstring(archive.read("Metadata/model_settings.config"))
+                project = json.loads(archive.read("Metadata/project_settings.config"))
+            found = [item.find(f"metadata[@key='{key}']").get("value") for item in config.findall("object")]
+            assert [found[0], found[-1]] == values
+            # Ohne diese Angaben stürzt OrcaSlicer ab.
+            assert {"printer_model", "nozzle_diameter", "printable_area", "printable_height"} <= project.keys()
+
+    def test_tower_steps_match_the_gcode(self):
+        for material in cal.TOWER_RANGES:
+            steps = calibration_models.tower_steps(material)
+            assert [int(value) for value in re.findall(r"M104 S(\d+)", cal.tower_gcode(material))] == steps
+
 
 class TestDetect:
     def test_url_number_and_name(self):
@@ -182,6 +223,16 @@ class TestApi:
         assert (await async_client.get(URL)).json()["entries"] == []
         await self.save(async_client, values={"nozzle_temperature": 205})
         assert (root / (cal.FILE_NAME + ".defekt")).read_text(encoding="utf-8") == "{kaputt"
+
+    async def test_test_print_lands_in_the_files_only_once(self, async_client):
+        first = await async_client.post(f"{URL}/models/temperature", json={"material": "PETG"})
+        assert first.status_code == 200, first.text
+        assert first.json()["filename"] == "Kalibrierung Temperaturturm PETG.3mf"
+        assert (await async_client.post(f"{URL}/models/temperature", json={"material": "PETG"})).json() == first.json()
+        other = await async_client.post(f"{URL}/models/temperature", json={"material": "PLA"})
+        assert other.json()["id"] != first.json()["id"]
+        assert (await async_client.post(f"{URL}/models/temperature", json={"material": "TPU"})).status_code == 422
+        assert (await async_client.post(f"{URL}/models/unbekannt", json={})).status_code == 422
 
     async def test_hints(self, async_client):
         for test, values in (("ironing", {"ironing_flow": 15}), ("temperature", {"nozzle_temperature": 190})):

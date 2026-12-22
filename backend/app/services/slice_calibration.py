@@ -28,6 +28,8 @@ from backend.app.services.plate_type import normalize_bed_type
 logger = logging.getLogger(__name__)
 
 FILE_NAME = "slice_calibrations.json"
+# Kennung in den mitgelieferten Testdrucken: „temperature:PETG“, „block“ …
+MARKER = "PrintLabCalibration"
 HISTORY_LIMIT = 10
 MAX_ENTRIES = 500
 _LOCK = threading.Lock()
@@ -281,13 +283,25 @@ def test_for_name(name: str | None) -> str | None:
     return None
 
 
-def _model_id_in_3mf(content: bytes) -> int | None:
-    """MakerWorld-Nummer aus dem Kopf der 3MF (MakerWorld schreibt sie in die Bildadressen)."""
+def _head_of_3mf(content: bytes) -> str:
+    if content[:2] != b"PK":
+        return ""
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive, archive.open("3D/3dmodel.model") as handle:
-            head = handle.read(262144).decode("utf-8", errors="replace")
+            return handle.read(262144).decode("utf-8", errors="replace")
     except (KeyError, OSError, ValueError, zipfile.BadZipFile, NotImplementedError, RuntimeError):
-        return None
+        return ""
+
+
+def built_in_test(content: bytes) -> tuple[str, str] | None:
+    """Test und Turm-Material aus der Kennung eines mitgelieferten Testdrucks (``calibration_models``)."""
+    match = re.search(rf'name="{MARKER}">([a-z_]+):?([A-Z]*)<', _head_of_3mf(content))
+    return (match.group(1), match.group(2)) if match and match.group(1) in TESTS else None
+
+
+def _model_id_in_3mf(content: bytes) -> int | None:
+    """MakerWorld-Nummer aus dem Kopf der 3MF (MakerWorld schreibt sie in die Bildadressen)."""
+    head = _head_of_3mf(content)
     match = re.search(r"makerworld\.com/[^\s<>\"']*models/(\d+)", head) or re.search(r"DSM0*(\d+)", head)
     return int(match.group(1)) if match else None
 
@@ -309,6 +323,9 @@ def detect_test(filename: str, content: bytes = b"", source_url: str | None = No
 
     Beim Temperaturturm reicht der Name nicht: Ein anderer Turm hat andere Stufenhöhen oder eigene Temperaturwechsel.
     """
+    own = built_in_test(content)
+    if own:
+        return own[0]
     found = test_for_url(source_url)
     if found:
         return found
@@ -427,8 +444,12 @@ def apply(
     *,
     bed_type: str | None = None,
     test: str | None = None,
+    tower_material: str = "",
 ) -> tuple[str, str, list[str]]:
     """Trägt die passenden Kalibrierwerte in die Profile ein.
+
+    ``tower_material``: Material, für das der mitgelieferte Turm beschriftet ist. Passt das Filament nicht dazu, gibt es
+    einen ``ValueError``: Die Zahlen am Turm wären falsch und die Temperaturen womöglich viel zu hoch.
 
     ``test``: Wird gerade einer der Testdrucke gesliced, bleibt dessen eigener Wert weg, sonst misst der Test gegen
     ein schon verändertes Profil. Der Temperaturturm bekommt dafür seine Temperaturwechsel.
@@ -485,7 +506,15 @@ def apply(
             applied.append(f"Prozess: {shared}")
 
     if test == "temperature":
-        printer_json, start = _apply_tower(printer_json, full, materials[0] if materials else "")
+        loaded = materials[0] if materials else ""
+        if tower_material:
+            if loaded.split("-")[0] != tower_material:
+                raise ValueError(
+                    f"Dieser Temperaturturm ist für {tower_material} beschriftet, gewählt ist {loaded or 'nichts'}. "
+                    "Bitte auf der Seite „Kalibrierung“ den Turm für dein Material starten."
+                )
+            loaded = tower_material
+        printer_json, start = _apply_tower(printer_json, full, loaded)
         if start is not None:
             changed = [bool(p) for p in full]
             applied.append(f"Temperaturturm ab {start} °C")
