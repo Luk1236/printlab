@@ -83,6 +83,9 @@ const LazyAddSmartPlugModal = lazy(() =>
 const LazyEnergyTariffSettingsCard = lazy(() =>
   import('../components/settings/EnergyTariffSettingsCard').then((m) => ({ default: m.EnergyTariffSettingsCard }))
 );
+const LazyCalibrationCard = lazy(() =>
+  import('../components/calibration/CalibrationCard').then((m) => ({ default: m.CalibrationCard }))
+);
 const LazyPortalInquiriesCard = lazy(() =>
   import('../components/settings/PortalInquiriesCard').then((m) => ({ default: m.PortalInquiriesCard }))
 );
@@ -3257,6 +3260,10 @@ export function SettingsPage() {
               </p>
             </CardContent>
           </Card>
+
+          <Suspense fallback={SECTION_FALLBACK}>
+            <LazyCalibrationCard canUpdate={!authEnabled || hasPermission('settings:update')} />
+          </Suspense>
 
           <Suspense fallback={SECTION_FALLBACK}>
             <LazyEnergyTariffSettingsCard />

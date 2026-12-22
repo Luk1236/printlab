@@ -120,6 +120,7 @@ feature_votes.sh
 /hardware.json
 /magazine.json
 /price_list.json
+/slice_calibrations.json*
 /layer_alerts.json
 /maintenance/
 /part_watcher.json

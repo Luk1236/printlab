@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, ArrowRight, Check, ChevronLeft, ChevronRight, Download, ExternalLink, FolderOpen, Globe, Images, Info, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
@@ -60,7 +60,9 @@ export function MakerworldPage() {
 
   const canImport = hasPermission('makerworld:import');
 
-  const [urlInput, setUrlInput] = useState('');
+  const [searchParams] = useSearchParams();
+  // Links aus PrintLab (z. B. Kalibrierung) bringen die Modelladresse mit.
+  const [urlInput, setUrlInput] = useState(() => searchParams.get('url') ?? '');
   const urlInputRef = useRef<HTMLInputElement>(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState<File[]>([]);

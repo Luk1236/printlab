@@ -59,6 +59,7 @@ from backend.app.schemas.slicer import (
     SliceRequest,
     SliceResponse,
 )
+from backend.app.services import slice_calibration
 from backend.app.services.archive import ThreeMFParser
 from backend.app.services.design_settings import (
     DesignOverride,
@@ -473,6 +474,18 @@ async def _run_slicer_with_fallback(
     if request.bed_type:
         presets["process"] = _patch_process_bed_type(presets["process"], request.bed_type)
 
+    # Eigene Kalibrierwerte (Temperatur, erste Schicht, Rückzug, Glätten) über die Profile legen. Vor den Werten
+    # aus der Datei und denen aus dem Slice-Fenster: Was jemand ausdrücklich wählt, gewinnt.
+    calibration_test = slice_calibration.detect_test(model_filename, model_bytes, slice_calibration.SOURCE_URL.get())
+    presets["printer"], presets["process"], filament_jsons = await asyncio.to_thread(
+        slice_calibration.apply,
+        presets["printer"],
+        presets["process"],
+        filament_jsons,
+        bed_type=(request.process_overrides or {}).get("curr_bed_type") or request.bed_type,
+        test=calibration_test,
+    )
+
     # Slicer routing — pick the sidecar URL by preferred_slicer.
     # The per-install URL setting (Settings UI → Slicer card) wins; an
     # empty value falls back to the SLICER_API_URL / BAMBU_STUDIO_API_URL
@@ -575,7 +588,8 @@ async def _run_slicer_with_fallback(
     # meaningful for a 3MF that actually carries embedded settings; the UI
     # gates the toggle on the picked printer matching the design's target,
     # so this path never re-targets across printer models.
-    embedded_mode = bool(request.use_embedded_settings and is_3mf)
+    # Der Temperaturturm braucht unsere Temperaturwechsel, mit den Dateieinstellungen druckte er alles gleich warm.
+    embedded_mode = bool(request.use_embedded_settings and is_3mf and calibration_test != "temperature")
     # Bounds silence rather than total slicing time (#2730), so a heavy model
     # that keeps reporting progress runs to completion however long it takes.
     service = SlicerApiService(api_url, timeout_seconds=await get_stall_timeout_seconds(db))
@@ -1021,6 +1035,7 @@ async def slice_and_persist(
     """
     from backend.app.services.archive import ThreeMFParser
 
+    await slice_calibration.remember_source(db, (extra_metadata or {}).get("sliced_from_library_file_id"))
     if prefetched_result is not None:
         result = prefetched_result
         used_embedded_settings = False
@@ -1116,6 +1131,10 @@ async def slice_and_persist(
     if external_fallback:
         metadata["external_write_fallback"] = external_fallback
     metadata.update(slice_request_metadata(request))
+    # Damit PrintLab nach dem Druck nach dem Ergebnis fragen kann, auch wenn der Name nichts verrät.
+    calibration_test = slice_calibration.detect_test(model_filename, model_bytes, slice_calibration.SOURCE_URL.get())
+    if calibration_test:
+        metadata["calibration_test"] = calibration_test
     if extra_metadata:
         metadata.update(extra_metadata)
 

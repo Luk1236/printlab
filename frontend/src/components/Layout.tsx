@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Search, ScanLine, Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Plug, Bug, LogOut, Key, Loader2, Disc3, ShieldAlert, Globe, Bell, Receipt, Megaphone, LifeBuoy, Bot, type LucideIcon } from 'lucide-react';
+import { Search, ScanLine, Printer, Archive, ListOrdered, BarChart3, Cloud, Settings, Sun, Moon, Monitor, ChevronLeft, ChevronRight, ChevronDown, Keyboard, Github, ArrowUpCircle, Wrench, FolderKanban, FolderOpen, X, Menu, Plug, Bug, LogOut, Key, Loader2, Disc3, ShieldAlert, Globe, Shapes, Bell, Receipt, Megaphone, LifeBuoy, Bot, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../contexts/ThemeContext';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
@@ -14,6 +14,7 @@ import { useColorCatalogVersion } from '../hooks/useColorCatalogVersion';
 import { useUnknownTagPrompt } from '../hooks/useUnknownTagPrompt';
 import { UnknownSpoolModal } from './UnknownSpoolModal';
 import { ConfirmOutcomeDialog } from './ConfirmOutcomeDialog';
+import { CalibrationPrompt } from './calibration/CalibrationPrompt';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { Card, CardHeader, CardContent } from './Card';
@@ -54,6 +55,7 @@ export const defaultNavItems: NavItem[] = [
   { id: 'projects', to: '/projects', icon: FolderKanban, labelKey: 'nav.projects' },
   { id: 'files', to: '/files', icon: FolderOpen, labelKey: 'nav.files' },
   { id: 'makerworld', to: '/makerworld', icon: Globe, labelKey: 'nav.makerworld' },
+  { id: 'model-maker', to: '/model-maker', icon: Shapes, labelKey: 'nav.modelMaker' },
   { id: 'profiles', to: '/profiles', icon: Cloud, labelKey: 'nav.profiles' },
   { id: 'maintenance', to: '/maintenance', icon: Wrench, labelKey: 'nav.maintenance' },
   { id: 'assistant', to: '/assistant', icon: Bot, labelKey: 'nav.assistant' },
@@ -76,7 +78,7 @@ export const defaultNavItems: NavItem[] = [
 // unter „Mehr“, damit keine Seite unsichtbar wird.
 const NAV_GROUPS: { id: string; labelKey: string; defaultLabel: string; items: string[] }[] = [
   { id: 'print', labelKey: 'nav.groupPrint', defaultLabel: 'Drucken', items: ['printers', 'queue', 'archives'] },
-  { id: 'library', labelKey: 'nav.groupLibrary', defaultLabel: 'Dateien & Modelle', items: ['projects', 'files', 'makerworld', 'profiles'] },
+  { id: 'library', labelKey: 'nav.groupLibrary', defaultLabel: 'Dateien & Modelle', items: ['projects', 'files', 'makerworld', 'model-maker', 'profiles'] },
   { id: 'material', labelKey: 'nav.groupMaterial', defaultLabel: 'Material & Kosten', items: ['inventory', 'finance'] },
   { id: 'operations', labelKey: 'nav.groupOperations', defaultLabel: 'Betrieb', items: ['maintenance', 'assistant', 'stats', 'error-help', 'notifications'] },
   { id: 'admin', labelKey: 'nav.groupAdmin', defaultLabel: 'Verwaltung', items: ['settings'] },
@@ -414,6 +416,7 @@ export function Layout() {
       finance: 'cost_centers:read_own',
       files: ['library:read', 'library:read_own', 'library:read_all'],
       makerworld: 'makerworld:view',
+      'model-maker': 'library:upload',
       settings: 'settings:read',
       // The user-email-preferences API requires notifications:user_email, so
       // gate the nav item on the same permission (both default groups —
@@ -1330,6 +1333,9 @@ export function Layout() {
           onClose={() => setConfirmOutcomeArchiveId(null)}
         />
       )}
+
+      {/* Fertiger Kalibrierdruck: nach dem Ergebnis fragen, aber nie über der Frage nach dem Druckergebnis. */}
+      {!authLoading && hasPermission('settings:update') && confirmOutcomeArchiveId === null && <CalibrationPrompt />}
 
       {/* Change Password Modal */}
       {showChangePasswordModal && (

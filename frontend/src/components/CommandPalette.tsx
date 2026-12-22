@@ -30,6 +30,7 @@ const PAGES: PageEntry[] = [
   { to: '/inventory', labelKey: 'nav.inventory' },
   { to: '/profiles', labelKey: 'nav.profiles' },
   { to: '/makerworld', labelKey: 'nav.makerworld' },
+  { to: '/model-maker', labelKey: 'nav.modelMaker' },
   { to: '/maintenance', labelKey: 'nav.maintenance' },
   { to: '/assistant', labelKey: 'nav.assistant' },
   { to: '/settings?tab=setup', labelKey: 'setupWizard.title', permission: 'settings:read' },
