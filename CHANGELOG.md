@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
-## Unveröffentlicht
+## v2.6.1 (22.12.2026) — Eigener Drucker vorgewählt, Filamente aller Hersteller
 
 - **Slice-Fenster wählt den eigenen Drucker vor** ([`slicePresetPicker.ts`](frontend/src/utils/slicePresetPicker.ts)): Vorausgewählt ist jetzt der in PrintLab eingerichtete Drucker mit der eingebauten Düse. Bisher stand bei Dateien ohne Druckerangabe, etwa den Kalibrierdrucken, irgendein Profil aus der Liste. Die Angabe in der Datei zählt nur noch, wenn sie zu einem eigenen Drucker und dessen Düse passt.
 - **Filamentprofile aller Hersteller** ([`slicer_filaments.py`](backend/app/services/slicer_filaments.py)): Neben Bambu Lab stehen jetzt die Profile zur Wahl, die OrcaSlicer mitbringt, zum Beispiel SUNLU, eSUN, Polymaker, Overture und Elegoo. Marken aus dem eigenen Spulenlager stehen unter „Standard“ oben.
