@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
-## Unveröffentlicht
+## v2.6.0 (22.12.2026) — Eingebaute Kalibrierdrucke
 
 - **Kalibrierung als eigener Menüpunkt mit eingebauten Testdrucken** ([`calibration_models.py`](backend/app/services/calibration_models.py), [`CalibrationPage.tsx`](frontend/src/pages/CalibrationPage.tsx)): „Kalibrierung“ steht jetzt in der Seitenleiste unter „Drucken“. Alle vier Testdrucke stecken in PrintLab; ein Klick auf „Testdruck starten“ legt die Datei ab und öffnet das Slice-Fenster. MakerWorld und ein Konto dort sind nicht mehr nötig. Es sind eigene Modelle, weil die Vorlagen von MakerWorld nicht weitergegeben werden dürfen. Schon geladene MakerWorld-Vorlagen werden weiter erkannt.
   - Den Temperaturturm gibt es für PLA, PETG, ABS und ASA. Passt das gewählte Filament nicht zur Beschriftung, lehnt PrintLab das Slicen mit einem Hinweis ab.
