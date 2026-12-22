@@ -6,6 +6,7 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 ## v2.7.0 (22.12.2026) — Stützen mit Trennschicht
 
 - **Stützen mit Trennschicht** ([`support_interface.py`](backend/app/services/support_interface.py)): Neuer Schalter im Slice-Fenster. Die letzten Stützschichten vor dem Modell kommen dann aus einem zweiten Material, zum Beispiel PETG bei PLA. Weil beide kaum aneinander haften, liegt die Trennschicht ohne Luftspalt an. PrintLab stellt Stützen, Spülturm und Spülmenge ein und verschiebt die Düsentemperaturen in den Bereich, den beide Filamente vertragen. Materialien, die mit dem Modell verschweißen, werden abgelehnt.
+- **„Gerätemodell inkompatibel“ (0500-4037) behoben** ([`slicer_cli.py`](backend/app/services/slicer_cli.py)): Die Druckdatei nennt jetzt den internen Modellcode, den der Drucker erwartet (beim P2S `N7`), statt des Namens. Bei Vorlagen für einen anderen Drucker, etwa den Kalibrierdrucken, steht jetzt der gewählte Drucker in der Datei. Früher geslicte Dateien bitte neu slicen.
 - **Verbrauch je Filament**: Bei mehrfarbigen Drucken steht der Verbrauch jetzt beim richtigen Filament. Bisher wurde alles dem ersten zugeschrieben, das zweite galt als unbenutzt.
 - **Zwei-Faktor-Anmeldung**: Ein benutzter Code gilt jetzt endgültig als verbraucht. Bisher ließ er sich kurz nach dem Wechsel des 30-Sekunden-Fensters noch einmal verwenden.
 
