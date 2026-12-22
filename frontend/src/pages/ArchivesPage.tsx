@@ -14,6 +14,7 @@ import {
   Image,
   Box,
   Printer,
+  Scissors,
   Upload,
   ExternalLink,
   CheckSquare,
@@ -64,6 +65,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { SliceModal } from '../components/SliceModal';
+import { RemainderModal } from '../components/RemainderModal';
+import { hasRemainder } from '../api/printRemainder';
 import { RunWithPipelineModal } from '../components/RunWithPipelineModal';
 import { resolveDesktopSlicer, type SlicerType } from '../utils/slicer';
 import { type ArchiveTFunction as TFunction, isSlicedFile, openInSlicerWithToken } from '../utils/archiveHelpers';
@@ -172,6 +175,7 @@ function ArchiveCard({
   // Post-print outcome confirmation dialog (#1898)
   const [showConfirmOutcome, setShowConfirmOutcome] = useState(false);
   const [showSliceModal, setShowSliceModal] = useState(false);
+  const [showRemainder, setShowRemainder] = useState(false);
   const [showRunPipeline, setShowRunPipeline] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   // #1343: when true, the delete also drops the row from Quick Stats. Default
@@ -393,6 +397,7 @@ function ArchiveCard({
 
   const isGcodeFile = isSlicedFile(archive);
 
+  const canPrintRest = isGcodeFile && hasRemainder(archive.status) && Boolean(archive.file_path) && hasPermission('library:upload');
   const contextMenuItems: ContextMenuItem[] = [
     // For gcode files: show Print option
     // For source files: show Slice as the primary action
@@ -410,6 +415,9 @@ function ArchiveCard({
               ? t('archives.permission.noReprint')
               : undefined,
       },
+      ...(canPrintRest
+        ? [{ label: t('remainder.title'), icon: <Scissors className="w-4 h-4" />, onClick: () => setShowRemainder(true) }]
+        : []),
       {
         label: t('archives.menu.openInBambuStudio'),
         icon: <ExternalLink className="w-4 h-4" />,
@@ -1246,6 +1254,18 @@ function ArchiveCard({
                 <Printer className="w-3 h-3 flex-shrink-0" />
                 <span className="hidden xl:inline truncate">{t('common.print')}</span>
               </Button>
+              {canPrintRest && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="min-w-0 p-1 sm:p-1.5"
+                  onClick={() => setShowRemainder(true)}
+                  title={t('remainder.title')}
+                  aria-label={t('remainder.title')}
+                >
+                  <Scissors className="w-3 h-3 sm:w-4 sm:h-4" />
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 size="sm"
@@ -1376,6 +1396,13 @@ function ArchiveCard({
       )}
 
       {/* Slice Modal */}
+      {showRemainder && (
+        <RemainderModal
+          archiveId={archive.id}
+          name={archive.print_name || archive.filename}
+          onClose={() => setShowRemainder(false)}
+        />
+      )}
       {showSliceModal && (
         <SliceModal
           source={{ kind: 'archive', id: archive.id, filename: archive.print_name || archive.filename || 'model' }}

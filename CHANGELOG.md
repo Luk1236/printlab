@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.9.0 (22.12.2026) — Rest drucken
+
+- **Rest drucken** ([`print_remainder.py`](backend/app/services/print_remainder.py), [`RemainderModal.tsx`](frontend/src/components/RemainderModal.tsx)): Bei abgebrochenen Drucken steht im Archiv jetzt ein Scheren-Knopf. PrintLab trennt das Originalmodell in der Abbruchhöhe, und nur der fehlende obere Teil wird gedruckt und angeklebt. In vier Testmodellen mit Abbruch bei 65 % sank die Druckzeit laut Slicer etwa auf die Hälfte.
+  - Die Höhe ist aus der letzten Schicht vorbelegt und lässt sich korrigieren. Nachmessen lohnt sich: Bei verstopfter Düse zählt der Drucker weiter. Drucke von vor v2.9.0 kennen ihre letzte Schicht nicht, dort muss die Höhe gemessen werden.
+  - Auf Wunsch kommen Löcher für Passstifte aus 1,75-mm-Filament dazu, samt Bohrschablone für das gedruckte Teil.
+  - Nötig ist das Original als STL oder 3MF. PrintLab sucht es selbst und warnt, wenn es nicht zum Druck passt. Nacheinander gedruckte Teile („Nach Objekt“) werden nicht unterstützt.
+
 ## v2.8.0 (22.12.2026) — Kleiner Spülturm
 
 - **Kleiner Spülturm** ([`low_prime_tower.py`](backend/app/services/low_prime_tower.py)): Neuer Schalter im Slice-Fenster bei mehreren Filamenten. Der Turm wächst nur noch in Schichten mit Filamentwechsel. Bei einem 100 mm hohen Testteil war er 2 statt 90 mm hoch; laut Slicer sinkt der Druck von 169 auf 133 Minuten und von 61 auf 43 g. Weil die Düse dafür neben dem Modell nach unten fährt, prüft PrintLab am fertigen G-Code den Abstand zu Druckkopf und Querstange und verschiebt Modell oder Turm bei Bedarf. Reicht der Platz nicht oder wechselt das Filament in den meisten Schichten, wird der Turm stattdessen schmaler.

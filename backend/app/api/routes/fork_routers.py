@@ -45,6 +45,7 @@ from backend.app.api.routes import (
     plate_wizard,
     plugins_route,
     print_insight_route,
+    print_remainder_route,
     push,
     quality,
     queue_precheck_route,
@@ -81,6 +82,8 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     app.include_router(slice_calibration_route.router, prefix=prefix)
     # Modell-Werkstatt: Teile aus Maßen oder einer Beschreibung erzeugen.
     app.include_router(model_maker_route.router, prefix=prefix)
+    # Rest drucken: nach einem Abbruch nur den fehlenden oberen Teil.
+    app.include_router(print_remainder_route.router, prefix=prefix)
     app.include_router(selftest.router, prefix=prefix)
     # Auto-Einrichtung: erledigt bei der Inbetriebnahme selbst, was ohne Zugangsdaten geht.
     app.include_router(auto_setup.router, prefix=prefix)

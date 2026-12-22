@@ -844,6 +844,7 @@ async def on_print_complete(printer_id: int, data: dict):
                     datetime.now(timezone.utc) if status in ("completed", "failed", "aborted", "cancelled") else None
                 ),
                 failure_reason=failure_reason,
+                last_layer=data.get("last_layer_num"),
             )
             logger.info(
                 "[ARCHIVE] Archive %s status updated to %s, failure_reason=%s", archive_id, status, failure_reason
