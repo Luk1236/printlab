@@ -59,7 +59,7 @@ from backend.app.schemas.slicer import (
     SliceRequest,
     SliceResponse,
 )
-from backend.app.services import slice_calibration, support_interface
+from backend.app.services import low_prime_tower, slice_calibration, support_interface
 from backend.app.services.archive import ThreeMFParser
 from backend.app.services.design_settings import (
     DesignOverride,
@@ -947,6 +947,14 @@ async def _run_slicer_with_fallback(
     finally:
         await service.close()
 
+    if low_prime_tower.raw_option_active(result.content):
+        raise SliceJobHttpError(
+            502,
+            "Der externe Slicer-Dienst kann den niedrigen Spülturm nicht sicher drucken: Die Düse würde durch das Modell "
+            "fahren. Bitte den eingebauten Slicer benutzen oder „Kleiner Spülturm“ ausschalten.",
+            "slicer_error",
+        )
+
     # Backstop for #2838. Only the standard tier, and only when the presets we
     # sent were actually used: there the sidecar resolved a bundled preset by
     # name and the bundle guarantees the start G-code, so its absence is a
@@ -1209,6 +1217,7 @@ async def slice_and_persist(
         filament_used_g=filament_g,
         filament_used_mm=filament_mm,
         used_embedded_settings=used_embedded_settings,
+        prime_tower=low_prime_tower.read_outcome(result.content),
         bed_type=normalize_bed_type(parsed_metadata.get("bed_type")),
         external_write_fallback=external_fallback,
     )
@@ -1437,6 +1446,7 @@ async def slice_and_persist_as_archive(
         filament_used_g=filament_g,
         filament_used_mm=filament_mm,
         used_embedded_settings=used_embedded_settings,
+        prime_tower=low_prime_tower.read_outcome(result.content),
         bed_type=normalize_bed_type(parsed_metadata.get("bed_type")),
     )
 

@@ -14,11 +14,12 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from backend.app.services import slicer_filaments
+from backend.app.services import low_prime_tower, slicer_filaments
 from backend.app.utils.printer_models import printer_model_code
 from backend.app.utils.zip_limits import read_member, read_member_large
 
@@ -894,6 +895,81 @@ def _pick_supported_bed_type(filament_metas: list[dict[str, Any]]) -> str | None
     return None
 
 
+def _settle_prime_tower(
+    tmp_path: Path,
+    copy: Path,
+    process_json: str | None,
+    rerun: Callable[[str, Path, bool], bool],
+    *,
+    arrange: bool,
+    movable: bool,
+    plate: int | None,
+) -> tuple[str | None, dict[str, str] | None]:
+    """Macht aus dem normalen Spülturm einen niedrigen oder, wenn der nicht passt, einen schmalen.
+
+    Liefert das zuletzt benutzte Prozessprofil und was aus dem Turm wurde (``None``: kein Turm auf der Platte).
+    """
+
+    def read(path: Path) -> str:
+        return path.read_bytes().decode("utf-8", "surrogateescape").replace("\r\n", "\n")
+
+    paths = [path for path in sorted(tmp_path.glob("plate_*.gcode")) if low_prime_tower.has_tower(read(path))]
+    if not paths:
+        return process_json, None
+    reason = "Es werden mehrere Platten auf einmal geslict."
+    wanted = process_json
+    originals = {
+        path: path.read_bytes()
+        for path in (*tmp_path.glob("plate_*.gcode"), tmp_path / "result.json")
+        if path.is_file()
+    }
+    if len(paths) == 1 and len(list(tmp_path.glob("plate_*.gcode"))) == 1:
+        is_stl = copy.suffix.lower() == ".stl"
+        can_move = bool(process_json)
+        moved = ""
+        try:
+            for _attempt in range(2):
+                text, measured, placement, reason = low_prime_tower.build(
+                    read(paths[0]), move_model=can_move and movable and (is_stl or not arrange)
+                )
+                if text is not None:
+                    paths[0].write_bytes(text.encode("utf-8", "surrogateescape"))
+                    low_prime_tower.correct_result(tmp_path / "result.json", text)
+                    return process_json, {"kind": "low", "reason": moved}
+                if placement is None or not can_move or not process_json:
+                    break
+                can_move, target, keep_arranging = False, copy, arrange
+                if placement.model != (0.0, 0.0):
+                    target = copy.with_name(f"verschoben{copy.suffix}")
+                    data = copy.read_bytes()
+                    target.write_bytes(
+                        low_prime_tower.move_stl(data, measured, placement.model)
+                        if is_stl
+                        else low_prime_tower.move_3mf(data, placement.model)
+                    )
+                    keep_arranging, moved = False, "moved"
+                logger.info("[PC-Slicer] Platz für den niedrigen Spülturm: %s", placement)
+                process_json = low_prime_tower.move_tower(process_json, measured, placement, plate or 1)
+                if not rerun(process_json, target, keep_arranging):
+                    break
+        except low_prime_tower.LowTowerError as exc:
+            reason = str(exc)
+
+    logger.info("[PC-Slicer] Kein niedriger Spülturm: %s", reason)
+    if not process_json:
+        # Ohne eigene Profile bleibt der normale Turm.
+        return process_json, {"kind": "normal", "reason": reason}
+    slim = low_prime_tower.slim(wanted or process_json)
+    if rerun(slim, copy, arrange):
+        return slim, {"kind": "slim", "reason": reason}
+    logger.warning("[PC-Slicer] Auch der schmale Spülturm geht nicht; es bleibt beim normalen.")
+    for path in tmp_path.glob("plate_*.gcode"):
+        path.unlink()
+    for path, data in originals.items():
+        path.write_bytes(data)
+    return wanted, {"kind": "normal", "reason": reason}
+
+
 def slice_file(
     source: Path,
     name: str,
@@ -1048,6 +1124,12 @@ def slice_file(
         if Path(program).is_file():
             slicer_env["PATH"] = str(Path(program).parent) + os.pathsep + slicer_env.get("PATH", "")
 
+        low_tower_wanted = low_prime_tower.requested(use_process_json)
+        if low_tower_wanted and use_process_json:
+            use_process_json = low_prime_tower.without_setting(use_process_json)
+        if copy.suffix.lower() == ".3mf" and low_prime_tower.take_project_setting(copy) and not use_process_json:
+            low_tower_wanted = True
+
         cmd = build_command(
             program,
             copy,
@@ -1153,6 +1235,43 @@ def slice_file(
             except (OSError, subprocess.SubprocessError) as exc:
                 raise SlicerCliError(f"Bambu Studio konnte nicht gestartet werden: {exc}") from exc
 
+        def rerun(process_text: str, model: Path, arranged: bool) -> bool:
+            for old in (*tmp_path.glob("plate_*.gcode"), tmp_path / "result.json"):
+                old.unlink(missing_ok=True)
+            command = build_command(
+                program,
+                model,
+                tmp_path.resolve(),
+                name,
+                use_printer_json,
+                process_text,
+                use_filaments or [],
+                arranged,
+                orient,
+                plate,
+            )
+            try:
+                again = subprocess.run(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    cwd=slicer_dir,
+                    env=slicer_env,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise SlicerCliError(f"Bambu Studio konnte nicht gestartet werden: {exc}") from exc
+            return again.returncode == 0 and any(tmp_path.glob("plate_*.gcode"))
+
+        tower_outcome: dict[str, str] | None = None
+        if low_tower_wanted and any(tmp_path.glob("plate_*.gcode")):
+            use_process_json, tower_outcome = _settle_prime_tower(
+                tmp_path, copy, use_process_json, rerun, arrange=arrange, movable=not orient, plate=plate
+            )
+            if use_process_json:
+                resolved_process_meta = json.loads(use_process_json)
+
         output = tmp_path / name  # SEC-PATH-OK: name ist oben auf einen reinen Dateinamen reduziert
         gcode_names = {p.name for p in tmp_path.glob("plate_*.gcode")}
         if not output.is_file():
@@ -1173,6 +1292,8 @@ def slice_file(
         else:
             seconds, grams = _read_slice_info(output)
 
+        if tower_outcome:
+            low_prime_tower.store_outcome(output, **tower_outcome)
         content = output.read_bytes()
         logger.info("[PC-Slicer] %s geslict (Platte %s; %s s, %.1f g)", name, plate or "alle", seconds, grams)
         return SliceOutput(content, seconds, grams)

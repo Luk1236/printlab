@@ -296,6 +296,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
   const [supportInterface, setSupportInterface] = useState(false);
   const [interfacePick, setInterfacePick] = useState<PresetRef | null>(null);
   const [interfaceColour, setInterfaceColour] = useState('#FFFFFF');
+  const [smallTower, setSmallTower] = useState(false);
   const [autoArrange, setAutoArrange] = useState(defaultAutoArrange);
 
   // #2622: process settings the designer changed away from the stock preset,
@@ -742,6 +743,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
     return preset && !statesDifferentMaterial(preset, type) ? ref : null;
   }, [interfacePick, presetsQuery.data, advisorMaterial, selectedPrinterName, compatIndex]);
   const useSupportInterface = supportInterface && !isBrowserEngine && !(useEmbedded && canUseEmbedded);
+  // Ohne zweites Filament gibt es keinen Spülturm.
+  const hasPrimeTower = supportInterface || filamentSlots.length > 1;
+  const useSmallTower = smallTower && hasPrimeTower && !isBrowserEngine && !(useEmbedded && canUseEmbedded);
 
   // Drop colour overrides when the slot count changes. A plate switch renumbers
   // the slots, so keeping index-keyed overrides would paint slot 2's colour
@@ -996,8 +1000,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
       // The user's own edits from the settings panel. Like design_overrides
       // these patch the resolved process JSON, so the embedded-settings path
       // (which sends no process JSON at all) cannot carry them.
-      ...(!useEmbedded && Object.keys(processOverrides).length > 0
-        ? { process_overrides: serializedProcessOverrides }
+      ...(!useEmbedded && (Object.keys(processOverrides).length > 0 || useSmallTower)
+        ? {
+            process_overrides: {
+              ...serializedProcessOverrides,
+              ...(useSmallTower ? { wipe_tower_no_sparse_layers: '1' } : {}),
+            },
+          }
         : {}),
       // Sent only when on. The backend defaults both to false, so omitting
       // them keeps the request identical to what older clients send.
@@ -1480,6 +1489,21 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                       selectedPrinterName={selectedPrinterName}
                       compatIndex={compatIndex}
                     />
+                  )}
+                  {hasPrimeTower && (
+                    <label className="flex items-start gap-2 text-sm text-bambu-gray cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={smallTower}
+                        onChange={(e) => setSmallTower(e.target.checked)}
+                        disabled={isEnqueuing || useEmbedded}
+                        className="mt-0.5 cursor-pointer"
+                      />
+                      <span>
+                        {t('slice.smallTower')}
+                        <span className="block text-xs text-bambu-gray/70">{t('slice.smallTowerHint')}</span>
+                      </span>
+                    </label>
                   )}
                 </div>
               )}

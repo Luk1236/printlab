@@ -279,6 +279,8 @@ class SliceResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # Was aus dem gewünschten niedrigen Spülturm wurde: ``kind`` low, slim oder normal, ``reason`` der Grund.
+    prime_tower: dict[str, str] | None = None
     # Platte, für die der Slicer wirklich gerechnet hat (aus der fertigen Datei), None wenn sie nicht drinsteht.
     bed_type: str | None = None
     # Set when the source lives in an external folder that could not receive
@@ -333,5 +335,7 @@ class SliceArchiveResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # Was aus dem gewünschten niedrigen Spülturm wurde: ``kind`` low, slim oder normal, ``reason`` der Grund.
+    prime_tower: dict[str, str] | None = None
     # Platte, für die der Slicer wirklich gerechnet hat (aus der fertigen Datei), None wenn sie nicht drinsteht.
     bed_type: str | None = None

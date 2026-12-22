@@ -687,6 +687,8 @@ export interface SliceResponse {
   filament_used_g: number;
   filament_used_mm: number;
   used_embedded_settings: boolean;
+  /** Was aus dem gewünschten kleinen Spülturm wurde; null, wenn er nicht gewünscht war. */
+  prime_tower?: { kind: 'low' | 'slim' | 'normal'; reason: string } | null;
   /** Platte, für die der Slicer wirklich gerechnet hat; null, wenn sie nicht in der Datei steht. */
   bed_type?: string | null;
   /** Why the result could not be written to the external folder the source
@@ -720,6 +722,8 @@ export interface SliceArchiveResponse {
   filament_used_g: number;
   filament_used_mm: number;
   used_embedded_settings: boolean;
+  /** Was aus dem gewünschten kleinen Spülturm wurde; null, wenn er nicht gewünscht war. */
+  prime_tower?: { kind: 'low' | 'slim' | 'normal'; reason: string } | null;
   /** Platte, für die der Slicer wirklich gerechnet hat; null, wenn sie nicht in der Datei steht. */
   bed_type?: string | null;
 }
