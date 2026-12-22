@@ -25,10 +25,12 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from backend.app.services import slicer_filaments
 from backend.app.services.slicer_cli import (
     PROCESS_ALIASES,
     SliceOutput,
     SlicerRejectedError,
+    _find_bbl_profiles_root,
     resolve_bbl_profile,
     slice_file,
 )
@@ -43,6 +45,7 @@ PRINTER_NAMES = [
     "Bambu Lab P2S 0.4 nozzle",
     "Bambu Lab P2S 0.2 nozzle",
     "Bambu Lab P2S 0.6 nozzle",
+    "Bambu Lab P2S 0.8 nozzle",
     "Bambu Lab P1S 0.4 nozzle",
     "Bambu Lab X1 Carbon 0.4 nozzle",
     "Bambu Lab A1 0.4 nozzle",
@@ -50,20 +53,32 @@ PRINTER_NAMES = [
     "Bambu Lab H2D 0.4 nozzle",
 ]
 
+# Die übrigen Prozessprofile sind für 0,4 mm gemacht; mit der feinen Düse lehnt der Slicer sie ab.
+NOZZLE_PROCESSES = {
+    "Bambu Lab P2S 0.2 nozzle": ("0.10mm Standard @BBL P2S 0.2 nozzle", "0.1"),
+    "Bambu Lab P2S 0.6 nozzle": ("0.30mm Standard @BBL P2S 0.6 nozzle", "0.3"),
+    "Bambu Lab P2S 0.8 nozzle": ("0.40mm Standard @BBL P2S 0.8 nozzle", "0.4"),
+}
+_STANDARD_NOZZLE_PRINTERS = [name for name in PRINTER_NAMES if name not in NOZZLE_PROCESSES]
+
 BUNDLED_PROFILES: dict[str, list[dict[str, Any]]] = {
     "printer": [{"name": name, "base_id": name} for name in PRINTER_NAMES],
     "process": [
         {
             "name": "0.20mm Standard @BBL P2S",
             "base_id": "0.20mm Standard @BBL P2S",
-            "compatible_printers": PRINTER_NAMES,
+            "compatible_printers": _STANDARD_NOZZLE_PRINTERS,
             "layer_height": "0.2",
             "wall_loops": "2",
             "sparse_infill_density": "15%",
         },
         *(
-            {"name": name, "base_id": name, "compatible_printers": PRINTER_NAMES, **values}
+            {"name": name, "base_id": name, "compatible_printers": _STANDARD_NOZZLE_PRINTERS, **values}
             for name, (_base, values) in PROCESS_ALIASES.items()
+        ),
+        *(
+            {"name": name, "base_id": name, "compatible_printers": [printer], "layer_height": height}
+            for printer, (name, height) in NOZZLE_PROCESSES.items()
         ),
     ],
     "filament": [
@@ -136,7 +151,15 @@ def get_slice_progress(request_id: str) -> dict[str, Any] | None:
 
 def list_bundled_profiles() -> dict[str, list[dict[str, Any]]]:
     """Liefert die Standard-Profile fuer Drucker, Prozess und Filament."""
-    return copy.deepcopy(BUNDLED_PROFILES)
+    profiles = copy.deepcopy(BUNDLED_PROFILES)
+    bbl_root = _find_bbl_profiles_root()
+    if bbl_root is not None:
+        known = {entry["name"] for entry in profiles["filament"]}
+        # Die bisherige Auswahl bleibt vorn, sie liefert auch die Vorbelegung.
+        profiles["filament"] += [
+            entry for entry in slicer_filaments.catalog(bbl_root.parent, PRINTER_NAMES) if entry["name"] not in known
+        ]
+    return profiles
 
 
 def resolve_profile_values(category: str, profile_dict: dict[str, Any]) -> dict[str, Any]:
@@ -349,6 +372,8 @@ def ensure_builtin_slicer_running(ports: tuple[int, ...] = (3001,)) -> None:
                     )
                     server = uvicorn.Server(cfg)
                     server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+                    # Die Profilliste schon jetzt einlesen, damit das erste Slice-Fenster nicht darauf wartet.
+                    threading.Thread(target=list_bundled_profiles, name="printlab-slicer-profile", daemon=True).start()
                     server.run()
                 except Exception as exc:
                     logger.warning("[Builtin-Slicer] Hintergrund-Sidecar auf Port %d beendet: %s", p, exc)

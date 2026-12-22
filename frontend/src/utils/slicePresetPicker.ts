@@ -30,6 +30,7 @@ import type {
   UnifiedPresetsResponse,
 } from '../api/client';
 import { colorsAreSimilar, normalizeColorForCompare } from './amsHelpers';
+import { mapModelCode } from './printerModel';
 import {
   presetCompatibility,
   type PrinterCompatibilityIndex,
@@ -81,6 +82,54 @@ export function findPresetByName(
     if (p) return { source: p.source, id: p.id };
   }
   return null;
+}
+
+/** A configured printer, with the nozzle it reports (null while unknown). */
+export interface OwnPrinter {
+  model: string | null;
+  nozzle: string | null;
+}
+
+/**
+ * Printer default: a printer the user actually has, with its mounted nozzle.
+ *
+ * The preset a 3MF was prepared with only wins when it names such a printer.
+ * A downloaded model prepared for an X1C is no reason to slice for one, and a
+ * file that names no printer used to get the first preset of the list. Without
+ * any configured printer the file, then the list order, decide as before.
+ */
+export function pickPrinterDefault(
+  by: UnifiedPresetsResponse,
+  embeddedPrinter: string | null,
+  ownPrinters: OwnPrinter[],
+  compatIndex: PrinterCompatibilityIndex,
+): PresetRef | null {
+  const normalize = (name: string) => name.replace(/^#\s*/, '').trim().toLowerCase();
+  const embedded = findPresetByName(by, 'printer', embeddedPrinter);
+  let own: PresetRef | null = null;
+  for (const { model, nozzle } of ownPrinters) {
+    const code = mapModelCode(model);
+    if (!code) continue;
+    const base = normalize(`Bambu Lab ${compatIndex.bambuModelByShortCode[code] ?? code}`);
+    if (embedded && embeddedPrinter) {
+      const name = normalize(embeddedPrinter);
+      if (nozzle ? name === `${base} ${nozzle} nozzle` : name.startsWith(`${base} 0.`)) return embedded;
+    }
+    const wanted = `${base} ${nozzle ?? '0.4'} nozzle`;
+    for (const tier of SLICE_MODAL_TIER_ORDER) {
+      if (own) break;
+      const preset = by[tier].printer.find((p) => normalize(p.name) === wanted);
+      if (preset) own = { source: preset.source, id: preset.id };
+    }
+  }
+  return own ?? embedded ?? pickDefault(by, 'printer');
+}
+
+/** Presets of brands in the spool inventory first; the order is otherwise kept. */
+export function ownBrandsFirst(presets: UnifiedPreset[], brands: string[]): UnifiedPreset[] {
+  const words = brands.map((brand) => brand.trim().toLowerCase().split(/\s+/)[0]).filter(Boolean);
+  const isOwn = (preset: UnifiedPreset) => words.includes(preset.name.toLowerCase().split(/\s+/)[0]);
+  return [...presets.filter(isOwn), ...presets.filter((preset) => !isOwn(preset))];
 }
 
 // Process default: honour the process preset the 3MF was prepared with

@@ -129,7 +129,7 @@ async def root():
 
 
 @app.get("/profiles/bundled")
-async def bundled_profiles():
+def bundled_profiles():
     """Liefert die integrierten Standard-Profile (Drucker, Prozess, Filament) für den Slice-Dialog."""
     return list_bundled_profiles()
 
