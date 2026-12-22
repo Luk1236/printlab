@@ -253,6 +253,12 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
               }
             : undefined,
         );
+        const tower = result && 'prime_tower' in result ? result.prime_tower : null;
+        if (tower && tower.kind !== 'low') {
+          showToast(`${t('slice.smallTowerFallbackToast')} ${tower.reason}`.trim(), 'info', { durationMs: 12000 });
+        } else if (tower?.reason === 'moved') {
+          showToast(t('slice.smallTowerMovedToast'), 'info', { durationMs: 12000 });
+        }
         // The result normally lands next to its source, including on an
         // external mount. When the mount can't take it the file is still
         // kept — in managed storage — but the user has to be told, or they
