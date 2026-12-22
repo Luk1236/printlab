@@ -781,6 +781,9 @@ describe('SliceModal', () => {
         { key: 'sparse_infill_density', label: 'Infill', current: null, value: '40', serialized: '40%', reason: 'r' },
       ],
       notes: [],
+      model_traits: null,
+      questions: [],
+      answered: [],
     });
     renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' }, onClose: vi.fn() });
     await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());

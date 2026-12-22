@@ -44,7 +44,7 @@ class TestScanConfig:
             "error_scan_enabled": True,
             "error_scan_min_confidence": 70,
             "error_scan_notify": True,
-            "model": "qwen2.5:1.5b",
+            "model": assistant_config.DEFAULTS["model"],
         }
         assert response.json()["vision_present"] is True
 

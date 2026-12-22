@@ -205,6 +205,24 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
         // embedded-settings fallback as a normal path) and just added
         // noise — see the trailing yellow toast complaint, removed.
         const result = state.result;
+        if (result && 'queue_item_id' in result) {
+          // Auto-Slice: der Druck steht schon in der Warteschlange und wartet auf
+          // einen Klick. Ein „Jetzt drucken“ hier legte einen zweiten Auftrag an.
+          const adjusted = result.advice?.settings?.map((item) => item.label).join(', ');
+          const name = prettifyFilename(result.name || job.sourceName);
+          const message = t('autoSlice.queuedToast', { name, printer: result.printer_name });
+          showToast(adjusted ? `${message} · ${t('autoSlice.adjusted', { list: adjusted })}` : message, 'success', {
+            action: { label: t('autoSlice.openQueue'), onClick: () => window.location.assign('/queue') },
+            secondaryAction: {
+              label: t('slice.preview', '3D-Vorschau'),
+              onClick: () => window.location.assign(`/gcode-viewer?library_file=${result.library_file_id}`),
+            },
+            durationMs: 20000,
+          });
+          queryClient.invalidateQueries({ queryKey: ['queue'] });
+          queryClient.invalidateQueries({ queryKey: ['library-files'] });
+          return;
+        }
         const offer: PrintOffer | null = result
           ? 'library_file_id' in result
             ? { kind: 'libraryFile', id: result.library_file_id, name: result.name || job.sourceName }

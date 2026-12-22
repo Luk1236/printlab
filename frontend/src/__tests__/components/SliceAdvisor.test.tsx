@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { SliceAdvisor } from '../../components/slicer/SliceAdvisor';
@@ -28,6 +28,25 @@ const ADVICE: SliceAdvice = {
     { key: 'enable_support', label: 'Supports', current: '0', value: true, serialized: '1', reason: 'Overhangs sag.' },
   ],
   notes: [{ level: 'warning', code: 'load_creep', text: 'PLA slowly deforms under constant load.' }],
+  model_traits: { load: 'heavy' },
+  questions: [],
+  answered: [],
+};
+
+const EMPTY = { model_traits: null, questions: [], answered: [] };
+
+const LOAD_QUESTION = {
+  id: 'load',
+  text: 'Does the part have to carry weight or take force?',
+  options: [
+    { id: 'none', label: 'No' },
+    { id: 'heavy', label: 'A lot, about 2 kg or more' },
+  ],
+};
+const PLACE_QUESTION = {
+  id: 'environment',
+  text: 'Where will the part be used?',
+  options: [{ id: 'hot', label: 'In a hot place, e.g. in a car' }],
 };
 
 function setup(props: Partial<Parameters<typeof SliceAdvisor>[0]> = {}) {
@@ -63,6 +82,7 @@ describe('SliceAdvisor', () => {
       material: 'PLA',
       nozzle: 0.4,
       lang: 'en',
+      answers: {},
     });
   });
 
@@ -86,7 +106,7 @@ describe('SliceAdvisor', () => {
 
   it('says when nothing was understood and when the preset already fits', async () => {
     const { user } = setup();
-    getAdvice.mockResolvedValueOnce({ ai: 'off', traits: [], settings: [], notes: [] });
+    getAdvice.mockResolvedValueOnce({ ai: 'off', traits: [], settings: [], notes: [], ...EMPTY });
     await user.type(input(), 'spare part{Enter}');
     expect(await screen.findByText(/Nothing to derive/)).toBeInTheDocument();
     expect(screen.getByText(/AI assistant is turned off/)).toBeInTheDocument();
@@ -103,6 +123,69 @@ describe('SliceAdvisor', () => {
     await user.type(input(), 'strong{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('Server down');
     expect(screen.getByRole('button', { name: 'Suggest' })).toBeEnabled();
+  });
+
+  it('asks follow-up questions and refines the advice with each answer', async () => {
+    const { user } = setup();
+    getAdvice.mockResolvedValueOnce({
+      ...ADVICE,
+      ai: 'used',
+      model_traits: { overhangs: true },
+      traits: [],
+      settings: [],
+      notes: [],
+      questions: [LOAD_QUESTION, PLACE_QUESTION],
+    });
+    await user.type(input(), 'spare part{Enter}');
+    const group = await screen.findByRole('group', { name: LOAD_QUESTION.text });
+    expect(screen.getByText(/A few questions/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing to derive/)).not.toBeInTheDocument();
+
+    getAdvice.mockResolvedValueOnce({
+      ...ADVICE,
+      ai: 'reused',
+      questions: [PLACE_QUESTION],
+      answered: [{ id: 'load', question: LOAD_QUESTION.text, answer: 'A lot, about 2 kg or more' }],
+    });
+    await user.click(within(group).getByRole('button', { name: 'A lot, about 2 kg or more' }));
+    expect(getAdvice).toHaveBeenLastCalledWith(
+      expect.objectContaining({ purpose: 'spare part', answers: { load: 'heavy' }, model_traits: { overhangs: true } }),
+    );
+    expect(await screen.findByRole('checkbox', { name: /Walls: 2 → 5/ })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: LOAD_QUESTION.text })).not.toBeInTheDocument();
+    // Die erste Antwort sagt, ob das Modell mitgeholfen hat; Rückfragen ändern das nicht.
+    expect(screen.getByText('Classified with help from the AI assistant')).toBeInTheDocument();
+
+    getAdvice.mockResolvedValueOnce({ ...ADVICE, questions: [], answered: ADVICE.answered });
+    await user.click(
+      within(screen.getByRole('group', { name: PLACE_QUESTION.text })).getByRole('button', { name: 'Skip' }),
+    );
+    expect(getAdvice).toHaveBeenLastCalledWith(
+      expect.objectContaining({ answers: { load: 'heavy', environment: 'skip' } }),
+    );
+  });
+
+  it('takes an answer back and asks again', async () => {
+    const { user } = setup();
+    getAdvice.mockResolvedValueOnce({
+      ...ADVICE,
+      answered: [{ id: 'load', question: LOAD_QUESTION.text, answer: 'No' }],
+    });
+    await user.type(input(), 'spare part{Enter}');
+    await user.click(await screen.findByRole('button', { name: /Take back answer: .*No/ }));
+    expect(getAdvice).toHaveBeenLastCalledWith(expect.objectContaining({ answers: {} }));
+  });
+
+  it('starts over with a new description', async () => {
+    const { user } = setup();
+    getAdvice.mockResolvedValueOnce({ ...ADVICE, questions: [LOAD_QUESTION] });
+    await user.type(input(), 'spare part{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'No' }));
+    await user.clear(input());
+    await user.type(input(), 'vase{Enter}');
+    const last = getAdvice.mock.calls.at(-1)?.[0];
+    expect(last).toMatchObject({ purpose: 'vase', answers: {} });
+    expect(last).not.toHaveProperty('model_traits');
   });
 
   it('is locked while the file settings drive the slice', () => {

@@ -17,6 +17,20 @@ def test_pick_model_prefers_fast_pi_model_over_larger_ones():
     assert assistant_autoconfig.pick_model(["qwen3.5:4b", "qwen2.5:3b", "qwen2.5:1.5b"]) == "qwen2.5:1.5b"
 
 
+def test_pick_model_prefers_lfm3_as_ollama_lists_it():
+    models = ["qwen2.5:1.5b", "lfm3:latest", "llama3.2:3b"]
+    assert assistant_autoconfig.pick_model(models) == "lfm3:latest"
+    assert assistant_autoconfig.pick_model(["gemma3:4b", "lfm3:1.7b"]) == "lfm3:1.7b"
+
+
+def test_pick_model_treats_latest_as_the_same_name():
+    assert assistant_autoconfig.pick_model(["qwen2.5:1.5b", "lfm3:latest"], current="lfm3") == "lfm3:latest"
+
+
+def test_pick_model_unknown_lfm_counts_as_known_family():
+    assert assistant_autoconfig.pick_model(["mystery:1.2b", "lfm9:2b"]) == "lfm9:2b"
+
+
 def test_pick_model_keeps_current_if_present():
     models = ["qwen3.5:4b", "llama3.2:3b", "gemma4:12b"]
     assert assistant_autoconfig.pick_model(models, current="gemma4:12b") == "gemma4:12b"
@@ -39,6 +53,9 @@ def test_pick_model_fallback_to_smallest():
 def test_pick_vision_model():
     models = ["qwen3.5:4b", "qwen2.5vl:3b", "nomic-embed-text"]
     assert assistant_autoconfig.pick_vision_model(models) == "qwen2.5vl:3b"
+
+    assert assistant_autoconfig.pick_vision_model(["llava:7b", "qwen2.5vl:3b", "lfm3-vl:2b"]) == "lfm3-vl:2b"
+    assert assistant_autoconfig.pick_vision_model(["llava:7b", "lfm3:latest"]) == "llava:7b"
 
     models_no_vision = ["qwen3.5:4b", "llama3.2:3b"]
     assert assistant_autoconfig.pick_vision_model(models_no_vision) == ""

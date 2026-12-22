@@ -19,7 +19,10 @@ import httpx
 logger = logging.getLogger(__name__)
 
 LOCK = asyncio.Lock()  # der Pi schafft nur eine Antwort zur Zeit (Chat und Probefrage der Systemprüfung teilen sie)
-_THINKING_PREFIXES = ("qwen3:", "qwen3.5:", "deepseek-r1")
+# Modelle mit Denkmodus. Ohne Abschalten denken sie auf dem Pi minutenlang und lassen die Antwort oft leer: LFM3 schrieb
+# im Test 200 Token Englisch ins ``reasoning`` und nichts in ``content``. Ohne Doppelpunkt, damit auch ``lfm3`` ohne
+# Größe und ``qwen3-vl`` zählen.
+_THINKING_PREFIXES = ("qwen3", "deepseek-r1", "lfm3", "gemma4")
 
 
 def _chat_body(config: dict[str, Any], messages: list[dict[str, str]], *, stream: bool) -> dict[str, Any]:
@@ -36,6 +39,15 @@ def _chat_body(config: dict[str, Any], messages: list[dict[str, str]], *, stream
         body["think"] = False
         body["reasoning_effort"] = "none"
     return body
+
+
+def model_installed(model: str | None, names: list[str]) -> bool:
+    """Ob ``model`` unter den Namen des Servers ist; Ollama meldet ``lfm3`` als ``lfm3:latest``."""
+
+    def plain(name: str) -> str:
+        return name.strip().lower().removesuffix(":latest")
+
+    return bool(model) and plain(str(model)) in {plain(n) for n in names if isinstance(n, str)}
 
 
 class AssistantError(RuntimeError):
@@ -61,7 +73,7 @@ async def status(config: dict[str, Any], transport: httpx.AsyncBaseTransport | N
         logger.debug("assistant status failed: %s", exc)
         result["error"] = f"Kein Modell-Server unter {config['base_url']} erreichbar. Läuft Ollama?"
         return result
-    result.update(reachable=True, models=names[:50], model_present=config["model"] in names)
+    result.update(reachable=True, models=names[:50], model_present=model_installed(config["model"], names))
     return result
 
 

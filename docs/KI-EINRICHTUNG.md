@@ -6,11 +6,15 @@ Zwei Rollen sind zu unterscheiden:
 
 | Rolle | Modell | Kann Bilder? |
 |---|---|---|
-| **Assistent** (Fragen zur Werkstatt, Systemprüfung) | `qwen2.5:1.5b` | nein, nur Text |
-| **KI-Fehlererkennung** (Fehlerhilfe) | `qwen2.5vl:3b` | **ja** |
+| **Assistent** (Fragen zur Werkstatt, Systemprüfung, Slice-Berater) | `lfm3` | nein, nur Text |
+| **KI-Fehlererkennung** (Fehlerhilfe) | `lfm3-vl:2b` | **ja** |
 
-> **Wichtig:** `qwen2.5:1.5b` ist ein reines Textmodell. Es kann Kamerabilder nicht ansehen. Für die
-> Fehlerhilfe braucht es ein Vision-Modell, z. B. `qwen2.5vl:3b`.
+> **Wichtig:** `lfm3` ist ein reines Textmodell. Es kann Kamerabilder nicht ansehen. Für die
+> Fehlerhilfe braucht es ein Vision-Modell, z. B. `lfm3-vl:2b`.
+
+Beide stammen von Liquid AI (LFM Open License v1.0, kostenlos, auch für den Betrieb in einer kleinen Werkstatt) und sind
+für schwache Geräte und strukturierte Antworten gebaut. Sie haben einen Denkmodus; PrintLab schaltet ihn bei jeder Anfrage
+ab, sonst denken sie minutenlang und antworten leer.
 
 ## 1. Ollama installieren
 
@@ -33,25 +37,49 @@ curl -s http://127.0.0.1:11434/api/tags
 ## 2. Modelle laden
 
 ```bash
-# Assistent (Text, schnell auf dem Raspberry Pi)
-ollama pull qwen2.5:1.5b
+# Assistent und Slice-Berater (Text)
+ollama pull lfm3
 
 # Fehlererkennung (Bild/Video-Standbild) – das ist das Modell mit Sehen
-ollama pull qwen2.5vl:3b
+ollama pull lfm3-vl:2b
 ```
+
+Oder beides mit Test: `~/printlab/werkzeuge/ki_einrichten.sh`.
+
+**Umstieg von Qwen:** Ein bereits eingerichteter PrintLab behält sein Modell. Nach dem Laden unter Wartung → Assistent das
+Modell auf `lfm3` und unter Fehlerhilfe → KI-Fehlererkennung das Bildmodell auf `lfm3-vl:2b` stellen. Ollama zeigt `lfm3`
+als `lfm3:latest` an; beide Schreibweisen gelten.
 
 **Auswahl für den Raspberry Pi (Assistent / Text):**
 
 | Modell | Tempo auf dem Pi | Speicher | Eignung |
 |---|---|---|---|
-| `qwen2.5:1.5b` (Standard) | schnell (~10–25 s) | ~1,1 GB | Bester Kompromiss aus Antwortzeit und gutem Deutsch |
+| `lfm3` (Standard) | schnell | ~1,2 GB | Gutes Deutsch für die Größe, trifft beim Slice-Berater am besten |
+| `qwen2.5:1.5b` | schnell (~10–25 s) | ~1,1 GB | Bisheriger Standard; beim Slice-Berater schneller (siehe unten), im Chat schwaches Deutsch |
 | `gemma3:1b` / `llama3.2:1b` | maximal schnell | ~0,8–1,3 GB | Sehr kurze Antwortzeiten für knappe Statusfragen |
 | `qwen2.5:3b` | spürbar langsamer | ~2,0 GB | Ausführlicher, braucht auf Pi-CPU aber deutlich länger |
 | `qwen3.5:4b` / `qwen3:4b` | sehr träge auf dem Pi | ~2,7 GB | Denkmodelle; für Pi-Chat nicht empfohlen (nur mit `think: false`) |
 
-Alternativen für die Bildprüfung: `llava:7b`, `moondream`, `qwen3.5:4b`. Auf einem Pi 4/5
-ist ein 3B-Vision-Modell die vernünftige Obergrenze; größere Modelle brauchen deutlich
-länger pro Bild.
+Alternativen für die Bildprüfung: `qwen2.5vl:3b` (bisheriger Standard, auf dem Pi knapp 3 Minuten je Bild), `llava:7b`,
+`moondream`, `qwen3.5:4b`. Auf einem Pi 4/5 ist ein 3B-Vision-Modell die vernünftige Obergrenze; größere Modelle brauchen
+deutlich länger pro Bild.
+
+**Vergleich vom 15.12.2026** (Entwicklungs-Laptop, nur Prozessor, Ollama 0.40; am Pi ist alles langsamer, das Verhältnis
+bleibt ähnlich):
+
+| | `lfm3` | `qwen2.5:1.5b` | `lfm3-vl:2b` |
+|---|---|---|---|
+| Slice-Berater, 8 Beispielsätze | 7 richtig, kein falscher Wert | 6–7 richtig, kein falscher Wert | 6 richtig |
+| Lesen / Schreiben | 53 / 35 Token/s | 57 / 37 Token/s | – |
+| Slice-Berater je Satz | rund 6 s | rund 1,5 s | rund 6 s |
+| Chat „PLA löst sich an den Ecken“ | zusammenhängendes Deutsch, fachlich dünn | Wiederholungsschleife, Wortfehler | knapp, fachlich dünn |
+| Kamerabild der Fehlerhilfe | – | – | 3 s je Bild (erstes Bild mit Laden 68 s) |
+
+Zum Vergleich: `qwen2.5vl:3b` brauchte auf demselben Laptop 85–150 s je Bild. Auf dem Raspberry Pi 5 brauchte `lfm3-vl:2b` am 16.12.2026
+rund 14 s je Bild, das erste Bild mit Laden etwa eine Minute. Warum Qwen beim Slice-Berater schneller ist:
+Es kann den gleichbleibenden Anfang der Anweisung zwischenspeichern und liest dann nur den neuen Satz. LFM3 kann das wegen
+seines Aufbaus nicht und liest jedes Mal alles (rund 270 Token). Wem der Slice-Berater auf dem Pi zu langsam ist, nimmt für
+den Assistenten `qwen2.5:1.5b` und behält `lfm3-vl:2b` für die Bilder.
 
 Prüfen, welche Modelle da sind:
 
@@ -64,13 +92,13 @@ ollama list
 **Assistent:** Wartung → Assistent
 
 - Adresse: `http://127.0.0.1:11434` (Standard)
-- Modell: `qwen2.5:1.5b`
+- Modell: `lfm3`
 - Assistent einschalten, speichern. Unter der Karte erscheint, ob Server und Modell
   gefunden wurden.
 
 **Fehlererkennung:** Fehlerhilfe → KI-Fehlererkennung (lokal)
 
-- **Bildmodell:** `qwen2.5vl:3b` (leer lassen würde das Assistenten-Modell nehmen — das
+- **Bildmodell:** `lfm3-vl:2b` (leer lassen würde das Assistenten-Modell nehmen — das
   kann aber keine Bilder)
 - **Mindest-Sicherheit:** 60 % ist ein guter Anfang
 - Erkennung einschalten (der Schalter gilt für die automatische Prüfung nach Warnungen)
@@ -88,8 +116,9 @@ ollama list
 Ein Software-Screenshot ergibt korrekt „kein Fehlerbild“ — das ist ein guter erster
 Funktionstest, ohne dass ein Druck laufen muss.
 
-**Dauer:** Das erste Bild lädt das Modell in den Speicher und kann mehrere Minuten dauern.
-Danach liegt die Prüfung je nach Gerät bei etwa 1–3 Minuten pro Bild. Der Fortschritt der
+**Dauer:** Das erste Bild lädt das Modell in den Speicher und kann eine bis mehrere Minuten dauern.
+Danach braucht `lfm3-vl:2b` auf dem Laptop wenige Sekunden pro Bild (am Pi noch nicht gemessen); `qwen2.5vl:3b` liegt
+bei etwa 1–3 Minuten pro Bild. Der Fortschritt der
 Stapelprüfung steht in der Karte; bereits geprüfte Bilder werden übersprungen.
 
 ## 5. Automatik
@@ -154,7 +183,7 @@ Gemessen am Pi 5 mit einem P2S (Bambu-Platte mit Muster, kein Druck):
 |---|---|
 | „Kein Modell-Server … erreichbar“ | Ollama läuft nicht: `sudo systemctl start ollama`, Adresse prüfen |
 | „Bildmodell … fehlt“ | `ollama pull <modell>`; Name exakt wie in `ollama list` |
-| „nur intern gedacht und keine Antwort“ | Denkmodell ohne Bildantwort — ein Vision-Modell wie `qwen2.5vl:3b` nehmen |
+| „nur intern gedacht und keine Antwort“ | Denkmodell ohne Bildantwort — ein Vision-Modell wie `lfm3-vl:2b` nehmen |
 | Antwort dauert sehr lange | Modell zu groß für das Gerät; kleineres Vision-Modell laden |
 | Abbruch nach Minuten | Zeitgrenze des Assistenten erhöhen (Wartung → Assistent) |
 
