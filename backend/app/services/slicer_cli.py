@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.services import slicer_filaments
+from backend.app.utils.printer_models import printer_model_code
 from backend.app.utils.zip_limits import read_member, read_member_large
 
 logger = logging.getLogger(__name__)
@@ -482,6 +483,42 @@ def _used_per_filament(gcode_files: list[Path], unit: str) -> list[float]:
     return totals
 
 
+# Angaben zur Profildatei selbst, keine Druckeinstellungen.
+_PROFILE_META_KEYS = {"name", "inherits", "from", "type", "setting_id", "instantiation", "version", "include"}
+
+
+def _project_settings_as_sliced(
+    data: bytes,
+    machine_meta: dict | None,
+    process_meta: dict | None,
+    filament_metas: list[dict],
+    used_g: list[float],
+) -> bytes:
+    """Trägt in die Einstellungen der Quelldatei ein, womit wirklich geslict wurde.
+
+    Sonst nennt eine für den P2S geslicte Datei weiter den Drucker, für den ihre Vorlage gedacht war.
+    """
+    try:
+        config = json.loads(data)
+    except ValueError:
+        return data
+    if not isinstance(config, dict):
+        return data
+    for meta, name_key in ((machine_meta, "printer_settings_id"), (process_meta, "print_settings_id")):
+        if meta:
+            config.update({k: v for k, v in meta.items() if k not in _PROFILE_META_KEYS})
+            if name := _first_str_value(meta.get("name")):
+                config[name_key] = name
+    # Unbenutzte Plätze behalten ihr Material aus der Datei; geladen war dort nur ein Platzhalter.
+    for key, source_key in (("filament_type", "filament_type"), ("filament_settings_id", "name")):
+        values = config.get(key)
+        for index, meta in enumerate(filament_metas if isinstance(values, list) else []):
+            value = _first_str_value(meta.get(source_key)) if isinstance(meta, dict) else ""
+            if value and index < len(values) and index < len(used_g) and used_g[index] > 0:
+                values[index] = value
+    return json.dumps(config, ensure_ascii=False).encode("utf-8")
+
+
 def _package_gcode_3mf(
     source: Path,
     tmp_path: Path,
@@ -587,13 +624,19 @@ def _package_gcode_3mf(
     printer_model_name = _first_str_value((machine_meta or {}).get("printer_model")) or _first_str_value(
         (machine_meta or {}).get("name")
     )
+    if not printer_model_name:
+        # Mit den Einstellungen der Datei geslict: Dann weiß nur der G-Code, für welchen Drucker er ist.
+        header_model = re.search(r"^; printer_model = ([^\r\n]+)", first_gcode, re.M)
+        printer_model_name = header_model.group(1).strip() if header_model else ""
     nozzle_diam = _first_str_value((machine_meta or {}).get("nozzle_diameter")) or "0.4"
 
     extra_plate_meta: list[str] = []
     if bed_type:
         extra_plate_meta.append(f'    <metadata key="curr_bed_type" value="{xml_escape(bed_type)}"/>')
     if printer_model_name:
-        extra_plate_meta.append(f'    <metadata key="printer_model_id" value="{xml_escape(printer_model_name)}"/>')
+        # Der Drucker erwartet seinen internen Code („N7“). Beim Namen meldet er „Gerätemodell inkompatibel“.
+        model_id = printer_model_code(printer_model_name) or printer_model_name
+        extra_plate_meta.append(f'    <metadata key="printer_model_id" value="{xml_escape(model_id)}"/>')
     if nozzle_diam:
         extra_plate_meta.append(f'    <metadata key="nozzle_diameters" value="{xml_escape(nozzle_diam)}"/>')
 
@@ -639,8 +682,12 @@ def _package_gcode_3mf(
                 skip.add(f"Metadata/{gf.name}")
                 skip.add(f"Metadata/{gf.name}.md5")
             for item in zin.infolist():
-                if item.filename not in skip:
-                    zout.writestr(item, read_member_large(zin, item.filename))
+                if item.filename in skip:
+                    continue
+                data = read_member_large(zin, item.filename)
+                if item.filename == "Metadata/project_settings.config":
+                    data = _project_settings_as_sliced(data, machine_meta, process_meta, f_metas, used_g or [weight_g])
+                zout.writestr(item, data)
             for gf in gcode_files:
                 gdata = gf.read_bytes()
                 md5_hex = hashlib.md5(gdata, usedforsecurity=False).hexdigest().upper()

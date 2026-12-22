@@ -63,6 +63,36 @@ PRINTER_MODEL_ID_MAP = {
     "O1S": "H2S",
 }
 
+# The way back: the one code Bambu Studio writes for each model ("model_id" in its machine profiles). The map above
+# also holds aliases, so it cannot simply be inverted.
+PRINTER_MODEL_CODES = {
+    "X1C": "BL-P001",
+    "X1": "BL-P002",
+    "X1E": "C13",
+    "P1P": "C11",
+    "P1S": "C12",
+    "P2S": "N7",
+    "X2D": "N6",
+    "A2L": "N9",
+    "A1": "N2S",
+    "A1 Mini": "N1",
+    "H2D": "O1D",
+    "H2D Pro": "O1E",
+    "H2C": "O1C",
+    "H2S": "O1S",
+}
+
+
+def printer_model_code(raw_model: str | None) -> str | None:
+    """Internal code for a profile's printer_model ("Bambu Lab P2S" -> "N7"), None if it is not a Bambu printer.
+
+    The printer compares it with its own code and refuses the job otherwise (error 0500-4037).
+    """
+    if not raw_model:
+        return None
+    short = normalize_printer_model(raw_model)
+    return PRINTER_MODEL_CODES.get(short) if short else None
+
 
 # Rod/rail type classification for maintenance tasks.
 # Carbon rods: X1, P1 series (CoreXY with carbon fiber rods)
