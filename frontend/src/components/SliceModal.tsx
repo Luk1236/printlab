@@ -291,6 +291,11 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
   // enabled in embedded mode, unlike the process-level options around
   // them — these act on the geometry, whichever config drives the slice.
   const [autoOrient, setAutoOrient] = useState(false);
+  // Support interface from a second material. The pick stays null until the
+  // user makes one; interfacePreset below then follows the model's material.
+  const [supportInterface, setSupportInterface] = useState(false);
+  const [interfacePick, setInterfacePick] = useState<PresetRef | null>(null);
+  const [interfaceColour, setInterfaceColour] = useState('#FFFFFF');
   const [autoArrange, setAutoArrange] = useState(defaultAutoArrange);
 
   // #2622: process settings the designer changed away from the stock preset,
@@ -724,6 +729,20 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
     });
   }, [presetsQuery.data, filamentSlots, selectedPrinterName, compatIndex]);
 
+  // PLA and PETG do not bond, so each separates supports from the other. For
+  // other materials there is no safe guess and the user has to choose.
+  const interfacePreset = useMemo<PresetRef | null>(() => {
+    const data = presetsQuery.data;
+    if (interfacePick || !data) return interfacePick;
+    const material = (advisorMaterial ?? '').toUpperCase().split(/[-\s]/)[0];
+    const type = { PLA: 'PETG', PETG: 'PLA' }[material];
+    if (!type) return null;
+    const ref = pickFilamentForSlot(data, { type, color: '' }, selectedPrinterName, compatIndex);
+    const preset = findPreset(data, ref, 'filament');
+    return preset && !statesDifferentMaterial(preset, type) ? ref : null;
+  }, [interfacePick, presetsQuery.data, advisorMaterial, selectedPrinterName, compatIndex]);
+  const useSupportInterface = supportInterface && !isBrowserEngine && !(useEmbedded && canUseEmbedded);
+
   // Drop colour overrides when the slot count changes. A plate switch renumbers
   // the slots, so keeping index-keyed overrides would paint slot 2's colour
   // onto whatever the new plate happens to call slot 2. Same slot count keeps
@@ -955,6 +974,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
       filament_colours: filamentSlots.map(
         (slot, i) => filamentColours[i] ?? slot.color ?? '',
       ),
+      ...(useSupportInterface && interfacePreset
+        ? { support_interface_preset: interfacePreset, support_interface_colour: interfaceColour }
+        : {}),
       ...(plate != null ? { plate } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
       // The preset refs above are still sent (the backend validator requires
@@ -995,7 +1017,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
     processPreset != null &&
     filamentReqsQuery.isSuccess &&
     filamentPresets.length > 0 &&
-    filamentPresets.every((r) => r != null);
+    filamentPresets.every((r) => r != null) &&
+    (!useSupportInterface || interfacePreset != null);
   const isEnqueuing = enqueueMutation.isPending || browserSliceMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
@@ -1424,6 +1447,41 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                     />
                   );
                 })
+              )}
+              {!isBrowserEngine && presetsQuery.data && (
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2 text-sm text-bambu-gray cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={supportInterface}
+                      onChange={(e) => setSupportInterface(e.target.checked)}
+                      disabled={isEnqueuing || useEmbedded}
+                      className="mt-0.5 cursor-pointer"
+                    />
+                    <span>
+                      {t('slice.supportInterface')}
+                      <span className="block text-xs text-bambu-gray/70">
+                        {t('slice.supportInterfaceHint')}
+                      </span>
+                    </span>
+                  </label>
+                  {supportInterface && (
+                    <PresetDropdown
+                      label={t('slice.supportInterfaceFilament')}
+                      slot="filament"
+                      data={presetsQuery.data}
+                      ownBrands={ownBrandsQuery.data}
+                      value={interfacePreset}
+                      onChange={setInterfacePick}
+                      disabled={isEnqueuing || useEmbedded}
+                      swatchColor={interfaceColour}
+                      swatchColorLabel={t('slice.filamentColour')}
+                      onSwatchColorChange={setInterfaceColour}
+                      selectedPrinterName={selectedPrinterName}
+                      compatIndex={compatIndex}
+                    />
+                  )}
+                </div>
               )}
                 </div>
 

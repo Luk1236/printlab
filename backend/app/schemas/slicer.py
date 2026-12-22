@@ -131,6 +131,19 @@ class SliceRequest(BaseModel):
             "predates the per-key choice — leaves that carry-over unconditional."
         ),
     )
+    support_interface_preset: PresetRef | None = Field(
+        default=None,
+        description=(
+            "Filament preset for the support layers that touch the model (e.g. PETG under a PLA part). "
+            "Switches supports on, loads this preset as an extra filament after ``filament_presets`` and "
+            "aligns the nozzle temperatures. Ignored when the file's embedded settings drive the slice."
+        ),
+    )
+    support_interface_colour: str = Field(
+        default="",
+        max_length=9,
+        description="Colour of that extra filament as ``#RRGGBB``, used for the AMS mapping.",
+    )
     process_overrides: dict[str, Any] | None = Field(
         default=None,
         description=(

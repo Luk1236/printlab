@@ -243,6 +243,50 @@ describe('SliceModal', () => {
     expect(selects[0].value).toBe('standard:Bambu Lab X1 Carbon 0.4 nozzle');
   });
 
+  it('prints the support interface in PETG under a PLA model when switched on', async () => {
+    mockApi.getSlicerPresets.mockResolvedValue(
+      makeUnified({
+        ...fullThreeTier,
+        local: {
+          ...fullThreeTier.local,
+          filament: [
+            { id: '3', name: 'Imported PLA Basic', source: 'local', filament_type: 'PLA' },
+            { id: '4', name: 'Imported PETG', source: 'local', filament_type: 'PETG' },
+          ],
+        },
+      }),
+    );
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' },
+      onClose: vi.fn(),
+    });
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+
+    const user = userEvent.setup();
+    const before = presetSelects().length;
+    await user.click(screen.getByRole('checkbox', { name: /Supports with separating layer/ }));
+    const selects = presetSelects();
+    expect(selects).toHaveLength(before + 1);
+    expect(selects.some((el) => el.value === 'local:4')).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() =>
+      expect(mockApi.sliceLibraryFile).toHaveBeenCalledWith(
+        100,
+        expect.objectContaining({
+          filament_presets: [{ source: 'local', id: '3' }],
+          support_interface_preset: { source: 'local', id: '4' },
+          support_interface_colour: '#FFFFFF',
+        }),
+      ),
+    );
+  });
+
   it('sends source-aware refs (not legacy bare ints) on submit', async () => {
     const onClose = vi.fn();
     mockApi.sliceLibraryFile.mockResolvedValue({
