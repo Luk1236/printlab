@@ -12,6 +12,10 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 - Der Slice-Berater übernimmt keine geratenen Werte mehr: Füllt das Modell einfach alle Felder aus oder nennt es „schnell“ und „genau“ zugleich, zählen nur die Last und klare Ja-Werte.
 - **Fehlerbehebungen:**
   - Denkmodelle `lfm3`, `gemma4` und `qwen3-vl` denken nicht mehr ungebremst nach und antworten nicht mehr leer ([`assistant_llm.py`](backend/app/services/assistant_llm.py)).
+  - Slicen: Die mitgelieferten Profile „Optimal“, „Fine“, „Extra Fine“, „Draft“ und „Strength“ wurden alle als 0,20 mm Standard geslict. Sie bauen jetzt auf den echten P2S-Profilen auf; eigene Profile übernehmen ihr Elternprofil, und ein unbekanntes Profil wird gemeldet statt ersetzt ([`slicer_cli.py`](backend/app/services/slicer_cli.py)).
+  - Slicen: Eine bereits geslicte 3MF wird mit neuen Einstellungen wirklich neu geslict, statt den alten G-Code zurückzugeben. Enthält sie nur G-Code oder fehlt die gewählte Platte, sagt PrintLab das ([`builtin_slicer.py`](backend/app/services/builtin_slicer.py)).
+  - Slicen: 3MF-Dateien aus einem neueren Bambu Studio, zum Beispiel von MakerWorld, werden nicht mehr mit „Returncode 232 … return -24“ abgelehnt ([`slicer_cli.py`](backend/app/services/slicer_cli.py)).
+  - Slicen: Die Fehlermeldung nennt den eigentlichen Grund, zum Beispiel ein zu großes Modell, und nicht mehr den Fehler eines Wiederholversuchs ohne die gewählten Profile.
   - Ein Modell, das als `lfm3` eingetragen ist und von Ollama als `lfm3:latest` gemeldet wird, gilt jetzt als vorhanden (vorher zeigte der Status „Modell fehlt“).
 
 ## v2.3.0 (13.12.2026) — Neu slicen bei falscher Platte, KI-Slice-Berater, Schrägen-Vorschau & Schichtanalyse, die aus gelungenen Drucken lernt

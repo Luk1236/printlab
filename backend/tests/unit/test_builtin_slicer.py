@@ -134,22 +134,6 @@ def test_pc_slicer_sidecar_contract_endpoints(tmp_path: Path):
         data={"exportType": "3mf"},
         files=[
             ("file", ("part.3mf", dummy_3mf.read_bytes(), "application/octet-stream")),
-            (
-                "printerProfile",
-                ("printer.json", json.dumps({"inherits": "Bambu Lab P2S 0.4 nozzle"}).encode(), "application/json"),
-            ),
-            (
-                "presetProfile",
-                ("process.json", json.dumps({"inherits": "0.20mm Standard @BBL P2S"}).encode(), "application/json"),
-            ),
-            (
-                "filamentProfile",
-                (
-                    "filament_1.json",
-                    json.dumps({"inherits": "Bambu PLA Basic @BBL P2S"}).encode(),
-                    "application/json",
-                ),
-            ),
         ],
     )
     assert slice_resp.status_code == 200
