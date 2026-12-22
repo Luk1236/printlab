@@ -1,7 +1,7 @@
 import { Cloud, CloudOff, Cog, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   api,
@@ -38,9 +38,9 @@ import {
 } from '../utils/slicerPrinterMatch';
 import {
   findPreset,
-  findPresetByName,
-  pickDefault,
+  ownBrandsFirst,
   pickFilamentForSlot,
+  pickPrinterDefault,
   pickProcessDefault,
   statesDifferentMaterial,
   type Slot,
@@ -465,6 +465,39 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
     staleTime: Infinity,
   });
 
+  // The user's own printers and mounted nozzles, for the printer pre-pick.
+  // No retries: without an answer the pre-pick falls back, it must not wait.
+  const ownPrintersQuery = useQuery({
+    queryKey: ['printers'],
+    queryFn: () => api.getPrinters(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const ownPrinters = [...(ownPrintersQuery.data ?? [])]
+    .sort((a, b) => Number(b.is_active !== false) - Number(a.is_active !== false));
+  const ownStatusQueries = useQueries({
+    queries: ownPrinters.map((p) => ({
+      queryKey: ['printerStatus', p.id],
+      queryFn: () => api.getPrinterStatus(p.id),
+      staleTime: 60_000,
+      retry: false,
+    })),
+  });
+  const ownPrintersReady = !ownPrintersQuery.isLoading
+    && !printerModelsQuery.isLoading
+    && ownStatusQueries.every((q) => !q.isLoading);
+
+  // Brands in the spool inventory: their profiles lead the filament list.
+  const ownBrandsQuery = useQuery({
+    queryKey: ['inventory-spools', 'slice-modal-brands'],
+    queryFn: async () => {
+      const spools = await api.getSpools(false);
+      return [...new Set(spools.map((s) => s.brand ?? '').filter(Boolean))];
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+
   // Selected-printer context for the process / filament filter (#1325).
   const selectedPrinterName = useMemo<string | null>(() => {
     if (!presetsQuery.data || !printerPreset) return null;
@@ -611,19 +644,27 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
     setDesignKeys(useEmbedded ? new Set(designOverrides.map((o) => o.key)) : new Set());
   }, [designOverrides, useEmbedded]);
 
-  // Printer pre-pick: defaults to the printer the 3MF was prepared for when
-  // that preset is available, else the first listed printer. Runs once when
-  // presets first arrive; later re-renders preserve any manual choice.
+  // Printer pre-pick: the user's own printer with its mounted nozzle (see
+  // pickPrinterDefault). Runs once when presets and printers have arrived;
+  // later re-renders preserve any manual choice.
   useEffect(() => {
     const data = presetsQuery.data;
-    if (!data) return;
+    if (!data || !ownPrintersReady) return;
     if (printerPreset == null) {
       setPrinterPreset(
-        findPresetByName(data, 'printer', embeddedPrinter) ?? pickDefault(data, 'printer'),
+        pickPrinterDefault(
+          data,
+          embeddedPrinter,
+          ownPrinters.map((p, i) => ({
+            model: p.model,
+            nozzle: ownStatusQueries[i]?.data?.nozzles?.[0]?.nozzle_diameter || null,
+          })),
+          compatIndex,
+        ),
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [presetsQuery.data, embeddedPrinter]);
+  }, [presetsQuery.data, embeddedPrinter, ownPrintersReady]);
 
   // Process pre-pick / re-pick (#1325): defaults to a process compatible with
   // the selected printer, and re-defaults when a printer change leaves the
@@ -1351,6 +1392,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                       label={label}
                       slot="filament"
                       data={presetsQuery.data}
+                      ownBrands={ownBrandsQuery.data}
                       value={filamentPresets[idx] ?? null}
                       onChange={(ref) => {
                         explicitFilamentSlots.current.add(idx);
@@ -1784,6 +1826,8 @@ interface PresetDropdownProps {
   // slot, presets that resolve to a different printer (per compatIndex) are
   // held back behind a "Show all" link instead of padding out the main list.
   selectedPrinterName?: string | null;
+  // Brands whose profiles lead the standard section of a filament slot.
+  ownBrands?: string[];
   compatIndex?: PrinterCompatibilityIndex;
 }
 
@@ -1799,6 +1843,7 @@ function PresetDropdown({
   swatchColorLabel,
   selectedPrinterName,
   compatIndex,
+  ownBrands,
 }: PresetDropdownProps) {
   const { t } = useTranslation();
   // Reveals the other-printer group for this slot only. Per-dropdown rather
@@ -1855,7 +1900,10 @@ function PresetDropdown({
         }
       }
       if (compatible.length > 0) {
-        compatSections.push({ tierLabel: t(lk, fallback), entries: compatible });
+        compatSections.push({
+          tierLabel: t(lk, fallback),
+          entries: key === 'standard' && ownBrands?.length ? ownBrandsFirst(compatible, ownBrands) : compatible,
+        });
       }
     }
     // Filtering that leaves nothing at all is a statement about our matching,
@@ -1870,7 +1918,7 @@ function PresetDropdown({
       return { sections: unfiltered, otherEntries: [] };
     }
     return { sections: compatSections, otherEntries: other };
-  }, [data, slot, t, selectedPrinterName, compatIndex]);
+  }, [data, slot, t, selectedPrinterName, compatIndex, ownBrands]);
 
   // Other-printer presets are held back by default so the list shows what is
   // usable on the selected printer. Two things are never hidden: a preset whose

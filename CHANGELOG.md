@@ -3,6 +3,12 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.6.1 (22.12.2026) — Eigener Drucker vorgewählt, Filamente aller Hersteller
+
+- **Slice-Fenster wählt den eigenen Drucker vor** ([`slicePresetPicker.ts`](frontend/src/utils/slicePresetPicker.ts)): Vorausgewählt ist jetzt der in PrintLab eingerichtete Drucker mit der eingebauten Düse. Bisher stand bei Dateien ohne Druckerangabe, etwa den Kalibrierdrucken, irgendein Profil aus der Liste. Die Angabe in der Datei zählt nur noch, wenn sie zu einem eigenen Drucker und dessen Düse passt.
+- **Filamentprofile aller Hersteller** ([`slicer_filaments.py`](backend/app/services/slicer_filaments.py)): Neben Bambu Lab stehen jetzt die Profile zur Wahl, die OrcaSlicer mitbringt, zum Beispiel SUNLU, eSUN, Polymaker, Overture und Elegoo. Marken aus dem eigenen Spulenlager stehen unter „Standard“ oben.
+- **Düsen 0,2, 0,6 und 0,8 mm am P2S**: Dafür gibt es jetzt passende Prozessprofile. Mit der 0,2er Düse brach das Slicen bisher ab.
+
 ## v2.6.0 (22.12.2026) — Eingebaute Kalibrierdrucke
 
 - **Kalibrierung als eigener Menüpunkt mit eingebauten Testdrucken** ([`calibration_models.py`](backend/app/services/calibration_models.py), [`CalibrationPage.tsx`](frontend/src/pages/CalibrationPage.tsx)): „Kalibrierung“ steht jetzt in der Seitenleiste unter „Drucken“. Alle vier Testdrucke stecken in PrintLab; ein Klick auf „Testdruck starten“ legt die Datei ab und öffnet das Slice-Fenster. MakerWorld und ein Konto dort sind nicht mehr nötig. Es sind eigene Modelle, weil die Vorlagen von MakerWorld nicht weitergegeben werden dürfen. Schon geladene MakerWorld-Vorlagen werden weiter erkannt.

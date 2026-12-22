@@ -44,8 +44,12 @@ def test_list_bundled_profiles_includes_p2s_and_all_slots():
     assert "Bambu Lab P2S 0.4 nozzle" in printer_names
     assert len(bundled["process"]) >= 5
     assert len(bundled["filament"]) >= 5
-    for proc in bundled["process"]:
-        assert "Bambu Lab P2S 0.4 nozzle" in proc["compatible_printers"]
+    for nozzle in ("0.2", "0.4", "0.6", "0.8"):
+        name = f"Bambu Lab P2S {nozzle} nozzle"
+        assert name in printer_names
+        fitting = [proc["name"] for proc in bundled["process"] if name in proc["compatible_printers"]]
+        assert fitting
+        assert nozzle == "0.4" or all(proc.endswith(f"P2S {nozzle} nozzle") for proc in fitting)
 
 
 def test_resolve_profile_values_flattens_inherits_and_overrides():

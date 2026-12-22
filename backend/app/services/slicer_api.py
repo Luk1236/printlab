@@ -509,7 +509,10 @@ class SlicerApiService:
         """
         try:
             response = await self._client.get(
-                f"{self.base_url}/profiles/bundled", timeout=10.0, headers=sidecar_auth_headers()
+                f"{self.base_url}/profiles/bundled",
+                # Der erste Abruf liest gut tausend Profildateien; auf einem Raspberry Pi dauert das.
+                timeout=httpx.Timeout(45.0, connect=10.0),
+                headers=sidecar_auth_headers(),
             )
         except httpx.RequestError as exc:
             raise SlicerApiUnavailableError(f"Slicer sidecar unreachable: {_transport_error_reason(exc)}") from exc

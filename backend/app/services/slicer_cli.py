@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from backend.app.services import slicer_filaments
 from backend.app.utils.zip_limits import read_member, read_member_large
 
 logger = logging.getLogger(__name__)
@@ -209,6 +210,7 @@ def resolve_bbl_profile(
         start_name = str(raw_dict.get("name") or "").strip()
 
     chain: list[dict[str, Any]] = []
+    vendor = slicer_filaments.BBL
     if bbl_root is not None and start_name:
         cat_root = bbl_root / cat_dir
         seen: set[str] = set()
@@ -218,7 +220,18 @@ def resolve_bbl_profile(
                 break
             seen.add(current_name)
             # SEC-PATH-OK: safe_path_component prevents traversal via preset names
-            pfile = _find_profile_file(cat_root, current_name, nozzle_diameter)
+            in_library = vendor == slicer_filaments.LIBRARY
+            pfile = None if in_library else _find_profile_file(cat_root, current_name, nozzle_diameter)
+            if pfile is None and cat_dir == "filament":
+                # Andere Hersteller liegen in Unterordnern oder in der Filamentbibliothek.
+                found = slicer_filaments.load(bbl_root.parent, current_name, vendor)
+                if found is None:
+                    break
+                loaded, vendor = found
+                chain.append(loaded)
+                parent = str(loaded.get("inherits") or "").strip()
+                current_name = parent if parent and parent != current_name else None
+                continue
             if pfile is None:
                 alias = PROCESS_ALIASES.get(current_name) if cat_dir == "process" else None
                 if alias is None:
