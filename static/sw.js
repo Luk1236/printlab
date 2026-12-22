@@ -1,6 +1,6 @@
 // PrintLab Service Worker
-const CACHE_NAME = 'printlab-v20261222162836';
-const STATIC_CACHE = 'printlab-static-v20261222162836';
+const CACHE_NAME = 'printlab-v20261222175525';
+const STATIC_CACHE = 'printlab-static-v20261222175525';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
