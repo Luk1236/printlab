@@ -19,6 +19,7 @@ export default {
     profiles: 'Profiller',
     maintenance: 'Bakım',
     errorHelp: 'Sorun giderme',
+    calibration: 'Kalibrasyon',
     modelMaker: 'Model atölyesi',
     projects: 'Projeler',
     inventory: 'Filament',
@@ -8980,9 +8981,9 @@ export default {
   },
   sliceCalibration: {
     title: "Kalibrasyon",
-    intro: "Dört test modelini sırayla yazdırın ve sonucu girin. PrintLab bundan sonra değerleri bu malzeme ve nozul ile yapılan her dilimlemede kullanır. Dilimleme penceresinde kendi ayarladıklarınız önceliklidir.",
+    intro: "Modeller PrintLab ile birlikte gelir. Dört test modelini sırayla yazdırın ve sonucu girin. PrintLab bundan sonra değerleri bu malzeme ve nozul ile yapılan her dilimlemede kullanır. Dilimleme penceresinde kendi ayarladıklarınız önceliklidir.",
     enabled: "Dilimlemede kullan",
-    getModel: "Modeli al",
+    start: "Test baskısını başlat",
     enter: "Sonucu gir",
     saved: "Kaydedildi. Sonraki dilimlemeden itibaren geçerli.",
     loadFailed: "Kalibrasyon değerleri yüklenemedi.",
@@ -9007,13 +9008,13 @@ export default {
     tests: {
       temperature: {
         name: "Sıcaklık kulesi",
-        print: "PrintLab sıcaklık basamaklarını dilimlerken kendisi ekler: PLA 230–190 °C, PETG 250–220 °C, ABS ve ASA 270–230 °C. Diğer malzemelerde sıcaklık sabit kalır.",
+        print: "PrintLab sıcaklık basamaklarını dilimlerken kendisi ekler: PLA 230–190 °C, PETG 250–220 °C, ABS ve ASA 270–230 °C.",
         read: "Kenarları temiz, ipliklenmesi az ve katman yapışması güçlü basamağı bulun. En alt en sıcaktır, her basamak 5 °C düşer.",
       },
       first_layer: {
         name: "İlk katman akışı",
         print: "Nozulunuza uygun profille yazdırın. Nozul ve plaka başına geçerlidir.",
-        read: "Yüzeyi kapalı ve pürüzsüz, çıkıntısız alanı bulun. İki iyi alan arasında yüksek olanı seçin.",
+        read: "Yüzeyi kapalı ve pürüzsüz, çıkıntısız alanı bulun. İki iyi alan arasında yüksek olanı seçin. Sayı, yüzde olarak akıştır: 97'yi 0,97 olarak girin.",
       },
       block: {
         name: "Test bloğu: iplik, çıkıntı, tolerans",
@@ -9023,7 +9024,7 @@ export default {
       ironing: {
         name: "Ütüleme testi",
         print: "Farklı akış ve hızda birçok alan gösterir. Değerler yalnızca dilimlerken ütüleme açıksa etkilidir.",
-        read: "En pürüzsüz alanı bulun, akışını ve hızını girin.",
+        read: "En pürüzsüz alanı bulun, akışını ve hızını girin. Her alanda akış/hız yazar, örneğin 15/40.",
       },
     },
     fields: {

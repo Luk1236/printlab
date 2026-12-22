@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
@@ -10,12 +12,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import RequirePermissionIfAuthEnabled, require_permission_if_auth_enabled
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
-from backend.app.services import slice_calibration as calibration
+from backend.app.models.user import User
+from backend.app.services import calibration_models, slice_calibration as calibration
 
 router = APIRouter(prefix="/slice-calibration", tags=["slice-calibration"])
 
@@ -49,7 +52,6 @@ def _state() -> dict[str, Any]:
         "enabled": data["enabled"],
         "entries": data["entries"],
         "hints": calibration.hints(data["entries"]),
-        "models": {test: spec["model_id"] for test, spec in calibration.TESTS.items()},
     }
 
 
@@ -67,6 +69,41 @@ async def save_calibration(
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return _state()
+
+
+class ModelRequest(BaseModel):
+    # Zählt nur beim Temperaturturm: Er trägt die Temperaturen dieses Materials.
+    material: Literal["PLA", "PETG", "ABS", "ASA"] = "PLA"
+
+
+@router.post("/models/{test}")
+async def provide_model(
+    test: Literal["temperature", "first_layer", "block", "ironing"],
+    body: ModelRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
+) -> dict[str, Any]:
+    """Den mitgelieferten Testdruck in den Dateien ablegen; liegt er dort schon, wird er wieder benutzt."""
+    from backend.app.api.routes.library_helpers import save_3mf_bytes_to_library, to_absolute_path
+
+    filename, content = await asyncio.to_thread(calibration_models.make_file, test, body.material)
+    owner_id = current_user.id if current_user else None
+    known = await db.execute(
+        LibraryFile.active()
+        .where(
+            LibraryFile.file_hash == hashlib.sha256(content).hexdigest(),
+            LibraryFile.created_by_id == owner_id,
+        )
+        .order_by(LibraryFile.id.desc())
+        .limit(1)
+    )
+    file = known.scalar_one_or_none()
+    path = to_absolute_path(file.file_path) if file else None
+    if file is None or path is None or not path.is_file():
+        file, _ = await save_3mf_bytes_to_library(
+            db, file_bytes=content, filename=filename, source_type="calibration", owner_id=owner_id
+        )
+    return {"id": file.id, "filename": file.filename}
 
 
 @router.put("/enabled")

@@ -19,6 +19,7 @@ export default {
     profiles: 'Profili',
     maintenance: 'Manutenzione',
     errorHelp: 'Guida errori',
+    calibration: 'Calibrazione',
     modelMaker: 'Officina modelli',
     projects: 'Progetti',
     inventory: 'Filamento',
@@ -9039,9 +9040,9 @@ export default {
   },
   sliceCalibration: {
     title: "Calibrazione",
-    intro: "Stampa i quattro modelli di prova in ordine e inserisci il risultato. Da quel momento PrintLab usa i valori in ogni slicing con questo materiale e questo ugello. Ciò che imposti tu nella finestra di slicing ha la precedenza.",
+    intro: "I modelli sono inclusi in PrintLab. Stampa i quattro modelli di prova in ordine e inserisci il risultato. Da quel momento PrintLab usa i valori in ogni slicing con questo materiale e questo ugello. Ciò che imposti tu nella finestra di slicing ha la precedenza.",
     enabled: "Usa nello slicing",
-    getModel: "Ottieni modello",
+    start: "Avvia stampa di prova",
     enter: "Inserisci risultato",
     saved: "Salvato. Vale dal prossimo slicing.",
     loadFailed: "Impossibile caricare i valori di calibrazione.",
@@ -9066,13 +9067,13 @@ export default {
     tests: {
       temperature: {
         name: "Torre di temperatura",
-        print: "PrintLab inserisce da sé i gradini di temperatura nello slicing: PLA 230–190 °C, PETG 250–220 °C, ABS e ASA 270–230 °C. Gli altri materiali mantengono una sola temperatura.",
+        print: "PrintLab inserisce da sé i gradini di temperatura nello slicing: PLA 230–190 °C, PETG 250–220 °C, ABS e ASA 270–230 °C.",
         read: "Cerca il gradino con bordi puliti, pochi fili e buona adesione tra gli strati. In basso è più caldo, ogni gradino scende di 5 °C.",
       },
       first_layer: {
         name: "Flusso del primo strato",
         print: "Stampa con il profilo del tuo ugello. Vale per ugello e piatto.",
-        read: "Cerca il campo con superficie chiusa e liscia, senza creste. Tra due campi buoni scegli il più alto.",
+        read: "Cerca il campo con superficie chiusa e liscia, senza creste. Tra due campi buoni scegli il più alto. Il numero è il flusso in percentuale: inserisci 97 come 0,97.",
       },
       block: {
         name: "Blocco di prova: fili, sporgenze, tolleranze",
@@ -9082,7 +9083,7 @@ export default {
       ironing: {
         name: "Test di stiratura",
         print: "Mostra molti campi con flusso e velocità diversi. I valori agiscono solo se la stiratura è attiva nello slicing.",
-        read: "Cerca il campo più liscio e inserisci flusso e velocità.",
+        read: "Cerca il campo più liscio e inserisci flusso e velocità. Ogni campo mostra flusso/velocità, per esempio 15/40.",
       },
     },
     fields: {

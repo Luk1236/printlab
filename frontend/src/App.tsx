@@ -29,6 +29,7 @@ const StreamOverlayPage = lazy(() => import('./pages/StreamOverlayPage').then((m
 const ExternalLinkPage = lazy(() => import('./pages/ExternalLinkPage').then((m) => ({ default: m.ExternalLinkPage })));
 const GroupEditPage = lazy(() => import('./pages/GroupEditPage').then((m) => ({ default: m.GroupEditPage })));
 const InventoryPage = lazy(() => import('./pages/InventoryPage'));
+const CalibrationPage = lazy(() => import('./pages/CalibrationPage').then((m) => ({ default: m.CalibrationPage })));
 const ModelMakerPage = lazy(() => import('./pages/ModelMakerPage').then((m) => ({ default: m.ModelMakerPage })));
 const MakerworldPage = lazy(() => import('./pages/MakerworldPage').then((m) => ({ default: m.MakerworldPage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
@@ -226,6 +227,7 @@ function App() {
                   <Route path="inventory" element={<InventoryPage />} />
                   <Route path="files" element={<FileManagerPage />} />
                   <Route path="files/trash" element={<LibraryTrashPage />} />
+                  <Route path="calibration" element={<PermissionRoute permission="settings:read"><CalibrationPage /></PermissionRoute>} />
                   <Route path="model-maker" element={<PermissionRoute permission="library:upload"><ModelMakerPage /></PermissionRoute>} />
                   <Route path="makerworld" element={<PermissionRoute permission="makerworld:view"><MakerworldPage /></PermissionRoute>} />
                   <Route path="settings" element={<PermissionRoute permission="settings:read"><SettingsPage /></PermissionRoute>} />

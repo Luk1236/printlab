@@ -19,6 +19,7 @@ export default {
     profiles: 'Profils',
     maintenance: 'Maintenance',
     errorHelp: 'Aide au dépannage',
+    calibration: 'Étalonnage',
     modelMaker: 'Atelier de modèles',
     projects: 'Projets',
     inventory: 'Filament',
@@ -9040,9 +9041,9 @@ export default {
   },
   sliceCalibration: {
     title: "Étalonnage",
-    intro: "Imprimez les quatre modèles de test dans l'ordre et saisissez le résultat. PrintLab utilise ensuite ces valeurs à chaque tranchage avec cette matière et cette buse. Ce que vous réglez vous-même dans la fenêtre de tranchage est prioritaire.",
+    intro: "Les modèles sont inclus dans PrintLab. Imprimez les quatre modèles de test dans l'ordre et saisissez le résultat. PrintLab utilise ensuite ces valeurs à chaque tranchage avec cette matière et cette buse. Ce que vous réglez vous-même dans la fenêtre de tranchage est prioritaire.",
     enabled: "Utiliser au tranchage",
-    getModel: "Obtenir le modèle",
+    start: "Lancer l'impression test",
     enter: "Saisir le résultat",
     saved: "Enregistré. Valable dès le prochain tranchage.",
     loadFailed: "Impossible de charger les valeurs d'étalonnage.",
@@ -9067,13 +9068,13 @@ export default {
     tests: {
       temperature: {
         name: "Tour de température",
-        print: "PrintLab ajoute lui-même les paliers au tranchage : PLA 230–190 °C, PETG 250–220 °C, ABS et ASA 270–230 °C. Les autres matières gardent une seule température.",
+        print: "PrintLab ajoute lui-même les paliers au tranchage : PLA 230–190 °C, PETG 250–220 °C, ABS et ASA 270–230 °C.",
         read: "Cherchez le palier aux bords nets, avec peu de fils et une bonne adhérence des couches. Le bas est le plus chaud, chaque palier perd 5 °C.",
       },
       first_layer: {
         name: "Débit de la première couche",
         print: "Imprimez avec le profil de votre buse. Valable par buse et par plateau.",
-        read: "Cherchez le champ à surface fermée et lisse, sans bourrelets. Entre deux bons champs, prenez le plus élevé.",
+        read: "Cherchez le champ à surface fermée et lisse, sans bourrelets. Entre deux bons champs, prenez le plus élevé. Le nombre est le débit en pourcentage : saisissez 97 comme 0,97.",
       },
       block: {
         name: "Bloc de test : fils, surplomb, ajustement",
@@ -9083,7 +9084,7 @@ export default {
       ironing: {
         name: "Test de lissage",
         print: "Montre de nombreux champs avec débits et vitesses différents. Les valeurs n'agissent que si le lissage est activé au tranchage.",
-        read: "Cherchez le champ le plus lisse et saisissez son débit et sa vitesse.",
+        read: "Cherchez le champ le plus lisse et saisissez son débit et sa vitesse. Chaque champ indique débit/vitesse, par exemple 15/40.",
       },
     },
     fields: {

@@ -19,6 +19,7 @@ export default {
     profiles: 'Perfiles',
     maintenance: 'Mantenimiento',
     errorHelp: 'Ayuda de errores',
+    calibration: 'Calibración',
     modelMaker: 'Taller de modelos',
     projects: 'Proyectos',
     inventory: 'Filamento',
@@ -9063,9 +9064,9 @@ export default {
   },
   sliceCalibration: {
     title: "Calibración",
-    intro: "Imprime los cuatro modelos de prueba en orden e introduce el resultado. A partir de entonces PrintLab usa los valores en cada laminado con este material y esta boquilla. Lo que ajustes tú en la ventana de laminado tiene prioridad.",
+    intro: "Los modelos vienen incluidos en PrintLab. Imprime los cuatro modelos de prueba en orden e introduce el resultado. A partir de entonces PrintLab usa los valores en cada laminado con este material y esta boquilla. Lo que ajustes tú en la ventana de laminado tiene prioridad.",
     enabled: "Usar al laminar",
-    getModel: "Obtener modelo",
+    start: "Iniciar impresión de prueba",
     enter: "Introducir resultado",
     saved: "Guardado. Se aplica desde el próximo laminado.",
     loadFailed: "No se pudieron cargar los valores de calibración.",
@@ -9090,13 +9091,13 @@ export default {
     tests: {
       temperature: {
         name: "Torre de temperatura",
-        print: "PrintLab añade los escalones de temperatura al laminar: PLA 230–190 °C, PETG 250–220 °C, ABS y ASA 270–230 °C. Los demás materiales mantienen una sola temperatura.",
+        print: "PrintLab añade los escalones de temperatura al laminar: PLA 230–190 °C, PETG 250–220 °C, ABS y ASA 270–230 °C.",
         read: "Busca el escalón con bordes limpios, pocos hilos y buena adhesión entre capas. Abajo es lo más caliente; cada escalón baja 5 °C.",
       },
       first_layer: {
         name: "Flujo de la primera capa",
         print: "Imprime con el perfil de tu boquilla. Vale por boquilla y placa.",
-        read: "Busca el campo con superficie cerrada y lisa, sin rebordes. Entre dos campos buenos, elige el más alto.",
+        read: "Busca el campo con superficie cerrada y lisa, sin rebordes. Entre dos campos buenos, elige el más alto. El número es el flujo en porcentaje: introduce 97 como 0,97.",
       },
       block: {
         name: "Bloque de prueba: hilos, voladizo, ajuste",
@@ -9106,7 +9107,7 @@ export default {
       ironing: {
         name: "Prueba de alisado",
         print: "Muestra muchos campos con distinto flujo y velocidad. Los valores solo actúan si el alisado está activado al laminar.",
-        read: "Busca el campo más liso e introduce su flujo y velocidad.",
+        read: "Busca el campo más liso e introduce su flujo y velocidad. Cada campo muestra flujo/velocidad, por ejemplo 15/40.",
       },
     },
     fields: {

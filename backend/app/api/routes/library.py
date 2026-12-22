@@ -2892,6 +2892,7 @@ async def _try_preview_slice_filaments(
     endpoint and show "Generating G-code (45%)" for the preview as well.
     """
     from backend.app.api.routes.settings import get_setting
+    from backend.app.services.slice_calibration import built_in_test
     from backend.app.services.slice_preview import get_preview_filaments
     from backend.app.services.slicer_api import get_stall_timeout_seconds
 
@@ -2910,6 +2911,9 @@ async def _try_preview_slice_filaments(
     try:
         file_bytes = file_path.read_bytes()
     except OSError:
+        return None
+    if built_in_test(file_bytes):
+        # Die eigenen Kalibrierdrucke haben ein Filament und keine vollständigen Einstellungen; der Slicer stürzt daran ab.
         return None
     return await get_preview_filaments(
         kind=kind,

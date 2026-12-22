@@ -19,6 +19,7 @@ export default {
     profiles: 'Profielen',
     maintenance: 'Onderhoud',
     errorHelp: 'Probleemoplossing',
+    calibration: 'Kalibratie',
     modelMaker: 'Modelwerkplaats',
     projects: 'Projecten',
     finance: 'Financiën',
@@ -9106,9 +9107,9 @@ export default {
   },
   sliceCalibration: {
     title: "Kalibratie",
-    intro: "Print de vier testmodellen op volgorde en vul het resultaat in. Daarna gebruikt PrintLab de waarden bij elke slice met dit materiaal en deze nozzle. Wat je zelf in het slicevenster instelt, gaat voor.",
+    intro: "De modellen zitten in PrintLab. Print de vier testmodellen op volgorde en vul het resultaat in. Daarna gebruikt PrintLab de waarden bij elke slice met dit materiaal en deze nozzle. Wat je zelf in het slicevenster instelt, gaat voor.",
     enabled: "Gebruiken bij slicen",
-    getModel: "Model ophalen",
+    start: "Testprint starten",
     enter: "Resultaat invullen",
     saved: "Opgeslagen. Geldt vanaf de volgende slice.",
     loadFailed: "De kalibratiewaarden konden niet worden geladen.",
@@ -9133,13 +9134,13 @@ export default {
     tests: {
       temperature: {
         name: "Temperatuurtoren",
-        print: "PrintLab voegt de temperatuurstappen zelf toe bij het slicen: PLA 230–190 °C, PETG 250–220 °C, ABS en ASA 270–230 °C. Andere materialen houden één temperatuur.",
+        print: "PrintLab voegt de temperatuurstappen zelf toe bij het slicen: PLA 230–190 °C, PETG 250–220 °C, ABS en ASA 270–230 °C.",
         read: "Zoek de stap met nette randen, weinig draden en sterke laaghechting. Onderaan is het heetst, elke stap is 5 °C koeler.",
       },
       first_layer: {
         name: "Flow van de eerste laag",
         print: "Print met het profiel voor je nozzle. Geldt per nozzle en printplaat.",
-        read: "Zoek het vlak met een gesloten, glad oppervlak zonder ribbels. Neem tussen twee goede vlakken het hogere.",
+        read: "Zoek het vlak met een gesloten, glad oppervlak zonder ribbels. Neem tussen twee goede vlakken het hogere. Het getal is de flow in procent: vul 97 in als 0,97.",
       },
       block: {
         name: "Testblok: draden, overhang, passing",
@@ -9149,7 +9150,7 @@ export default {
       ironing: {
         name: "Strijktest (ironing)",
         print: "Toont veel vlakken met verschillende flow en snelheid. De waarden werken alleen als strijken bij het slicen aanstaat.",
-        read: "Zoek het gladste vlak en vul de flow en snelheid daarvan in.",
+        read: "Zoek het gladste vlak en vul de flow en snelheid daarvan in. Op elk vlak staat flow/snelheid, bijvoorbeeld 15/40.",
       },
     },
     fields: {

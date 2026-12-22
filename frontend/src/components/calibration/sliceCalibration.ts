@@ -30,7 +30,6 @@ export interface CalibrationState {
   enabled: boolean;
   entries: CalibrationEntry[];
   hints: CalibrationHint[];
-  models: Record<CalibrationTest, number>;
 }
 
 export interface PendingCalibration {
@@ -88,6 +87,9 @@ export const CALIBRATION_FIELDS = Object.fromEntries(
   CALIBRATION_TESTS.flatMap((test) => test.fields).map((field) => [field.key, field]),
 ) as Record<string, CalibrationField>;
 
+/** Für diese Materialien gibt es einen Temperaturturm (`TOWER_RANGES` in `services/slice_calibration.py`). */
+export const TOWER_MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA'];
+
 export const CALIBRATION_KEY = ['slice-calibration'];
 export const PENDING_CALIBRATION_KEY = ['slice-calibration-pending'];
 
@@ -96,6 +98,12 @@ const BASE = '/slice-calibration';
 export const sliceCalibrationApi = {
   get: () => request<CalibrationState>(BASE),
   save: (body: CalibrationSave) => request<CalibrationState>(BASE, { method: 'POST', body: JSON.stringify(body) }),
+  /** Legt den mitgelieferten Testdruck in den Dateien ab. */
+  provideModel: (test: CalibrationTest, material: string) =>
+    request<{ id: number; filename: string }>(`${BASE}/models/${test}`, {
+      method: 'POST',
+      body: JSON.stringify({ material }),
+    }),
   setEnabled: (enabled: boolean) =>
     request<CalibrationState>(`${BASE}/enabled`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
   setActive: (id: string, active: boolean) =>
