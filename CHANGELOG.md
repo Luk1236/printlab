@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
-## Unveröffentlicht
+## v2.4.0 (22.12.2026) — Rückfragen im Slice-Berater, Auto-Slice per Drag & Drop, LFM3 & Slicing-Korrekturen
 
 - **Rückfragen im KI-Slice-Berater** ([`slice_advisor.py`](backend/app/services/slice_advisor.py), [`SliceAdvisor.tsx`](frontend/src/components/slicer/SliceAdvisor.tsx)): Lässt die Beschreibung etwas Wichtiges offen, fragt der Berater mit festen Antworten nach, höchstens drei Fragen auf einmal: ob das Teil Last trägt, ob die Last dauerhaft wirkt (nur bei PLA, wegen Kriechen), wo es benutzt wird, was wichtiger ist (Oberfläche oder Tempo) und ob es Überhänge hat. Gefragt wird nur, was der Text offen lässt und den Vorschlag ändern würde. Jede Antwort rechnet den Vorschlag sofort neu, ohne das Sprachmodell erneut zu fragen; Antworten zählen mehr als Stichwörter. Fragen lassen sich überspringen, Antworten per Klick zurücknehmen.
 - Die Kriech-Warnung für PLA richtet sich jetzt nach der Antwort: bei viel Last, außer sie wirkt nur kurz, und bei wenig Last, wenn sie dauerhaft wirkt.
