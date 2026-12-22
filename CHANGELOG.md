@@ -3,6 +3,13 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.4.1 (22.12.2026) — Signiertes Release & Sicherheitsupdate
+
+Inhaltlich wie v2.4.0. Der Tag v2.4.0 wurde ohne Signatur veröffentlicht; Geräte mit eingerichteter Signaturprüfung lehnen ihn ab. Bitte direkt auf v2.4.1 aktualisieren.
+
+- **CSV-Vorschau:** `papaparse` 5.7.2 schließt CVE-2026-127056. Eine präparierte CSV-Datei konnte den Browser-Tab blockieren.
+- **Pillow (CVE-2026-137940):** Betroffen ist nur `ImageMath`, das PrintLab nicht benutzt; eine korrigierte Pillow-Version gibt es noch nicht. Die Ausnahme in der Sicherheitsprüfung ist dokumentiert, ein Test schlägt an, falls `ImageMath` doch einmal verwendet wird.
+
 ## v2.4.0 (22.12.2026) — Rückfragen im Slice-Berater, Auto-Slice per Drag & Drop, LFM3 & Slicing-Korrekturen
 
 - **Rückfragen im KI-Slice-Berater** ([`slice_advisor.py`](backend/app/services/slice_advisor.py), [`SliceAdvisor.tsx`](frontend/src/components/slicer/SliceAdvisor.tsx)): Lässt die Beschreibung etwas Wichtiges offen, fragt der Berater mit festen Antworten nach, höchstens drei Fragen auf einmal: ob das Teil Last trägt, ob die Last dauerhaft wirkt (nur bei PLA, wegen Kriechen), wo es benutzt wird, was wichtiger ist (Oberfläche oder Tempo) und ob es Überhänge hat. Gefragt wird nur, was der Text offen lässt und den Vorschlag ändern würde. Jede Antwort rechnet den Vorschlag sofort neu, ohne das Sprachmodell erneut zu fragen; Antworten zählen mehr als Stichwörter. Fragen lassen sich überspringen, Antworten per Klick zurücknehmen.
