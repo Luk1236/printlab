@@ -9,6 +9,7 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
   - Die Höhe ist aus der letzten Schicht vorbelegt und lässt sich korrigieren. Nachmessen lohnt sich: Bei verstopfter Düse zählt der Drucker weiter. Drucke von vor v2.9.0 kennen ihre letzte Schicht nicht, dort muss die Höhe gemessen werden.
   - Auf Wunsch kommen Löcher für Passstifte aus 1,75-mm-Filament dazu, samt Bohrschablone für das gedruckte Teil.
   - Nötig ist das Original als STL oder 3MF. PrintLab sucht es selbst und warnt, wenn es nicht zum Druck passt. Nacheinander gedruckte Teile („Nach Objekt“) werden nicht unterstützt.
+- **Sicherheitsupdate**: `es-toolkit` (Teil der Diagramme) auf 1.53.1 angehoben, wegen [GHSA-mc5p-3gj7-h877](https://github.com/advisories/GHSA-mc5p-3gj7-h877).
 
 ## v2.8.0 (22.12.2026) — Kleiner Spülturm
 
