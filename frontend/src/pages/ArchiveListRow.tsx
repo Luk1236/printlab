@@ -7,6 +7,7 @@ import {
   Image,
   Box,
   Printer,
+  Scissors,
   Upload,
   ExternalLink,
   CheckSquare,
@@ -47,6 +48,8 @@ import { verdictSourceKey } from '../utils/verdictSource';
 import { type ArchiveTFunction as TFunction, isSlicedFile, openInSlicerWithToken } from '../utils/archiveHelpers';
 import { Button } from '../components/Button';
 import { SliceModal } from '../components/SliceModal';
+import { RemainderModal } from '../components/RemainderModal';
+import { hasRemainder } from '../api/printRemainder';
 import { RunWithPipelineModal } from '../components/RunWithPipelineModal';
 import { PrintModal } from '../components/PrintModal';
 import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
@@ -110,6 +113,7 @@ export function ArchiveListRow({
   // Post-print outcome confirmation dialog (#1898)
   const [showConfirmOutcome, setShowConfirmOutcome] = useState(false);
   const [showSliceModal, setShowSliceModal] = useState(false);
+  const [showRemainder, setShowRemainder] = useState(false);
   const [showRunPipeline, setShowRunPipeline] = useState(false);
   const [showTimelapse, setShowTimelapse] = useState(false);
   const [showPrinterMedia, setShowPrinterMedia] = useState(false);
@@ -293,6 +297,7 @@ export function ArchiveListRow({
 
   const isGcodeFile = isSlicedFile(archive);
 
+  const canPrintRest = isGcodeFile && hasRemainder(archive.status) && Boolean(archive.file_path) && hasPermission('library:upload');
   const contextMenuItems: ContextMenuItem[] = [
     ...(isGcodeFile ? [
       {
@@ -308,6 +313,9 @@ export function ArchiveListRow({
               ? t('archives.permission.noReprint')
               : undefined,
       },
+      ...(canPrintRest
+        ? [{ label: t('remainder.title'), icon: <Scissors className="w-4 h-4" />, onClick: () => setShowRemainder(true) }]
+        : []),
       {
         label: t('archives.menu.openInBambuStudio'),
         icon: <ExternalLink className="w-4 h-4" />,
@@ -766,6 +774,17 @@ export function ArchiveListRow({
               <Play className="w-4 h-4" />
             </Button>
           )}
+          {canPrintRest && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowRemainder(true)}
+              title={t('remainder.title')}
+              aria-label={t('remainder.title')}
+            >
+              <Scissors className="w-4 h-4" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -892,6 +911,13 @@ export function ArchiveListRow({
       )}
 
       {/* Slice Modal */}
+      {showRemainder && (
+        <RemainderModal
+          archiveId={archive.id}
+          name={archive.print_name || archive.filename}
+          onClose={() => setShowRemainder(false)}
+        />
+      )}
       {showSliceModal && (
         <SliceModal
           source={{ kind: 'archive', id: archive.id, filename: archive.print_name || archive.filename || 'model' }}

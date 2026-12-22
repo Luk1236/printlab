@@ -93,13 +93,14 @@ def _has_model(path: Path) -> bool:
             if "3D/3dmodel.model" not in names:
                 return False
             # Stückweise lesen: das Modell kann sehr groß sein, gebraucht wird nur die Antwort auf „steht ein Netz drin“.
+            # Punkte stehen vor den Dreiecken; bei großen Netzen kommen diese erst nach der Lesegrenze.
             with zf.open("3D/3dmodel.model") as fh:
                 tail = b""
                 for _ in range(64):
                     chunk = fh.read(65536)
                     if not chunk:
                         return False
-                    if b"<triangle " in tail + chunk:
+                    if b"<vertex " in tail + chunk or b"<triangle " in tail + chunk:
                         return True
                     tail = chunk[-16:]
                 return False

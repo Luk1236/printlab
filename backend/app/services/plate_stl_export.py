@@ -77,8 +77,30 @@ def _plate_object_ids(zf: zipfile.ZipFile, plate_id: int) -> tuple[set[str] | No
     raise ValueError(f"Plate {plate_id} was not found in 3MF model_settings.config")
 
 
-def extract_plate_stl_bytes(threemf_bytes: bytes, plate_id: int) -> bytes:
-    """Extract all meshes placed on ``plate_id`` of a 3MF and export binary STL."""
+def _helper_part_ids(zf: zipfile.ZipFile) -> set[tuple[str, str]]:
+    """``(object id, part id)`` of modifiers, negative volumes and support blockers: they are never printed."""
+    if _MODEL_SETTINGS_PATH not in zf.namelist():
+        return set()
+
+    from lxml import etree
+
+    root = etree.fromstring(
+        read_member(zf, _MODEL_SETTINGS_PATH),
+        etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False),
+    )
+    return {
+        (obj.get("id") or "", part.get("id") or "")
+        for obj in root.iter("object")
+        for part in obj.iter("part")
+        if part.get("subtype", "normal_part") != "normal_part"
+    }
+
+
+def extract_plate_stl_bytes(threemf_bytes: bytes, plate_id: int, *, printed_only: bool = False) -> bytes:
+    """Extract all meshes placed on ``plate_id`` of a 3MF and export binary STL.
+
+    ``printed_only`` leaves out modifiers, negative volumes and support blockers.
+    """
     if plate_id < 1:
         raise ValueError(f"Invalid plate_id: {plate_id}")
 
@@ -94,6 +116,7 @@ def extract_plate_stl_bytes(threemf_bytes: bytes, plate_id: int) -> bytes:
         if not has_plates and plate_id != 1:
             raise ValueError(f"Single-layout 3MF does not have plate {plate_id}")
 
+        helpers = _helper_part_ids(zf) if printed_only else set()
         files: dict[str, dict[str, _Object3MF]] = {}
 
         def objects_in(path: str) -> dict[str, _Object3MF]:
@@ -119,6 +142,8 @@ def extract_plate_stl_bytes(threemf_bytes: bytes, plate_id: int) -> bytes:
                 placements[key].append(matrix)
                 count += 1
             for ref, child_id, child_matrix in obj.components:
+                if depth == 0 and (object_id, child_id) in helpers:
+                    continue
                 place(ref or path, child_id, matrix @ child_matrix, depth + 1, trail | {key})
 
         for ref, object_id, matrix in build:

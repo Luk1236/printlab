@@ -1642,8 +1642,12 @@ class ArchiveService:
         status: str,
         completed_at: datetime | None = None,
         failure_reason: str | None = None,
+        last_layer: int | None = None,
     ) -> bool:
-        """Update the status of an archive."""
+        """Update the status of an archive.
+
+        ``last_layer``: Schicht, an der ein nicht fertiger Druck zuletzt war („Rest drucken“ rechnet daraus die Höhe).
+        """
         archive = await self.get_archive(archive_id)
         if not archive:
             return False
@@ -1658,6 +1662,11 @@ class ArchiveService:
             archive.completed_at = completed_at
         if failure_reason:
             archive.failure_reason = failure_reason
+        extra = {key: value for key, value in (archive.extra_data or {}).items() if key != "last_layer"}
+        if last_layer and status != "completed":
+            extra["last_layer"] = last_layer
+        if extra != (archive.extra_data or {}):
+            archive.extra_data = extra
 
         await self.db.commit()
 

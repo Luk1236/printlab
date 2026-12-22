@@ -394,7 +394,7 @@ _BUILDERS = {
 
 def build_generator(generator: str, params: dict[str, Any]) -> Model:
     clean = clean_params(generator, params)
-    return _finish(_BUILDERS[generator](clean))
+    return finish(_BUILDERS[generator](clean))
 
 
 # --- Bauliste --------------------------------------------------------------------------------------------------------
@@ -470,7 +470,7 @@ def build_parts(parts: Any) -> Model:
     cuts = [_solid(p) for p in clean if p["op"] == "cut"]
     if cuts:
         solid -= m.Manifold.batch_boolean(cuts, m.OpType.Add)
-    return _finish(solid)
+    return finish(solid)
 
 
 def mesh_arrays(body) -> tuple[np.ndarray, np.ndarray]:
@@ -482,7 +482,7 @@ def mesh_arrays(body) -> tuple[np.ndarray, np.ndarray]:
     return vertices, faces[distinct]
 
 
-def _finish(body) -> Model:
+def finish(body) -> Model:
     """Auf die Platte stellen, mittig ausrichten, als binäre STL ausgeben."""
     if body.is_empty() or body.volume() < 0.5:
         raise ModelMakerError("empty")
@@ -492,17 +492,33 @@ def _finish(body) -> Model:
         raise ModelMakerError("size", f"{max(size):.0f} mm")
     body = body.translate((-(x0 + x1) / 2, -(y0 + y1) / 2, -z0))
     vertices, faces = mesh_arrays(body)
-    corners = vertices[faces]
-    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    lengths = np.linalg.norm(normals, axis=1, keepdims=True)
-    normals = np.divide(normals, lengths, out=np.zeros_like(normals), where=lengths > 0)
-    records = np.zeros(len(faces), dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
-    records["n"], records["v"] = normals, corners
-    stl = b"PrintLab Modell-Werkstatt".ljust(80, b" ") + struct.pack("<I", len(faces)) + records.tobytes()
     return Model(
-        stl=stl,
+        stl=stl_bytes(vertices[faces]),
         size=tuple(round(v, 1) for v in size),
         volume_cm3=round(body.volume() / 1000, 2),
         pieces=len(body.decompose()),
         triangles=len(faces),
     )
+
+
+def finish_triangles(corners: np.ndarray) -> Model:
+    """Wie :func:`finish` für ein Netz, das kein geschlossener Körper ist; ein Volumen gibt es dann nicht."""
+    if not len(corners):
+        raise ModelMakerError("empty")
+    low, high = corners.min(axis=(0, 1)), corners.max(axis=(0, 1))
+    if max(high - low) > MAX_MM * 1.5:
+        raise ModelMakerError("size", f"{max(high - low):.0f} mm")
+    corners = (corners - [*(low + high)[:2] / 2, low[2]]).astype("<f4")
+    return Model(stl_bytes(corners), tuple(round(float(v), 1) for v in high - low), 0.0, 1, len(corners))
+
+
+def stl_bytes(corners: np.ndarray) -> bytes:
+    """Dreiecke (n, 3, 3) als binäre STL."""
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    lengths = np.linalg.norm(normals, axis=1, keepdims=True)
+    normals = np.divide(normals, lengths, out=np.zeros_like(normals), where=lengths > 0)
+    records = np.zeros(len(corners), dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+    records["n"], records["v"] = normals, corners
+    # OrcaSlicer hält eine binäre STL für Text, wenn die ersten Bytes nach dem Kopf alle unter 128 liegen.
+    records["n"][:1][records["n"][:1] == 0] = -0.0
+    return b"PrintLab Modell-Werkstatt".ljust(80, b" ") + struct.pack("<I", len(corners)) + records.tobytes()

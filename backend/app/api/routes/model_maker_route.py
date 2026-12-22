@@ -126,6 +126,11 @@ async def build_model(
             model = await asyncio.to_thread(model_maker.build_parts, body.parts)
     except model_maker.ModelMakerError as exc:
         raise _error(exc) from exc
+    return remember(model)
+
+
+def remember(model: model_maker.Model) -> dict[str, Any]:
+    """Modell für Vorschau und Speichern bereithalten; auch für Teile, die woanders entstehen."""
     build_id = uuid.uuid4().hex
     _built[build_id] = model
     while len(_built) > _KEEP:
