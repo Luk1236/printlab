@@ -297,6 +297,7 @@ from backend.app.services.printer_telemetry_flow import (  # noqa: F401 — Name
     on_assignment_verified,
     on_bed_temp_update,
     on_drying_complete,
+    on_drying_cycle_end,
     on_layer_change,
     on_print_progress,
     on_tray_change,
