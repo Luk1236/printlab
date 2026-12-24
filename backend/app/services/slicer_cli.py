@@ -37,6 +37,28 @@ REJECTION_PREFIX = "Slicing failed with error from slicer: "
 # Pruefung der Einstellungen, unpassende Filamente, Bahnen im gesperrten Bereich.
 _REJECTION_CODES = frozenset({*range(-52, -49), *range(-69, -59), *range(-104, -100)})
 
+# Davon: Das Filament ist für die gewählte Druckplatte nicht erlaubt.
+_WRONG_PLATE_CODE = -61
+
+# So heißen diese Platten beim Slicer. Unbekannte Namen ersetzt er ohne Meldung durch „Cool Plate“: PETG bricht dann ab,
+# PLA bekommt ein zu kaltes Bett.
+_SLICER_BED_NAMES = {
+    "smooth pei plate": "High Temp Plate",
+    "cool plate (supertack)": "Supertack Plate",
+    "bambu cool plate supertack": "Supertack Plate",
+    "pei plate": "Textured PEI Plate",
+    "pc plate": "Cool Plate",
+}
+
+# Platte -> Betttemperatur im Filamentprofil (0 = nicht erlaubt), in der Reihenfolge der automatischen Wahl.
+_PLATE_TEMPERATURES = {
+    "Textured PEI Plate": "textured_plate_temp",
+    "High Temp Plate": "hot_plate_temp",
+    "Engineering Plate": "eng_plate_temp",
+    "Cool Plate": "cool_plate_temp",
+    "Supertack Plate": "supertack_plate_temp",
+}
+
 # Von PrintLab angebotene Prozessprofile, die OrcaSlicer unter diesem Namen nicht kennt:
 # Name -> (echtes BBL-Profil als Basis, zugesagte Werte). Ohne diese Zuordnung landete jedes davon
 # stillschweigend auf dem 0,20-mm-Standardprofil.
@@ -395,6 +417,11 @@ def sanitize_process_profile_dict(p: dict) -> dict:
                     p[k] = "0"
             except (ValueError, TypeError):
                 p[k] = "0"
+
+    # 3. Druckplatte unter dem Namen, den der Slicer kennt
+    bed = p.get("curr_bed_type")
+    if isinstance(bed, str):
+        p["curr_bed_type"] = _SLICER_BED_NAMES.get(bed.strip().lower(), bed)
 
     return p
 
@@ -777,7 +804,31 @@ def _base_profile(category: str, own: dict[str, Any], default_json: str, require
     return json.loads(default_json)
 
 
-def _cli_failure(result: subprocess.CompletedProcess, out_dir: Path) -> SlicerCliError:
+def _wrong_plate_reason(bed: str, filament_metas: list[dict[str, Any]]) -> str:
+    """Sagt, welches Material nicht auf die Platte darf und welche Platten gehen. Leer, wenn die Profile es nicht hergeben."""
+    key = _PLATE_TEMPERATURES.get(bed)
+    blocked = [meta for meta in filament_metas if key and not _temp_positive(meta, key)]
+    if not blocked:
+        return ""
+    materials = ", ".join(dict.fromkeys(_first_str_value(m.get("filament_type")) or "Das Filament" for m in blocked))
+    fitting = [
+        "High Temp Plate / Smooth PEI Plate" if name == "High Temp Plate" else name
+        for name, temp in _PLATE_TEMPERATURES.items()
+        if all(temp in meta and _temp_positive(meta, temp) for meta in filament_metas)
+    ]
+    advice = f" Es passen: {', '.join(fitting)}." if fitting else ""
+    return (
+        f"{materials} ist auf der Druckplatte „{bed}“ nicht erlaubt. "
+        f"Bitte beim Slicen unter „Druckbett“ die Platte wählen, die im Drucker liegt.{advice}"
+    )
+
+
+def _cli_failure(
+    result: subprocess.CompletedProcess,
+    out_dir: Path,
+    bed: str = "",
+    filament_metas: list[dict[str, Any]] | None = None,
+) -> SlicerCliError:
     """Macht aus einem gescheiterten Slicer-Lauf eine Fehlermeldung mit dem eigentlichen Grund."""
     output = (result.stderr or result.stdout or "").strip()
     if "WebKitGTK" in output or "libwebkit2gtk" in output:
@@ -803,6 +854,8 @@ def _cli_failure(result: subprocess.CompletedProcess, out_dir: Path) -> SlicerCl
     if code == -50 and (not reason or "run found error" in reason):
         # OrcaSlicer nennt hier keinen Grund: Kein Objekt liegt vollstaendig im Bauraum.
         reason = "Das Modell passt nicht auf die Druckplatte: Es ist zu groß oder liegt außerhalb."
+    if code == _WRONG_PLATE_CODE:
+        reason = _wrong_plate_reason(bed, filament_metas or []) or reason
     if code in _REJECTION_CODES and reason:
         return SlicerRejectedError(reason)
     return SlicerCliError(f"Slicen fehlgeschlagen (Returncode {result.returncode}): {reason or 'keine Ausgabe'}")
@@ -878,12 +931,7 @@ def _pick_supported_bed_type(filament_metas: list[dict[str, Any]]) -> str | None
     """Waehlt eine passende Druckplatte, wenn kein ``curr_bed_type`` gesetzt wurde."""
     if not filament_metas:
         return None
-    plate_candidates = (
-        ("Textured PEI Plate", "textured_plate_temp"),
-        ("High Temp Plate", "hot_plate_temp"),
-        ("Engineering Plate", "eng_plate_temp"),
-        ("Cool Plate", "cool_plate_temp"),
-    )
+    plate_candidates = tuple(_PLATE_TEMPERATURES.items())
     has_plate_info = any(
         key in meta and meta.get(key) is not None for meta in filament_metas for _, key in plate_candidates
     )
@@ -1209,13 +1257,18 @@ def slice_file(
         # Kein stiller Wiederholversuch ohne die gewaehlten Profile: Das entscheidet der Aufrufer
         # (``_run_slicer_with_fallback``) und zeigt es dem Nutzer an.
         failure: SlicerCliError | None = None
+        used_bed = _first_str_value((resolved_process_meta or {}).get("curr_bed_type"))
 
         # Retry Stufe 2: Falls mit spezifischer Platte fehlgeschlagen -> mit allen Platten (--slice 0) probieren
         has_gcodes = bool(list(tmp_path.glob("plate_*.gcode")))
         if (result.returncode != 0 or not has_gcodes) and plate is not None and plate > 0:
             logger.warning("[PC-Slicer] --slice %s fehlgeschlagen; wiederhole mit allen Platten (--slice 0).", plate)
             # Eine fehlende Platte meldet OrcaSlicer als Erfolg ohne G-Code; das klaert erst der zweite Lauf.
-            failure = _cli_failure(result, tmp_path.resolve()) if result.returncode != 0 else None
+            failure = (
+                _cli_failure(result, tmp_path.resolve(), used_bed, resolved_filament_metas)
+                if result.returncode != 0
+                else None
+            )
             cmd = build_command(
                 program,
                 copy,
@@ -1288,7 +1341,7 @@ def slice_file(
                     filament_metas=resolved_filament_metas,
                 )
             else:
-                raise failure or _cli_failure(result, tmp_path.resolve())
+                raise failure or _cli_failure(result, tmp_path.resolve(), used_bed, resolved_filament_metas)
         else:
             seconds, grams = _read_slice_info(output)
 

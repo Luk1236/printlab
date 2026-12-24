@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.core.config import settings
-from backend.app.services.plate_type import normalize_bed_type
+from backend.app.services.plate_type import normalize_bed_type, plates_differ
 
 logger = logging.getLogger(__name__)
 
@@ -352,7 +352,7 @@ def _best(
             continue
         if entry.get("printer_model") and entry["printer_model"] != printer:
             continue
-        if entry.get("bed_type") and entry["bed_type"] != bed:
+        if entry.get("bed_type") and (not bed or plates_differ(entry["bed_type"], bed)):
             continue
         rank = (bool(entry.get("filament")), bool(entry.get("printer_model")), bool(entry.get("bed_type")))
         if best is None or rank > best[0]:

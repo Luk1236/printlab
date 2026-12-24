@@ -63,11 +63,22 @@ export function normalizeBedType(bedType: string | null | undefined): string | n
   return BED_TYPE_OPTIONS.find((option) => option.value.toLowerCase() === key)?.value ?? CANONICAL[key] ?? null;
 }
 
+// So heißen diese Platten beim Slicer (gleich wie services/slicer_cli.py). Unbekannte Namen behandelt er als "Cool Plate".
+const SLICER_NAMES: Record<string, string> = {
+  'Smooth PEI Plate': 'High Temp Plate',
+  'Cool Plate (SuperTack)': 'Supertack Plate',
+};
+
+export function slicerBedType(bedType: string): string {
+  const known = normalizeBedType(bedType) ?? bedType;
+  return SLICER_NAMES[known] ?? known;
+}
+
 /** Nur wahr, wenn beide Platten bekannt und verschieden sind. */
 export function platesDiffer(a: string | null | undefined, b: string | null | undefined): boolean {
   const left = normalizeBedType(a);
   const right = normalizeBedType(b);
-  return left !== null && right !== null && left !== right;
+  return left !== null && right !== null && slicerBedType(left) !== slicerBedType(right);
 }
 
 export function bedTypeLabel(bedType: string | null | undefined, t: TFunction): string {
