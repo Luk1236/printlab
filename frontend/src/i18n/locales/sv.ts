@@ -3894,6 +3894,10 @@ errors: {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: 'Ignorera och fortsätt skriva ut',
+    ignoreConfirm: 'PrintLab låter utskriften fortsätta trots felet. Om det finns kvar pausar skrivaren igen eller så misslyckas utskriften.',
+    dismissFault: 'Stäng meddelandet',
+    cannotIgnore: 'Det här felet kan inte ignoreras. Åtgärda det på skrivaren eller stoppa utskriften.',
     title: 'Fel - {{name}}',
     noErrors: 'Inga fel',
     viewOnWiki: 'Visa på Bambu Lab Wiki',
@@ -9051,7 +9055,6 @@ errors: {
     maxPerPrint: 'Max per utskrift',
   },
   plateMismatch: {
-    toast: '{{printer}}: byggplattan passar inte filen',
     toastAction: 'Slica om för den här plattan',
     banner: 'Fel byggplatta: utskriften slicades för en annan.',
     title: 'Fel platta i {{printer}}',

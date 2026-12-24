@@ -23,7 +23,7 @@ import { parseUTCDate } from '../utils/date';
 import { Button } from './Button';
 import { BugReportBubble } from './BugReportBubble';
 import { CommandPalette } from './CommandPalette';
-import { PlateMismatchWatcher } from './plate/PlateMismatchWatcher';
+import { FaultWatcher } from './FaultWatcher';
 import { HardwareScannerModal } from './HardwareScannerModal';
 import { MobileBottomNav } from './MobileBottomNav';
 import { SwUpdateBanner } from './SwUpdateBanner';
@@ -1496,7 +1496,7 @@ export function Layout() {
       />}
       {/* Am Wurzelknoten wie der Fehlerbericht: eigene Palette über allen Seiten, Strg+K/⌘K öffnet sie. */}
       <CommandPalette />
-      <PlateMismatchWatcher />
+      <FaultWatcher />
       <HardwareScannerModal />
       <MobileBottomNav onOpenMenu={() => setMobileDrawerOpen(true)} />
     </div>

@@ -1186,7 +1186,7 @@ class BambuMqttStatusReportMixin:
         if "hms" in data:
             hms_list = data["hms"]
             logger.debug("[%s] HMS data received: %s", self.serial_number, hms_list)
-            self.state.hms_errors = []
+            hms_faults: list[HMSError] = []
             verify_failed = False
             if isinstance(hms_list, list):
                 for hms in hms_list:
@@ -1235,7 +1235,7 @@ class BambuMqttStatusReportMixin:
                         actions = get_actions_for_error_code(self.serial_number[:3], full_code)
                         if not actions:
                             actions = get_actions_for_error_code(self.serial_number[:3], short_code.replace("_", ""))
-                        self.state.hms_errors.append(
+                        hms_faults.append(
                             HMSError(
                                 code=f"0x{code:x}" if code else "0x0",
                                 attr=attr,
@@ -1249,6 +1249,7 @@ class BambuMqttStatusReportMixin:
                                 description=describe_fault(full_code, self.serial_number[:3]),
                             )
                         )
+            self._hms_faults = hms_faults
             self._apply_mqtt_verify_state(verify_failed)
 
         # Parse print_error - this is a different error format than HMS
@@ -1258,6 +1259,7 @@ class BambuMqttStatusReportMixin:
         # Format on printer screen: [0500-8061] -> short code: 0500_8061
         if "print_error" in data:
             print_error = data["print_error"]
+            self._print_error_faults = []
             if print_error and print_error != 0:
                 # Extract components: MMMMEEEE -> MMMM_EEEE
                 module = (print_error >> 16) & 0xFFFF  # High 16 bits (e.g., 0x0500)
@@ -1286,7 +1288,7 @@ class BambuMqttStatusReportMixin:
                     else:
                         # Only add if not already in HMS errors (avoid duplicates)
                         existing_short_codes = set()
-                        for e in self.state.hms_errors:
+                        for e in self._hms_faults:
                             # Extract short code from existing errors
                             e_module = (e.attr >> 16) & 0xFFFF
                             e_error = int(e.code.replace("0x", ""), 16) if e.code else 0
@@ -1311,7 +1313,7 @@ class BambuMqttStatusReportMixin:
                                 actions,
                                 job_id,
                             )
-                            self.state.hms_errors.append(
+                            self._print_error_faults.append(
                                 HMSError(
                                     code=f"0x{error:x}",
                                     attr=print_error,  # Store full value for display
@@ -1327,6 +1329,11 @@ class BambuMqttStatusReportMixin:
                                     description=describe_fault(f"{print_error:08X}", self.serial_number[:3]),
                                 )
                             )
+
+        # Der Drucker schickt oft nur geänderte Felder. Eine Meldung, die nur `hms` enthält, darf deshalb den
+        # `print_error` nicht löschen und umgekehrt: jede Quelle ersetzt nur ihre eigenen Störungen.
+        if "hms" in data or "print_error" in data:
+            self.state.hms_errors = [*self._hms_faults, *self._print_error_faults]
 
         # Parse home_flag first so SD-card detection below can prefer it.
         # Bit 8 = HAS_SDCARD_NORMAL, bit 9 = HAS_SDCARD_ABNORMAL, bit 11 = store-to-SD,

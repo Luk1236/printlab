@@ -3834,6 +3834,10 @@ export default {
 
   // HMS Hataları modali
   hmsErrors: {
+    ignoreContinue: 'Yoksay ve baskıya devam et',
+    ignoreConfirm: 'PrintLab hataya rağmen baskıya devam eder. Hata sürüyorsa yazıcı yeniden duraklar veya baskı başarısız olur.',
+    dismissFault: 'Mesajı kapat',
+    cannotIgnore: 'Bu hata yoksayılamaz. Yazıcıda giderin veya baskıyı durdurun.',
     title: 'Hatalar - {{name}}',
     noErrors: 'Hata yok',
     viewOnWiki: 'Bambu Lab Wiki\'de görüntüle',
@@ -8894,7 +8898,6 @@ export default {
     maxPerPrint: 'Baskı başına en fazla',
   },
   plateMismatch: {
-    toast: '{{printer}}: baskı plakası dosyayla uyuşmuyor',
     toastAction: 'Bu plaka için yeniden dilimle',
     banner: 'Yanlış baskı plakası: baskı başka bir plaka için dilimlendi.',
     title: '{{printer}} içinde yanlış plaka',

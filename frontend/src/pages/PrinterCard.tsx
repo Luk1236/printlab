@@ -34,6 +34,7 @@ import { FileManagerModal } from '../components/FileManagerModal';
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { MQTTDebugModal } from '../components/MQTTDebugModal';
 import { HMSErrorModal, filterKnownHMSErrors, isSevereHMSError } from '../components/HMSErrorModal';
+import { faultNeedsAttention } from '../utils/faultRules';
 import { AiDetectionModal } from '../components/AiDetectionModal';
 import { aiDetectionClass } from '../utils/aiDetection';
 import { PrinterQueueWidget } from '../components/PrinterQueueWidget';
@@ -2106,7 +2107,7 @@ export function PrinterCard({
               )}
               {/* HMS Status Indicator */}
               {status?.connected && (() => {
-                const knownErrors = status.hms_errors ? filterKnownHMSErrors(status.hms_errors) : [];
+                const knownErrors = (status.hms_errors ?? []).filter((error) => faultNeedsAttention(error, status.state));
                 return (
                   <button
                     onClick={() => setShowHMSModal(true)}
@@ -4363,6 +4364,7 @@ export function PrinterCard({
           onClose={() => setShowHMSModal(false)}
           printerId={printer.id}
           hasPermission={hasPermission}
+          state={status?.state}
           runoutGuidance={runoutGuidance}
         />
       )}

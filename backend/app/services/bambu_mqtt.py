@@ -180,6 +180,9 @@ class BambuMQTTClient(
         self.model = model
         # Last value logged by _debug_on_change(), keyed by log site. See there.
         self._debug_last: dict[str, object] = {}
+        # Störungen je Quelle (`hms`-Liste und `print_error`); state.hms_errors ist beides zusammen.
+        self._hms_faults: list = []
+        self._print_error_faults: list = []
         self.on_state_change = on_state_change
         self.on_print_start = on_print_start
         self.on_print_complete = on_print_complete

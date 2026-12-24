@@ -3862,6 +3862,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: 'Negeren en verder printen',
+    ignoreConfirm: 'PrintLab laat de print doorgaan ondanks de storing. Is die er nog, dan pauzeert de printer opnieuw of mislukt de print.',
+    dismissFault: 'Melding sluiten',
+    cannotIgnore: 'Deze storing kan niet worden genegeerd. Verhelp hem bij de printer of stop de print.',
     title: 'Fouten - {{name}}',
     noErrors: 'Geen fouten',
     viewOnWiki: 'Bekijken op Bambu Lab Wiki',
@@ -9020,7 +9024,6 @@ export default {
     maxPerPrint: 'Maximaal per print',
   },
   plateMismatch: {
-    toast: '{{printer}}: de printplaat past niet bij het bestand',
     toastAction: 'Opnieuw slicen voor deze plaat',
     banner: 'Verkeerde printplaat: de print is voor een andere gesliced.',
     title: 'Verkeerde plaat in {{printer}}',

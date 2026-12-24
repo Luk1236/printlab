@@ -8,7 +8,6 @@ import { render as renderApp } from '../../utils';
 import { api, type HMSError, type Printer } from '../../../api/client';
 import { PlateMismatchDialog } from '../../../components/plate/PlateMismatchDialog';
 import { PlateMatchNotice } from '../../../components/plate/PlateMatchNotice';
-import { PlateMismatchWatcher } from '../../../components/plate/PlateMismatchWatcher';
 import { LoadedPlateHint } from '../../../components/plate/LoadedPlateHint';
 import { isPlateMismatch } from '../../../components/plate/plateFault';
 import { SliceJobTrackerProvider } from '../../../contexts/SliceJobTrackerContext';
@@ -158,33 +157,6 @@ describe('PlateMatchNotice', () => {
     await user.click(screen.getByRole('button', { name: 'Re-slice for Cool Plate' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(load).toHaveBeenCalledWith(3, { libraryFileId: 8 });
-  });
-});
-
-describe('PlateMismatchWatcher', () => {
-  it('reports a wrong plate once and again after it was cleared', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(api, 'getPlateReslice').mockResolvedValue(direct);
-    let client!: QueryClient;
-    const Grab = () => {
-      client = useQueryClient();
-      return null;
-    };
-    render(<><Grab /><PlateMismatchWatcher /></>);
-    const push = (errors: HMSError[], connected = true) =>
-      act(async () => {
-        client.setQueryData(['printerStatus', 3], { id: 3, name: 'P2S', connected, hms_errors: errors });
-      });
-    const text = 'P2S: the build plate does not match the file';
-    await push([mismatch]);
-    await push([mismatch]);
-    expect(await screen.findAllByText(text)).toHaveLength(1);
-    await push([], false);
-    await push([mismatch]);
-    expect(screen.getAllByText(text)).toHaveLength(1);
-
-    await user.click(screen.getByRole('button', { name: 'Re-slice for this plate' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Wrong plate in P2S');
   });
 });
 

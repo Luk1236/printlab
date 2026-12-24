@@ -52,6 +52,20 @@ class BambuMqttCommandsMixin:
 
         command = {"print": {"command": "clean_print_error", "sequence_id": "0"}}
         self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        # Wie Bambu Studio auch das offene Fenster am Druckerbildschirm schließen.
+        for fault in self._print_error_faults:
+            close = {
+                "command": "uiop",
+                "sequence_id": "0",
+                "name": "print_error",
+                "action": "close",
+                "source": 1,
+                "type": "dialog",
+                "err": fault.full_code,
+            }
+            self._client.publish(self.topic_publish, json.dumps({"system": close}), qos=1)
+        self._hms_faults = []
+        self._print_error_faults = []
         self.state.hms_errors = []
         logger.info("[%s] Sent clear HMS errors command", self.serial_number)
         return True

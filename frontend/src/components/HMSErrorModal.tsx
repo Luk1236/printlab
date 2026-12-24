@@ -8,6 +8,8 @@ import type { HMSError, Permission } from '../api/client';
 import { api } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
 import { useFaultTexts } from '../hooks/useFaultTexts';
+import { CLOSE_ONLY, faultChoices, faultCounts, faultNeedsAttention } from '../utils/faultRules';
+import { ConfirmModal } from './ConfirmModal';
 import { LazyPlateMismatchDialog } from './plate/LazyPlateMismatchDialog';
 import { isPlateMismatch } from './plate/plateFault';
 
@@ -17,6 +19,8 @@ interface HMSErrorModalProps {
   onClose: () => void;
   printerId: number;
   hasPermission: (permission: Permission) => boolean;
+  // gcode_state des Druckers. Ohne ihn erscheinen nur die Knöpfe aus Bambus Katalog.
+  state?: string | null;
   // Runout guidance for a PAUSED print (#2587). When set, AMS-runout errors are
   // re-described to name the physical slot the firmware now expects, instead of
   // the generic "insert into the same slot" text (wrong under AMS Filament Backup).
@@ -84,15 +88,6 @@ function getDisplayCode(error: HMSError): string {
   return getShortCode(error.attr, codeNum).replace('_', '-');
 }
 
-// Same rule as the backend's _hms_fault_counts, which decides notifications and
-// the MQTT relay.
-function counts(error: HMSError): boolean {
-  if (!(error.severity >= 1)) return false;
-  if ((error.actions?.length ?? 0) > 0) return true;
-  const isHmsNotice = error.full_code?.length === 16 && error.severity === 3;
-  return !!error.description && !isHmsNotice;
-}
-
 // The faults that count: the printer card's badge and pip, the camera wall,
 // the bulk toolbar's problem state. A fault counts if it offers firmware
 // actions — an uncatalogued but actionable fault such as H2C 0500_809C must
@@ -106,21 +101,21 @@ function counts(error: HMSError): boolean {
 // print. A print_error prompt at the same level (0xCxxx) still counts, as it
 // always has (#2728).
 export function filterKnownHMSErrors(errors: HMSError[]): HMSError[] {
-  return errors.filter(counts);
+  return errors.filter(faultCounts);
 }
 
 // The faults the printer reported that don't count. The modal still lists them,
 // collapsed and with whatever text Bambu has for them, so a fault the printer
 // is holding is never invisible (#2728).
 export function filterUncountedHMSErrors(errors: HMSError[]): HMSError[] {
-  return errors.filter((error) => !counts(error));
+  return errors.filter((error) => !faultCounts(error));
 }
 
 function getHMSHomeUrl(): string {
   return `https://wiki.bambulab.com/en/hms/home`;
 }
 
-export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPermission, runoutGuidance }: HMSErrorModalProps) {
+export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPermission, state, runoutGuidance }: HMSErrorModalProps) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -138,19 +133,20 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
 
   // The faults that count, exactly as the badge counts them, then the ones the
   // printer reported that don't, listed collapsed underneath.
-  const knownErrors = filterKnownHMSErrors(errors);
-  const uncountedErrors = filterUncountedHMSErrors(errors);
+  const knownErrors = errors.filter((error) => faultNeedsAttention(error, state));
+  const uncountedErrors = errors.filter((error) => !faultNeedsAttention(error, state));
   const faultText = useFaultTexts(printerId, errors);
   const [resliceOpen, setResliceOpen] = useState(false);
+  const [confirming, setConfirming] = useState<{ kind: 'ignore' | 'stop'; code: string; jobId: string | null } | null>(null);
 
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !resliceOpen) onClose();
+      if (e.key === 'Escape' && !resliceOpen && !confirming) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, resliceOpen]);
+  }, [onClose, resliceOpen, confirming]);
 
   // printerStatusMutation with optimistic update
   const activateActionMutation = useMutation({
@@ -236,6 +232,9 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                 }
                 const hmsHomeUrl = getHMSHomeUrl();
                 const displayCode = getDisplayCode(error);
+                const choices = faultChoices(error, errors, state);
+                const faultCode = error.full_code || shortCode.replace('_', '');
+                const controlsDisabled = !hasPermission('printers:control') || activateActionMutation.isPending;
 
                 return (
                   <div
@@ -251,7 +250,7 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                             {t(labelKey)}
                           </span>
                         </div>
-                        <p className="text-sm text-bambu-gray mb-2">{description}</p>
+                        <p className="text-sm text-white mb-2">{description}</p>
                         {remedy && <p className="text-sm text-bambu-gray mb-2">{remedy}</p>}
                         {isPlateMismatch(error) && (
                           <button
@@ -262,18 +261,26 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                             {t('plateMismatch.toastAction')}
                           </button>
                         )}
-                        {error.actions && error.actions.length > 0 && (
+                        {choices.catalogue.length > 0 && (
                           <div className="flex flex-wrap gap-2 my-2">
-                            {error.actions.map((action) => {
+                            {choices.catalogue.map((action) => {
                               const pendingVars = activateActionMutation.variables;
                               const isThisPending =
                                 activateActionMutation.isPending
                                 && pendingVars?.action === action
-                                && pendingVars?.print_error === (error.full_code || shortCode.replace('_', ''));
+                                && pendingVars?.print_error === faultCode;
                               return (
                                 <button
                                   key={action}
                                   onClick={() => {
+                                    if (CLOSE_ONLY.has(action)) {
+                                      onClose();
+                                      return;
+                                    }
+                                    if (action === 'STOP_PRINTING') {
+                                      setConfirming({ kind: 'stop', code: faultCode, jobId: error.job_id ?? null });
+                                      return;
+                                    }
                                     // full_code is the firmware-matching key (16
                                     // chars for hms[]-array faults, 8 chars for
                                     // print_error). Fall back to the 8-char
@@ -281,7 +288,7 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                                     // populated it. See #1830.
                                     activateActionMutation.mutate({
                                       action,
-                                      print_error: error.full_code || shortCode.replace('_', ''),
+                                      print_error: faultCode,
                                       job_id: error.job_id ?? null,
                                     });
                                   }}
@@ -292,7 +299,7 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                                   // the action buttons read as inert badges.
                                   // White-on-tint reads as a clear affordance
                                   // against any severity-coloured container.
-                                  disabled={!hasPermission('printers:control') || activateActionMutation.isPending}
+                                  disabled={controlsDisabled}
                                   className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg bg-white/10 hover:bg-white/20 active:bg-white/30 text-white border border-white/20 hover:border-white/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
                                 >
                                   {isThisPending && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -301,6 +308,43 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
                               );
                             })}
                           </div>
+                        )}
+                        {(choices.ignore || choices.stop || choices.dismiss) && (
+                          <div className="my-2 flex flex-wrap gap-2">
+                            {choices.ignore && (
+                              <button
+                                type="button"
+                                disabled={controlsDisabled}
+                                onClick={() => setConfirming({ kind: 'ignore', code: faultCode, jobId: error.job_id ?? null })}
+                                className="rounded-lg bg-bambu-green px-3 py-1.5 text-sm font-medium text-white hover:bg-bambu-green-light disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {t('hmsErrors.ignoreContinue')}
+                              </button>
+                            )}
+                            {choices.stop && (
+                              <button
+                                type="button"
+                                disabled={controlsDisabled}
+                                onClick={() => setConfirming({ kind: 'stop', code: faultCode, jobId: error.job_id ?? null })}
+                                className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {t('hmsErrors.actions.STOP_PRINTING')}
+                              </button>
+                            )}
+                            {choices.dismiss && (
+                              <button
+                                type="button"
+                                disabled={controlsDisabled}
+                                onClick={() => activateActionMutation.mutate({ action: 'DBL_CHECK_OK', print_error: faultCode, job_id: error.job_id ?? null })}
+                                className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm font-medium text-white hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {t('hmsErrors.dismissFault')}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {choices.blocked && state === 'PAUSE' && (
+                          <p className="mb-2 text-xs text-bambu-gray">{t('hmsErrors.cannotIgnore')}</p>
                         )}
                         <a
                           href={hmsHomeUrl}
@@ -360,6 +404,29 @@ export function HMSErrorModal({ printerName, errors, onClose, printerId, hasPerm
           )}
         </div>
       </div>
+      {confirming && (
+        <ConfirmModal
+          title={t(confirming.kind === 'ignore' ? 'hmsErrors.ignoreContinue' : 'hmsErrors.actions.STOP_PRINTING')}
+          message={
+            confirming.kind === 'ignore'
+              ? t('hmsErrors.ignoreConfirm')
+              : t('printers.confirm.stopMessage', { name: printerName })
+          }
+          confirmText={t(confirming.kind === 'ignore' ? 'hmsErrors.ignoreContinue' : 'hmsErrors.actions.STOP_PRINTING')}
+          variant={confirming.kind === 'ignore' ? 'warning' : 'danger'}
+          cancelText={t('common.back')}
+          overlayZIndex="z-[110]"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            activateActionMutation.mutate({
+              action: confirming.kind === 'ignore' ? 'RESUME_PRINTING' : 'STOP_PRINTING',
+              print_error: confirming.code,
+              job_id: confirming.jobId,
+            });
+            setConfirming(null);
+          }}
+        />
+      )}
       {resliceOpen && (
         <LazyPlateMismatchDialog printerId={printerId} printerName={printerName} onClose={() => setResliceOpen(false)} />
       )}
