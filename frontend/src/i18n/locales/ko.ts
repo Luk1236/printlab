@@ -3679,6 +3679,10 @@ export default {
     loadFailed: '데이터 로드 실패'
   },
   hmsErrors: {
+    ignoreContinue: '무시하고 계속 인쇄',
+    ignoreConfirm: '오류가 있어도 인쇄를 계속합니다. 원인이 남아 있으면 프린터가 다시 멈추거나 인쇄가 실패합니다.',
+    dismissFault: '메시지 닫기',
+    cannotIgnore: '이 오류는 무시할 수 없습니다. 프린터에서 해결하거나 인쇄를 중지하세요.',
     title: '오류 - {{name}}',
     noErrors: '오류 없음',
     viewOnWiki: 'Bambu Lab 위키에서 보기',
@@ -8588,7 +8592,6 @@ export default {
     maxPerPrint: '인쇄당 최대',
   },
   plateMismatch: {
-    toast: '{{printer}}: 빌드 플레이트가 파일과 맞지 않습니다',
     toastAction: '이 플레이트용으로 다시 슬라이스',
     banner: '잘못된 빌드 플레이트: 이 출력은 다른 플레이트용으로 슬라이스되었습니다.',
     title: '{{printer}}의 플레이트가 다릅니다',

@@ -3859,6 +3859,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: 'Ігнорувати й продовжити друк',
+    ignoreConfirm: 'PrintLab продовжить друк попри помилку. Якщо причину не усунено, принтер знову зупиниться або друк не вдасться.',
+    dismissFault: 'Закрити повідомлення',
+    cannotIgnore: 'Цю помилку не можна ігнорувати. Усуньте її на принтері або зупиніть друк.',
     title: "Помилки - {{name}}",
     noErrors: "Помилок немає",
     viewOnWiki: "Переглянути на Bambu Lab Wiki",
@@ -9010,7 +9014,6 @@ export default {
     maxPerPrint: 'Максимум на друк',
   },
   plateMismatch: {
-    toast: '{{printer}}: пластина не підходить до файлу',
     toastAction: 'Нарізати знову для цієї пластини',
     banner: 'Не та пластина: друк нарізано для іншої.',
     title: 'Не та пластина в {{printer}}',

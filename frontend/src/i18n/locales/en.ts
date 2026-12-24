@@ -3862,6 +3862,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: 'Ignore and keep printing',
+    ignoreConfirm: 'PrintLab lets the print continue despite the fault. If it is still there, the printer pauses again or the print fails.',
+    dismissFault: 'Close message',
+    cannotIgnore: 'This fault cannot be ignored. Fix it at the printer or stop the print.',
     title: 'Errors - {{name}}',
     noErrors: 'No errors',
     viewOnWiki: 'View on Bambu Lab Wiki',
@@ -9021,7 +9025,6 @@ export default {
     maxPerPrint: 'Max per print',
   },
   plateMismatch: {
-    toast: '{{printer}}: the build plate does not match the file',
     toastAction: 'Re-slice for this plate',
     banner: 'Wrong build plate: the print was sliced for another one.',
     title: 'Wrong plate in {{printer}}',

@@ -3834,6 +3834,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: 'Ignorar y seguir imprimiendo',
+    ignoreConfirm: 'PrintLab continúa la impresión a pesar del fallo. Si persiste, la impresora se detendrá de nuevo o la impresión fallará.',
+    dismissFault: 'Cerrar mensaje',
+    cannotIgnore: 'Este fallo no se puede ignorar. Corríjalo en la impresora o detenga la impresión.',
     title: 'Errores - {{name}}',
     noErrors: 'No hay errores',
     viewOnWiki: 'Ver en la wiki de Bambu Lab',
@@ -8977,7 +8981,6 @@ export default {
     maxPerPrint: 'Máximo por impresión',
   },
   plateMismatch: {
-    toast: '{{printer}}: la placa no coincide con el archivo',
     toastAction: 'Laminar de nuevo para esta placa',
     banner: 'Placa equivocada: la impresión se laminó para otra.',
     title: 'Placa equivocada en {{printer}}',

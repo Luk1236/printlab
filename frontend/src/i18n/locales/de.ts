@@ -3832,6 +3832,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: 'Ignorieren und weiterdrucken',
+    ignoreConfirm: 'PrintLab lässt den Druck trotz der Störung weiterlaufen. Besteht sie noch, hält der Drucker wieder an, oder der Druck misslingt.',
+    dismissFault: 'Meldung schließen',
+    cannotIgnore: 'Diese Störung lässt sich nicht ignorieren. Behebe sie am Drucker oder brich den Druck ab.',
     title: 'Fehler - {{name}}',
     noErrors: 'Keine Fehler',
     viewOnWiki: 'Im Bambu Lab Wiki ansehen',
@@ -8970,7 +8974,6 @@ export default {
     maxPerPrint: 'Höchstens je Druck',
   },
   plateMismatch: {
-    toast: '{{printer}}: Die Druckplatte passt nicht zur Datei',
     toastAction: 'Für diese Platte neu slicen',
     banner: 'Falsche Druckplatte: Der Druck wurde für eine andere geslicet.',
     title: 'Falsche Platte in {{printer}}',

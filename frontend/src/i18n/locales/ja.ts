@@ -3831,6 +3831,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: '無視して印刷を続ける',
+    ignoreConfirm: 'エラーがあっても印刷を続けます。原因が残っている場合、プリンターは再び一時停止するか、印刷に失敗します。',
+    dismissFault: 'メッセージを閉じる',
+    cannotIgnore: 'このエラーは無視できません。プリンターで解決するか、印刷を停止してください。',
     title: 'エラー - {{name}}',
     noErrors: 'エラーなし',
     viewOnWiki: 'Bambu Lab Wikiで表示',
@@ -8967,7 +8971,6 @@ export default {
     maxPerPrint: '印刷ごとの上限',
   },
   plateMismatch: {
-    toast: '{{printer}}：ビルドプレートがファイルと一致しません',
     toastAction: 'このプレート用に再スライス',
     banner: 'ビルドプレートが違います。この印刷は別のプレート用にスライスされています。',
     title: '{{printer}} のプレートが違います',

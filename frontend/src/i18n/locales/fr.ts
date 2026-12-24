@@ -3819,6 +3819,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: 'Ignorer et continuer l’impression',
+    ignoreConfirm: 'PrintLab poursuit l’impression malgré le défaut. S’il persiste, l’imprimante s’arrêtera de nouveau ou l’impression échouera.',
+    dismissFault: 'Fermer le message',
+    cannotIgnore: 'Ce défaut ne peut pas être ignoré. Corrigez-le sur l’imprimante ou arrêtez l’impression.',
     title: 'Erreurs - {{name}}',
     noErrors: 'Aucune erreur',
     viewOnWiki: 'Voir sur le Wiki Bambu Lab',
@@ -8954,7 +8958,6 @@ export default {
     maxPerPrint: 'Maximum par impression',
   },
   plateMismatch: {
-    toast: '{{printer}} : le plateau ne correspond pas au fichier',
     toastAction: 'Redécouper pour ce plateau',
     banner: 'Mauvais plateau : l’impression a été découpée pour un autre.',
     title: 'Mauvais plateau dans {{printer}}',

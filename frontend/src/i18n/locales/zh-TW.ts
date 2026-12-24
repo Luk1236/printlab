@@ -3818,6 +3818,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: '忽略並繼續列印',
+    ignoreConfirm: '儘管有故障，PrintLab 仍會繼續列印。若故障仍在，印表機會再次暫停，或列印失敗。',
+    dismissFault: '關閉訊息',
+    cannotIgnore: '此故障無法忽略。請在印表機上排除故障或停止列印。',
     title: '錯誤 - {{name}}',
     noErrors: '無錯誤',
     viewOnWiki: '在拓竹 Wiki 上檢視',
@@ -8951,7 +8955,6 @@ export default {
     maxPerPrint: '每次列印上限',
   },
   plateMismatch: {
-    toast: '{{printer}}：列印板與檔案不符',
     toastAction: '為此列印板重新切片',
     banner: '列印板不對：此列印是為另一種列印板切片的。',
     title: '{{printer}} 的列印板不對',

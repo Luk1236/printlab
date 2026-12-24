@@ -3818,6 +3818,10 @@ export default {
 
   // HMS Errors modal
   hmsErrors: {
+    ignoreContinue: 'Ignora e continua a stampare',
+    ignoreConfirm: 'PrintLab continua la stampa nonostante il guasto. Se persiste, la stampante si fermerà di nuovo o la stampa fallirà.',
+    dismissFault: 'Chiudi messaggio',
+    cannotIgnore: 'Questo guasto non può essere ignorato. Risolvilo sulla stampante o ferma la stampa.',
     title: 'Errori - {{name}}',
     noErrors: 'Nessun errore',
     viewOnWiki: 'Vedi su Bambu Lab Wiki',
@@ -8953,7 +8957,6 @@ export default {
     maxPerPrint: 'Massimo per stampa',
   },
   plateMismatch: {
-    toast: '{{printer}}: il piatto non corrisponde al file',
     toastAction: 'Nuovo slicing per questo piatto',
     banner: 'Piatto sbagliato: la stampa è stata preparata per un altro.',
     title: 'Piatto sbagliato in {{printer}}',
