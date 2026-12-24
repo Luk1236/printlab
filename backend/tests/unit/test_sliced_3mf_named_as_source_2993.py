@@ -96,7 +96,7 @@ class TestTheTwoSidesAgree:
         """The card promised G-code and the File Manager denied it. Asserted
         against the archive endpoint's own expression, so this fails if that
         side is ever pointed back at a private copy of the rule."""
-        from backend.app.api.routes.archives import names_carry_gcode as archives_predicate
+        from backend.app.api.routes.archive_preview import names_carry_gcode as archives_predicate
 
         sliced = _write_3mf(tmp_path / "Labyrinth.3mf", SLICED)
         with zipfile.ZipFile(sliced) as zf:

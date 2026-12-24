@@ -1,10 +1,10 @@
 """E-Commerce & ERP Webhook-Integrationsbrücke für Shopify, WooCommerce und SAP (Phase 24).
 
 Verarbeitet eingehende Bestell-Webhooks mit kryptographischer HMAC-Signaturprüfung,
-extrahiert Bauteil-Positionen (SKUs, Stückzahlen, Farben) und leitet Druckaufträge
-an die PrintLab-Produktionswarteschlange „weiter" — tatsächlich werden die Aufträge
-derzeit aber nur als HTTP-Antwort zurückgegeben (Echo-Stub, T8g-17; die Antworten
-der Routen sind mit ``simulated: true`` gekennzeichnet).
+extrahiert Bauteil-Positionen (SKUs, Stückzahlen, Farben) und wandelt sie in das
+gemeinsame Auftragsformat um. Die ``process_*``-Funktionen formen nur um und markieren
+ihr Ergebnis deshalb mit ``simulated: true``; Lagerabgleich, Warteschlange und
+Speichern übernimmt ``ecommerce_fulfillment`` (dort ``simulated: false``).
 
 Konfiguration (T8g-05): Die Brücken-Konfiguration inklusive der drei Geheimnisse
 wird verschlüsselt (``secret_codec``) in einer JSON-Datei mit atomarem Schreibzugriff
@@ -394,6 +394,8 @@ def process_sap_erp_order(payload: dict[str, Any]) -> dict[str, Any]:
         total_parts += qty
         items.append(
             {
+                "sku": mat.get("material_id", "MAT-001"),
+                "title": mat.get("description", "Industrie-Bauteil"),
                 "material_number": mat.get("material_id", "MAT-001"),
                 "description": mat.get("description", "Industrie-Bauteil"),
                 "quantity": qty,

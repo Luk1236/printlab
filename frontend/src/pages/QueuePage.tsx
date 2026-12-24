@@ -2156,7 +2156,7 @@ export function QueuePage() {
 
       {activeTab === 'queue' && <QueueMaterialPrecheckBanner />}
       {activeTab === 'queue' && <QueueForecastPanel items={queue ?? []} printers={printers ?? []} statuses={printerStatusMap} sjfEnabled={settings?.queue_shortest_first ?? false} />}
-      {activeTab === 'queue' && <QueueTimelineGantt />}
+      {activeTab === 'queue' && <QueueTimelineGantt timeFormat={timeFormat} />}
       {activeTab === 'queue' && <EcommerceFulfillmentPanel />}
       {/* Pipelines tab short-circuits before the queue-empty branch so the
           dashboard renders even when the regular queue is empty. */}

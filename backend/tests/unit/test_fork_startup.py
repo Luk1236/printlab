@@ -33,7 +33,7 @@ def auth_is(monkeypatch, value):
 class TestAuthGate:
     @pytest.mark.asyncio
     async def test_open_when_not_required(self, monkeypatch):
-        monkeypatch.delenv("PRINTLAB_REQUIRE_AUTH", raising=False)
+        monkeypatch.setenv("PRINTLAB_REQUIRE_AUTH", "0")
         auth_is(monkeypatch, False)
         assert await fork_startup.auth_gate(fake_factory, "/api/v1/x") is None
 

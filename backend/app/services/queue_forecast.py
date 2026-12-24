@@ -56,6 +56,15 @@ def _order_key(item: Any, sjf: bool):
     return (priority, item.position, item.id)
 
 
+@dataclass(frozen=True)
+class PlannedSlot:
+    """Platz eines wartenden Auftrags im Plan: auf welchem Drucker, von wann bis wann."""
+
+    printer_id: int
+    start: datetime
+    end: datetime
+
+
 def forecast_ends(
     items: Iterable[Any],
     printers: Iterable[Any],
@@ -64,6 +73,17 @@ def forecast_ends(
     now: datetime,
 ) -> dict[int, datetime]:
     """Voraussichtliches Ende je wartendem Auftrag (nur Aufträge, die sich einplanen lassen)."""
+    return {item_id: slot.end for item_id, slot in forecast_plan(items, printers, live, sjf, now).items()}
+
+
+def forecast_plan(
+    items: Iterable[Any],
+    printers: Iterable[Any],
+    live: dict[int, PrinterLive],
+    sjf: bool,
+    now: datetime,
+) -> dict[int, PlannedSlot]:
+    """Drucker, Beginn und Ende je wartendem Auftrag (nur Aufträge, die sich einplanen lassen)."""
     items = list(items)
     now = _aware(now)
     active = sorted((p for p in printers if p.is_active), key=lambda p: p.id)
@@ -97,7 +117,7 @@ def forecast_ends(
     ]
     pending.sort(key=lambda item: _order_key(item, sjf))
 
-    ends: dict[int, datetime] = {}
+    plan: dict[int, PlannedSlot] = {}
     for item in pending:
         seconds = item.print_time_seconds or 0
         if seconds <= 0:
@@ -119,6 +139,6 @@ def forecast_ends(
         scheduled = _aware(item.scheduled_time) if item.scheduled_time else None
         start = max(free_at[best.id], scheduled if scheduled and scheduled > now else now)
         end = start + timedelta(seconds=seconds)
-        ends[item.id] = end
+        plan[item.id] = PlannedSlot(best.id, start, end)
         free_at[best.id] = end
-    return ends
+    return plan

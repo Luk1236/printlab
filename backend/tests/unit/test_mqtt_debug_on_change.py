@@ -13,6 +13,7 @@ window.
 """
 
 import logging
+from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
 from backend.app.services.bambu_mqtt import BambuMQTTClient
@@ -165,7 +166,11 @@ class TestRealDumpSitesAreGated:
         }
 
         logging.getLogger("backend.app.services.bambu_mqtt").setLevel(logging.DEBUG)
-        with patch("backend.app.services.bambu_mqtt.logger") as log:
+        with patch("backend.app.services.bambu_mqtt.logger") as log, ExitStack() as mixins:
+            # The report parsers live in their own modules: watch those loggers too,
+            # or a dump that moved there would go unnoticed.
+            for name in ("ams_report_mixin", "status_report_mixin", "kprofile_mixin"):
+                mixins.enter_context(patch(f"backend.app.services.mqtt.{name}.logger", log))
             log.isEnabledFor.return_value = True
             client._process_message(dict(frame))
             first = [c.args[0] for c in log.debug.call_args_list]

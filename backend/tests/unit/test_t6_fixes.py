@@ -276,7 +276,7 @@ class TestJogRejectsNonFiniteNumbers:
         printer = await printer_factory()
         client = MagicMock()
         client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as manager:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as manager:
             manager.get_client.return_value = client
             resp = await async_client.post(f"/api/v1/printers/{printer.id}{url}")
 
@@ -288,7 +288,7 @@ class TestJogRejectsNonFiniteNumbers:
         printer = await printer_factory()
         client = MagicMock()
         client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as manager:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as manager:
             manager.get_client.return_value = client
             resp = await async_client.post(f"/api/v1/printers/{printer.id}/bed-jog?distance=5")
 
@@ -301,7 +301,7 @@ class TestPrinterFilePreviewLimit:
     async def test_the_type_is_checked_before_anything_is_downloaded(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory()
         download = AsyncMock(return_value=b"\x00" * 1024)
-        with patch("backend.app.api.routes.printers.download_file_bytes_async", new=download):
+        with patch("backend.app.api.routes.printer_file_routes.download_file_bytes_async", new=download):
             resp = await async_client.get(f"/api/v1/printers/{printer.id}/files/gcode?path=/timelapse/video.mp4")
 
         assert resp.status_code == 400
@@ -323,7 +323,7 @@ class TestPrinterFilePreviewLimit:
 
         printer = await printer_factory()
         download = AsyncMock(side_effect=DownloadLimitExceeded("/cache/a"))
-        with patch("backend.app.api.routes.printers.download_file_bytes_async", new=download):
+        with patch("backend.app.api.routes.printer_file_routes.download_file_bytes_async", new=download):
             resp = await async_client.get(f"/api/v1/printers/{printer.id}{url}")
 
         assert resp.status_code == 413, resp.text

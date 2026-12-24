@@ -9,17 +9,20 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
+from backend.app.services import ecommerce_fulfillment
 from backend.app.services.customer_tracking import (
     POST_PROCESSING_CATALOG,
     VOLUME_TIERS,
     calculate_order_total,
     generate_tracking_token,
-    resolve_mock_or_simulated_tracking,
+    resolve_tracking,
 )
 
 logger = logging.getLogger(__name__)
@@ -36,7 +39,6 @@ class CalculateTiersRequest(BaseModel):
 
 class GenerateTokenRequest(BaseModel):
     order_id: str = Field(..., min_length=1, description="Eindeutige Auftragsnummer oder ID")
-    salt: str = Field(default="", description="Optionaler Salt-Wert")
 
 
 @router.get("/pricing/options", response_model=dict[str, Any])
@@ -61,11 +63,13 @@ async def calculate_tiers_endpoint(req: CalculateTiersRequest) -> dict[str, Any]
 
 
 @router.get("/tracking/{token}", response_model=dict[str, Any])
-async def get_customer_tracking_status(token: str) -> dict[str, Any]:
+async def get_customer_tracking_status(token: str, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     """Öffentlicher Endpunkt für Kunden zur Verfolgung des Druck- und Versandstatus."""
     if not token or len(token) < 6:
         raise HTTPException(status_code=400, detail="Ungültiger Tracking-Token")
-    data = resolve_mock_or_simulated_tracking(token)
+    data = await resolve_tracking(token, db)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Zu diesem Link gibt es keinen Auftrag.")
     return data
 
 
@@ -75,7 +79,9 @@ async def generate_order_tracking_token(
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, str]:
     """Erzeugt einen sicheren Tracking-Token für einen Auftrag (nur Mitarbeiter, nicht der Kunde selbst)."""
-    tok = generate_tracking_token(req.order_id, salt=req.salt)
+    if ecommerce_fulfillment.get_order(req.order_id) is None:
+        raise HTTPException(status_code=404, detail=f"Auftrag {req.order_id} nicht gefunden.")
+    tok = generate_tracking_token(req.order_id)
     return {
         "order_id": req.order_id,
         "tracking_token": tok,

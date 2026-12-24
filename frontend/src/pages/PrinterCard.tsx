@@ -70,6 +70,7 @@ import {
   DRYING_PRESETS,
   DRY_START_CONFIRM_MS,
   MODELS_WITH_CHAMBER_FAN,
+  MODELS_WITH_EXHAUST_KIT,
   MODELS_WITH_EXHAUST_LABEL,
   SCHEDULED_DRYINGS_KEY,
   amsSideBadge,
@@ -2591,23 +2592,21 @@ export function PrinterCard({
               // control that does nothing. Mirrors the enclosure-door badge
               // gate above.
               const hasChamberFan = MODELS_WITH_CHAMBER_FAN.has(printer.model ?? '');
-              // On P2S/X2D the big_fan2 fan is the dedicated chamber EXHAUST fan
-              // ("Exhaust" in Bambu's naming) and is an add-on kit, not preinstalled:
-              // show it only when the printer actually reports it (airduct part id 3,
-              // surfaced as exhaust_fan_present). Other enclosed models (X1/P1S/H2*)
-              // have a built-in chamber fan that's always present, so they keep the
-              // existing model-list gate and the "Chamber Fan" label.
-              const isExhaustModel = MODELS_WITH_EXHAUST_LABEL.has(printer.model ?? '');
-              const chamberFanLabel = isExhaustModel
+              // "Exhaust" in Bambu's naming on the models in MODELS_WITH_EXHAUST_LABEL,
+              // "Chamber Fan" on the rest. On P2S/X2D it is an add-on kit: show it
+              // only when the printer reports it (exhaust_fan_present). Elsewhere it
+              // is built in and always shown.
+              const chamberFanLabel = MODELS_WITH_EXHAUST_LABEL.has(printer.model ?? '')
                 ? t('printers.fans.exhaust')
                 : t('printers.fans.chamber');
+              const isExhaustKitModel = MODELS_WITH_EXHAUST_KIT.has(printer.model ?? '');
               // Composed rather than either/or so both lists stay live for
               // P2S/X2D: the model must have an enclosure fan at all, AND —
               // where that fan is an add-on kit — actually report it. Written
-              // as `isExhaustModel ? exhaust_fan_present : hasChamberFan` the
+              // as `isExhaustKitModel ? exhaust_fan_present : hasChamberFan` the
               // P2S/X2D entries in MODELS_WITH_CHAMBER_FAN became unreachable,
               // which reads as if removing them were safe.
-              const showChamberFan = hasChamberFan && (!isExhaustModel || status.exhaust_fan_present);
+              const showChamberFan = hasChamberFan && (!isExhaustKitModel || status.exhaust_fan_present);
               const fanItems: {
                 key: string;
                 label: string;

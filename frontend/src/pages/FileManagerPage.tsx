@@ -10,8 +10,6 @@ import {
   Trash2,
   Download,
   ExternalLink,
-  MoreVertical,
-  ChevronRight,
   FolderPlus,
   FileBox,
   CalendarClock,
@@ -30,9 +28,6 @@ import {
   Filter,
   X,
   Link2,
-  Unlink,
-  Archive as ArchiveIcon,
-  Briefcase,
   Cog,
   Play,
   Printer,
@@ -61,14 +56,13 @@ import type {
   LibraryFolderUpdate,
   ExternalFolderCreate,
   AppSettings,
-  Archive,
   Permission,
 } from '../api/client';
 import { Button } from '../components/Button';
 import { PageHeader } from '../components/PageHeader';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { PrintModal } from '../components/PrintModal';
+import type { SeparateJobsProgress } from '../components/PrintModal/separateJobs';
 import { ModelViewerModal } from '../components/ModelViewerModal';
 import { SliceModal } from '../components/SliceModal';
 import { CombineFilesModal } from '../components/CombineFilesModal';
@@ -87,7 +81,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { formatDate, parseUTCDate } from '../utils/date';
 import { getCurrencySymbol } from '../utils/currency';
 import { formatFileSize } from '../utils/file';
-import { assignableProjects } from '../utils/projectTree';
 import { openInSlicer, resolveDesktopSlicer, type SlicerType } from '../utils/slicer';
 import { isSlicedLibraryFile, isSliceableLibraryFile } from '../utils/libraryFiles';
 import {
@@ -100,6 +93,9 @@ import {
   stopRowActivation,
 } from '../utils/libraryGrouping';
 import { DocumentPreviewIcon, FileCard, FileTypePlaceholderIcon } from '../components/library/FileManagerCard';
+import { FOLDER_DRAG_TYPE, isValidFolderMove } from '../utils/libraryFolders';
+import { NewFolderModal, ExternalFolderModal, RenameModal, MoveFilesModal, MoveFolderModal, LinkFolderModal } from '../components/library/FileManagerDialogs';
+import { FolderDropZone, FolderActionsMenu, FolderTreeItem, type FolderDragProps } from '../components/library/FileManagerFolderTree';
 
 type SortField = 'name' | 'date' | 'size' | 'type' | 'prints';
 type SortDirection = 'asc' | 'desc';
@@ -203,725 +199,6 @@ function filterAndSortFiles(
 
   return result;
 }
-
-// New Folder Modal
-interface NewFolderModalProps {
-  parentId: number | null;
-  onClose: () => void;
-  onSave: (data: LibraryFolderCreate) => void;
-  isLoading: boolean;
-  t: TFunction;
-}
-
-function NewFolderModal({ parentId, onClose, onSave, isLoading, t }: NewFolderModalProps) {
-  const [name, setName] = useState('');
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSave({ name: name.trim(), parent_id: parentId });
-  };
-
-  return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-bambu-dark-secondary rounded-lg w-full max-w-sm border border-bambu-dark-tertiary">
-        <div className="p-4 border-b border-bambu-dark-tertiary">
-          <h2 className="text-lg font-semibold text-white">{t('fileManager.newFolder')}</h2>
-        </div>
-        <form onSubmit={handleSubmit} className="p-4 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-white mb-1">
-              {t('fileManager.folderName')}
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full bg-bambu-dark border border-bambu-dark-tertiary rounded px-3 py-2 text-white placeholder-bambu-gray focus:outline-none focus:border-bambu-green"
-              placeholder={t('fileManager.folderNamePlaceholder')}
-              autoFocus
-              required
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" disabled={!name.trim() || isLoading}>
-              {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('common.create')}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// External Folder Modal
-interface ExternalFolderModalProps {
-  onClose: () => void;
-  onSave: (data: ExternalFolderCreate) => void;
-  isLoading: boolean;
-  t: TFunction;
-}
-
-function ExternalFolderModal({ onClose, onSave, isLoading, t }: ExternalFolderModalProps) {
-  const [name, setName] = useState('');
-  const [path, setPath] = useState('');
-  const [readonly, setReadonly] = useState(true);
-  const [showHidden, setShowHidden] = useState(false);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSave({
-      name: name.trim(),
-      external_path: path.trim(),
-      readonly,
-      show_hidden: showHidden,
-    });
-  };
-
-  return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-bambu-dark-secondary rounded-lg w-full max-w-md border border-bambu-dark-tertiary">
-        <div className="p-4 border-b border-bambu-dark-tertiary">
-          <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-            <FolderSymlink className="w-5 h-5 text-bambu-green" />
-            {t('fileManager.linkExternalFolder')}
-          </h2>
-          <p className="text-sm text-bambu-gray mt-1">{t('fileManager.linkExternalFolderDescription')}</p>
-        </div>
-        <form onSubmit={handleSubmit} className="p-4 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-white mb-1">
-              {t('fileManager.folderName')}
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full bg-bambu-dark border border-bambu-dark-tertiary rounded px-3 py-2 text-white placeholder-bambu-gray focus:outline-none focus:border-bambu-green"
-              placeholder={t('fileManager.externalFolderNamePlaceholder')}
-              autoFocus
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-white mb-1">
-              {t('fileManager.externalPath')}
-            </label>
-            <input
-              type="text"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              className="w-full bg-bambu-dark border border-bambu-dark-tertiary rounded px-3 py-2 text-white placeholder-bambu-gray focus:outline-none focus:border-bambu-green font-mono text-sm"
-              placeholder="/mnt/nas/3d-prints"
-              required
-            />
-            <p className="text-xs text-bambu-gray mt-1">{t('fileManager.externalPathHelp')}</p>
-          </div>
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={readonly}
-                onChange={(e) => setReadonly(e.target.checked)}
-                className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
-              />
-              <span className="text-sm text-white">{t('fileManager.readOnly')}</span>
-              <span className="text-xs text-bambu-gray">({t('fileManager.readOnlyHelp')})</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={showHidden}
-                onChange={(e) => setShowHidden(e.target.checked)}
-                className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
-              />
-              <span className="text-sm text-white">{t('fileManager.showHiddenFiles')}</span>
-            </label>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" disabled={!name.trim() || !path.trim() || isLoading}>
-              {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('fileManager.linkFolder')}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// FAT32/exFAT-illegal chars rejected by Bambu Studio (#1540). Mirrors the
-// backend validator in backend/app/utils/filename.py — keep in sync.
-const INVALID_FILENAME_CHARS = '<>:"/\\|?*';
-
-function findInvalidFilenameChar(name: string): string | null {
-  for (const ch of name) {
-    if (INVALID_FILENAME_CHARS.includes(ch)) return ch;
-    if (ch.charCodeAt(0) < 0x20) return ch;
-  }
-  return null;
-}
-
-// Rename Modal
-interface RenameModalProps {
-  type: 'file' | 'folder';
-  currentName: string;
-  onClose: () => void;
-  onSave: (newName: string) => void;
-  isLoading: boolean;
-  t: TFunction;
-}
-
-function RenameModal({ type, currentName, onClose, onSave, isLoading, t }: RenameModalProps) {
-  // For files, separate the extension so users can only edit the base name
-  // Handle compound extensions like .gcode.3mf
-  const fileExtension = type === 'file' ? (currentName.match(/(\.gcode\.3mf|\.3mf|\.gcode)$/i)?.[1] ?? '') : '';
-  const baseName = type === 'file' && fileExtension ? currentName.slice(0, -fileExtension.length) : currentName;
-  const [name, setName] = useState(baseName);
-
-  const invalidChar = type === 'file' ? findInvalidFilenameChar(name) : null;
-  const filenameError = invalidChar
-    ? t('fileManager.invalidFilenameChar', { char: invalidChar })
-    : null;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (filenameError) return;
-    const fullName = type === 'file' ? name.trim() + fileExtension : name.trim();
-    if (name.trim() && fullName !== currentName) {
-      onSave(fullName);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-bambu-dark-secondary rounded-lg w-full max-w-sm border border-bambu-dark-tertiary">
-        <div className="p-4 border-b border-bambu-dark-tertiary">
-          <h2 className="text-lg font-semibold text-white">{type === 'file' ? t('fileManager.renameFile') : t('fileManager.renameFolder')}</h2>
-        </div>
-        <form onSubmit={handleSubmit} className="p-4 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-white mb-1">
-              {t('common.name')}
-            </label>
-            <div className={`flex items-center bg-bambu-dark border rounded focus-within:border-bambu-green ${filenameError ? 'border-red-500' : 'border-bambu-dark-tertiary'}`}>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="flex-1 bg-transparent px-3 py-2 text-white placeholder-bambu-gray focus:outline-none min-w-0"
-                autoFocus
-                required
-              />
-              {fileExtension && (
-                <span className="pr-3 text-bambu-gray text-sm select-none whitespace-nowrap">{fileExtension}</span>
-              )}
-            </div>
-            {filenameError && (
-              <p className="mt-1 text-xs text-red-700 dark:text-red-400">{filenameError}</p>
-            )}
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" disabled={!name.trim() || name.trim() === baseName || !!filenameError || isLoading}>
-              {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('common.rename')}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// Move Files Modal
-interface MoveFilesModalProps {
-  folders: LibraryFolderTree[];
-  selectedFiles: number[];
-  currentFolderId: number | null;
-  onClose: () => void;
-  onMove: (folderId: number | null) => void;
-  isLoading: boolean;
-  t: TFunction;
-}
-
-function MoveFilesModal({ folders, selectedFiles, currentFolderId, onClose, onMove, isLoading, t }: MoveFilesModalProps) {
-  const [targetFolder, setTargetFolder] = useState<number | null>(null);
-
-  const flattenFolders = (items: LibraryFolderTree[], depth = 0): { id: number | null; name: string; depth: number }[] => {
-    const result: { id: number | null; name: string; depth: number }[] = [];
-    for (const item of items) {
-      result.push({ id: item.id, name: item.name, depth });
-      if (item.children.length > 0) {
-        result.push(...flattenFolders(item.children, depth + 1));
-      }
-    }
-    return result;
-  };
-
-  const flatFolders = [{ id: null, name: t('fileManager.rootNoFolder'), depth: 0 }, ...flattenFolders(folders)];
-
-  return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-bambu-dark-secondary rounded-lg w-full max-w-sm border border-bambu-dark-tertiary">
-        <div className="p-4 border-b border-bambu-dark-tertiary">
-          <h2 className="text-lg font-semibold text-white">{t('fileManager.moveFiles', { count: selectedFiles.length })}</h2>
-        </div>
-        <div className="p-4 space-y-4">
-          <div className="max-h-64 overflow-y-auto space-y-1">
-            {flatFolders.map((folder) => (
-              <button
-                key={folder.id ?? 'root'}
-                onClick={() => setTargetFolder(folder.id)}
-                disabled={folder.id === currentFolderId}
-                className={`w-full text-left px-3 py-2 rounded transition-colors flex items-center gap-2 ${
-                  targetFolder === folder.id
-                    ? 'bg-bambu-green/20 text-bambu-green'
-                    : folder.id === currentFolderId
-                    ? 'opacity-50 cursor-not-allowed text-bambu-gray'
-                    : 'hover:bg-bambu-dark text-white'
-                }`}
-                style={{ paddingLeft: `${12 + folder.depth * 16}px` }}
-              >
-                <FolderOpen className="w-4 h-4" />
-                {folder.name}
-                {folder.id === currentFolderId && <span className="text-xs text-bambu-gray ml-auto">({t('fileManager.current')})</span>}
-              </button>
-            ))}
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button onClick={() => onMove(targetFolder)} disabled={isLoading}>
-              {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('common.move')}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Link Folder Modal
-interface LinkFolderModalProps {
-  folder: LibraryFolderTree;
-  onClose: () => void;
-  onLink: (update: LibraryFolderUpdate) => void;
-  isLoading: boolean;
-  t: TFunction;
-}
-
-function LinkFolderModal({ folder, onClose, onLink, isLoading, t }: LinkFolderModalProps) {
-  const [linkType, setLinkType] = useState<'project' | 'archive'>('project');
-  const [selectedId, setSelectedId] = useState<number | null>(
-    folder.project_id || folder.archive_id || null
-  );
-
-  // Initialize linkType based on existing link
-  useState(() => {
-    if (folder.archive_id) setLinkType('archive');
-  });
-
-  // Archived projects are left out, bar the one this folder is already linked
-  // to -- dropping that one would leave the folder looking unlinked while the
-  // link is still there (#2888).
-  const { data: projects } = useQuery({
-    queryKey: ['projects'],
-    queryFn: () => api.getProjects(),
-    select: (rows) =>
-      assignableProjects([...rows].sort((a, b) => a.name.localeCompare(b.name)), folder.project_id),
-  });
-
-  const { data: archives } = useQuery({
-    queryKey: ['archives-for-link'],
-    queryFn: () => api.getArchives(undefined, undefined, 100),
-  });
-
-  const handleSave = () => {
-    if (linkType === 'project') {
-      onLink({
-        project_id: selectedId,
-        archive_id: 0, // Unlink archive
-      });
-    } else {
-      onLink({
-        project_id: 0, // Unlink project
-        archive_id: selectedId,
-      });
-    }
-  };
-
-  const handleUnlink = () => {
-    onLink({
-      project_id: 0,
-      archive_id: 0,
-    });
-  };
-
-  const isLinked = folder.project_id || folder.archive_id;
-
-  return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-bambu-dark-secondary rounded-lg w-full max-w-md border border-bambu-dark-tertiary">
-        <div className="p-4 border-b border-bambu-dark-tertiary flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-            <Link2 className="w-5 h-5 text-bambu-green" />
-            {t('fileManager.linkFolder')}
-          </h2>
-          <button onClick={onClose} className="p-1 hover:bg-bambu-dark rounded">
-            <X className="w-5 h-5 text-bambu-gray" />
-          </button>
-        </div>
-
-        <div className="p-4 space-y-4">
-          <p className="text-sm text-bambu-gray">
-            {t('fileManager.linkFolderDescription', { name: folder.name })}
-          </p>
-
-          {/* Link type selector */}
-          <div className="flex gap-2">
-            <button
-              onClick={() => { setLinkType('project'); setSelectedId(null); }}
-              className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border transition-colors ${
-                linkType === 'project'
-                  ? 'border-bambu-green bg-bambu-green/10 text-bambu-green'
-                  : 'border-bambu-dark-tertiary text-bambu-gray hover:text-white'
-              }`}
-            >
-              <Briefcase className="w-4 h-4" />
-              {t('fileManager.project')}
-            </button>
-            <button
-              onClick={() => { setLinkType('archive'); setSelectedId(null); }}
-              className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border transition-colors ${
-                linkType === 'archive'
-                  ? 'border-bambu-green bg-bambu-green/10 text-bambu-green'
-                  : 'border-bambu-dark-tertiary text-bambu-gray hover:text-white'
-              }`}
-            >
-              <ArchiveIcon className="w-4 h-4" />
-              {t('fileManager.archive')}
-            </button>
-          </div>
-
-          {/* Selection list */}
-          <div className="max-h-64 overflow-y-auto space-y-1 bg-bambu-dark rounded-lg p-2">
-            {linkType === 'project' ? (
-              projects && projects.length > 0 ? (
-                projects.map((project) => (
-                  <button
-                    key={project.id}
-                    onClick={() => setSelectedId(project.id)}
-                    className={`w-full text-left px-3 py-2 rounded transition-colors flex items-center gap-2 ${
-                      selectedId === project.id
-                        ? 'bg-bambu-green/20 text-bambu-green'
-                        : 'hover:bg-bambu-dark-tertiary text-white'
-                    }`}
-                  >
-                    <div
-                      className="w-3 h-3 rounded-full flex-shrink-0"
-                      style={{ backgroundColor: project.color || '#00ae42' }}
-                    />
-                    <span className="truncate">{project.name}</span>
-                  </button>
-                ))
-              ) : (
-                <p className="text-sm text-bambu-gray text-center py-4">{t('fileManager.noProjectsFound')}</p>
-              )
-            ) : (
-              archives && archives.length > 0 ? (
-                archives.map((archive: Archive) => (
-                  <button
-                    key={archive.id}
-                    onClick={() => setSelectedId(archive.id)}
-                    className={`w-full text-left px-3 py-2 rounded transition-colors flex items-center gap-2 ${
-                      selectedId === archive.id
-                        ? 'bg-bambu-green/20 text-bambu-green'
-                        : 'hover:bg-bambu-dark-tertiary text-white'
-                    }`}
-                  >
-                    <FileBox className="w-4 h-4 text-bambu-gray flex-shrink-0" />
-                    <span className="truncate">{archive.print_name || archive.filename}</span>
-                  </button>
-                ))
-              ) : (
-                <p className="text-sm text-bambu-gray text-center py-4">{t('fileManager.noArchivesFound')}</p>
-              )
-            )}
-          </div>
-        </div>
-
-        <div className="p-4 border-t border-bambu-dark-tertiary flex justify-between">
-          {isLinked && (
-            <Button variant="danger" onClick={handleUnlink} disabled={isLoading}>
-              <Unlink className="w-4 h-4 mr-2" />
-              {t('fileManager.unlink')}
-            </Button>
-          )}
-          <div className={`flex gap-2 ${!isLinked ? 'ml-auto' : ''}`}>
-            <Button variant="secondary" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button onClick={handleSave} disabled={!selectedId || isLoading}>
-              {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t('fileManager.link')}
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Folder Tree Item
-interface FolderTreeItemProps {
-  folder: LibraryFolderTree;
-  selectedFolderId: number | null;
-  onSelect: (id: number | null) => void;
-  onDelete: (id: number) => void;
-  onLink: (folder: LibraryFolderTree) => void;
-  onRename: (folder: LibraryFolderTree) => void;
-  depth?: number;
-  wrapNames?: boolean;
-  defaultExpanded?: boolean;
-  showModified?: boolean;
-  hasPermission: (permission: Permission) => boolean;
-  t: TFunction;
-}
-
-// Folder kebab: Rename / Link / Delete. Shared by the tree sidebar and the
-// columns view so both offer exactly the same entries and permission gates.
-// Rendered through `ContextMenu` (position: fixed, anchored to the button)
-// rather than an absolutely positioned dropdown, because both hosts scroll —
-// a dropdown inside an overflow-y-auto column gets clipped at its edge.
-interface FolderActionsMenuProps {
-  folder: LibraryFolderTree;
-  onDelete: (id: number) => void;
-  onLink: (folder: LibraryFolderTree) => void;
-  onRename: (folder: LibraryFolderTree) => void;
-  hasPermission: (permission: Permission) => boolean;
-  // Hide the kebab until its `group` row is hovered or focused — only for
-  // pointers that can hover (#2865). The menu is a DOM descendant, so the
-  // wrapper stays opaque while it is open: browsers that don't focus a button
-  // on click (Safari) would otherwise fade the open menu out with the row.
-  revealOnHover?: boolean;
-  tabIndex?: number;
-  t: TFunction;
-}
-
-function FolderActionsMenu({ folder, onDelete, onLink, onRename, hasPermission, revealOnHover = false, tabIndex, t }: FolderActionsMenuProps) {
-  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const closeMenu = () => {
-    setMenuAnchor(null);
-    // A menu entry activated by Enter unmounts with the menu; hand focus back
-    // to the kebab rather than letting it drop to <body>. Focus that already
-    // moved elsewhere (click-outside, the columns pane) is left alone.
-    if (rootRef.current?.contains(document.activeElement)) buttonRef.current?.focus();
-  };
-  const hasChildren = folder.children.length > 0;
-  const isLinked = folder.project_id || folder.archive_id;
-  const isExternal = folder.is_external;
-  // #1781: users with only library:delete_own may delete empty, unlinked,
-  // non-external folders. The backend enforces the same rule and additionally
-  // counts trashed files (invisible here), so a 403 can still come back.
-  const canDeleteFolder =
-    hasPermission('library:delete_all') ||
-    (hasPermission('library:delete_own') && folder.file_count === 0 && !hasChildren && !isExternal && !isLinked);
-  const deleteDisabledTooltip = canDeleteFolder
-    ? undefined
-    : hasPermission('library:delete_own') && !isExternal && !isLinked
-      ? t('fileManager.onlyEmptyFoldersDeletable')
-      : t('fileManager.noPermissionDeleteFolder');
-  const canRename = hasPermission('library:update_all');
-
-  const items: ContextMenuItem[] = [
-    {
-      label: t('common.rename'),
-      icon: <Pencil className="w-3.5 h-3.5" />,
-      onClick: () => onRename(folder),
-      disabled: !canRename,
-      title: !canRename ? t('fileManager.noPermissionRenameFolder') : undefined,
-    },
-    {
-      label: isLinked ? t('fileManager.changeLink') : t('fileManager.linkTo'),
-      icon: <Link2 className="w-3.5 h-3.5" />,
-      onClick: () => onLink(folder),
-      disabled: !canRename,
-      title: !canRename ? t('fileManager.noPermissionLinkFolder') : undefined,
-    },
-    {
-      label: t('common.delete'),
-      icon: <Trash2 className="w-3.5 h-3.5" />,
-      onClick: () => onDelete(folder.id),
-      danger: true,
-      disabled: !canDeleteFolder,
-      title: deleteDisabledTooltip,
-    },
-  ];
-
-  return (
-    <div
-      ref={rootRef}
-      className={`relative flex-shrink-0 flex items-center transition-opacity ${
-        revealOnHover && !menuAnchor ? 'can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : ''
-      }`}
-      data-folder-actions
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        // The menu has no arrow-key navigation; Up/Down mean "leave it".
-        if (menuAnchor && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) closeMenu();
-      }}
-    >
-      <button
-        ref={buttonRef}
-        type="button"
-        tabIndex={tabIndex}
-        onClick={(e) => {
-          if (menuAnchor) {
-            closeMenu();
-            return;
-          }
-          const rect = e.currentTarget.getBoundingClientRect();
-          setMenuAnchor({ x: rect.left, y: rect.bottom + 4 });
-        }}
-        className="p-1 rounded hover:bg-bambu-dark-tertiary"
-        title={t('common.actions')}
-      >
-        <MoreVertical className="w-3.5 h-3.5 text-bambu-gray" />
-      </button>
-      {menuAnchor && (
-        <ContextMenu x={menuAnchor.x} y={menuAnchor.y} items={items} onClose={closeMenu} anchorRef={buttonRef} />
-      )}
-    </div>
-  );
-}
-
-function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, onRename, depth = 0, wrapNames = false, defaultExpanded = true, showModified = false, hasPermission, t }: FolderTreeItemProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const hasChildren = folder.children.length > 0;
-  const isLinked = folder.project_id || folder.archive_id;
-  const isExternal = folder.is_external;
-
-  return (
-    <div>
-      <div
-        className={`group flex items-center gap-1 px-2 py-1.5 rounded cursor-pointer transition-colors ${
-          selectedFolderId === folder.id
-            ? 'bg-bambu-green/20 text-bambu-green'
-            : 'hover:bg-bambu-dark text-white'
-        }`}
-        style={{ paddingLeft: `${8 + depth * 12}px` }}
-        onClick={() => onSelect(folder.id)}
-      >
-        {hasChildren ? (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setExpanded(!expanded);
-            }}
-            className="p-0.5 hover:bg-bambu-dark-tertiary rounded"
-          >
-            <ChevronRight className={`w-3.5 h-3.5 transition-transform ${expanded ? 'rotate-90' : ''}`} />
-          </button>
-        ) : (
-          <div className="w-4.5" />
-        )}
-        {isExternal ? (
-          <FolderSymlink className="w-4 h-4 text-purple-600 dark:text-purple-400 flex-shrink-0" />
-        ) : (
-          <FolderOpen className="w-4 h-4 text-bambu-green flex-shrink-0" />
-        )}
-        <div className="flex-1 min-w-0">
-          <span className={`block text-sm ${wrapNames ? 'break-all' : 'truncate'}`} title={folder.name}>{folder.name}</span>
-          {/* #2680 follow-up: the same toolbar toggle that shows dates on file
-              cards also shows them here. This is `latest_activity_at` — the
-              newest timestamp among the folder itself, its files and its
-              subfolders (the value "sort by recent activity" orders on) — not
-              the folder's own on-disk mtime, hence the distinct label. */}
-          {showModified && folder.latest_activity_at && (
-            <span className="mt-0.5 flex items-center gap-1 text-xs text-bambu-gray" title={t('fileManager.lastActivity')}>
-              <CalendarClock className="w-3 h-3 flex-shrink-0" />
-              <span className="truncate">{formatDate(folder.latest_activity_at)}</span>
-            </span>
-          )}
-        </div>
-        {/* Link indicator - clickable to change link */}
-        {isLinked && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onLink(folder); }}
-            className="flex-shrink-0 flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-500/30 transition-colors"
-            title={`${folder.project_name ? `Project: ${folder.project_name}` : `Archive: ${folder.archive_name}`} (click to change)`}
-          >
-            <Link2 className="w-3 h-3" />
-            {folder.project_name ? (
-              <Briefcase className="w-3 h-3" />
-            ) : (
-              <ArchiveIcon className="w-3 h-3" />
-            )}
-          </button>
-        )}
-        {/* Read-only indicator for external folders */}
-        {isExternal && folder.external_readonly && (
-          <span title={t('fileManager.readOnly')}>
-            <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-          </span>
-        )}
-        {folder.file_count > 0 && (
-          <span className="flex-shrink-0 text-xs text-bambu-gray">{folder.file_count}</span>
-        )}
-        {/* Quick link button - always visible for unlinked folders */}
-        {!isLinked && !isExternal && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onLink(folder); }}
-            className="flex-shrink-0 p-1 rounded hover:bg-bambu-dark-tertiary"
-            title={t('fileManager.linkToProjectOrArchive')}
-          >
-            <Link2 className="w-3.5 h-3.5 text-bambu-gray hover:text-bambu-green" />
-          </button>
-        )}
-        <FolderActionsMenu
-          folder={folder}
-          onDelete={onDelete}
-          onLink={onLink}
-          onRename={onRename}
-          hasPermission={hasPermission}
-          revealOnHover={!wrapNames}
-          t={t}
-        />
-      </div>
-      {hasChildren && expanded && (
-        <div>
-          {folder.children.map((child) => (
-            <FolderTreeItem
-              key={child.id}
-              folder={child}
-              selectedFolderId={selectedFolderId}
-              onSelect={onSelect}
-              onDelete={onDelete}
-              onLink={onLink}
-              onRename={onRename}
-              depth={depth + 1}
-              wrapNames={wrapNames}
-              defaultExpanded={defaultExpanded}
-              showModified={showModified}
-              hasPermission={hasPermission}
-              t={t}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// `FileCard` & `FileTypePlaceholderIcon` live in `../components/library/FileManagerCard`.
 
 // Per-file icon strip: Print, Slice, Run with pipeline, Preview, Download,
 // Details, Rename, Generate thumbnail, Delete. The list row and the columns view render
@@ -1211,8 +488,19 @@ export function FileManagerPage() {
   const [showBulkTagsModal, setShowBulkTagsModal] = useState(false);
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
   const [linkFolder, setLinkFolder] = useState<LibraryFolderTree | null>(null);
+  // Folder being moved via the context menu picker / by drag (#3305).
+  const [moveFolder, setMoveFolder] = useState<LibraryFolderTree | null>(null);
+  const [draggingFolder, setDraggingFolder] = useState<LibraryFolderTree | null>(null);
+  // The one folder drop target under the pointer. A single page-level value
+  // (not one flag per target) so a column can never stay lit after a row
+  // inside it took the drag or the drop (#3305 review).
+  const [folderDropTarget, setFolderDropTarget] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'file' | 'folder' | 'bulk'; id: number; count?: number } | null>(null);
   const [printFile, setPrintFile] = useState<LibraryFileListItem | null>(null);
+  // A separate-jobs run (#3462) that was partly queued: what is in the queue,
+  // so closing the dialog after a refusal doesn't queue it again on the next
+  // Print (#3471 review). Kept while the selection is exactly the files left.
+  const [separateJobsRun, setSeparateJobsRun] = useState<SeparateJobsProgress | null>(null);
   const [sliceFile, setSliceFile] = useState<LibraryFileListItem | null>(null);
   const [showCombineModal, setShowCombineModal] = useState(false);
   // A file just built by "Combine to 3MF", handed straight to the SliceModal.
@@ -1691,6 +979,51 @@ export function FileManagerPage() {
     onError: (error: Error) => showToast(error.message, 'error'),
   });
 
+  // Move a folder to root (parent_id 0) or under another folder (#3305). The
+  // server repeats the cycle check and 400s a move into the folder's own
+  // subtree, which the toast then shows verbatim.
+  const moveFolderMutation = useMutation({
+    mutationFn: ({ id, parentId }: { id: number; parentId: number | null }) =>
+      api.updateLibraryFolder(id, { parent_id: parentId ?? 0 }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['library-folders'] });
+      queryClient.invalidateQueries({ queryKey: ['library-files'] });
+      queryClient.invalidateQueries({ queryKey: ['project-folders'] });
+      queryClient.invalidateQueries({ queryKey: ['archive-folders'] });
+      setMoveFolder(null);
+      showToast(t('fileManager.toast.folderMoved'), 'success');
+    },
+    onError: (error: Error) => {
+      setMoveFolder(null);
+      showToast(error.message, 'error');
+    },
+  });
+
+  // Drag a folder onto another folder row, a column, or "All Files" (= root).
+  // Drops that would change nothing or that the server would refuse are not
+  // accepted, so no request leaves for them.
+  const folderDrag: FolderDragProps = {
+    canDrag: (folder) => !folder.is_external && hasPermission('library:update_all'),
+    onDragStart: (folder, e) => {
+      e.dataTransfer.setData(FOLDER_DRAG_TYPE, String(folder.id));
+      e.dataTransfer.effectAllowed = 'move';
+      setDraggingFolder(folder);
+    },
+    onDragEnd: () => {
+      setDraggingFolder(null);
+      setFolderDropTarget(null);
+    },
+    canDropOn: (destinationId) =>
+      draggingFolder !== null && !!folders && isValidFolderMove(folders, draggingFolder, destinationId),
+    onDrop: (destinationId) => {
+      if (!draggingFolder || !folders || !isValidFolderMove(folders, draggingFolder, destinationId)) return;
+      moveFolderMutation.mutate({ id: draggingFolder.id, parentId: destinationId });
+      setDraggingFolder(null);
+    },
+    activeTarget: folderDropTarget,
+    setActiveTarget: setFolderDropTarget,
+  };
+
   const renameFileMutation = useMutation({
     mutationFn: ({ id, filename }: { id: number; filename: string }) =>
       api.updateLibraryFile(id, { filename }),
@@ -2073,13 +1406,46 @@ export function FileManagerPage() {
     enabled: !!printFile?.variant_group_id,
   });
 
+  // The selection is the rest of a partly queued run: the files it left, and
+  // nothing else. Any other selection is a new print.
+  const selectionIsRunRest = useMemo(() => {
+    if (!separateJobsRun) return false;
+    const left = separateJobsRun.remainingFileIds;
+    return (
+      left.length > 0 &&
+      selectedSlicedFiles.length === left.length &&
+      selectedSlicedFiles.every((f) => left.includes(f.id))
+    );
+  }, [separateJobsRun, selectedSlicedFiles]);
+  // With several files selected the dialog shows the selection whichever
+  // file's Print was clicked, so it is the run's rest then too; otherwise a
+  // card's Print would start it as a new run and queue again what a printer
+  // already has (#3471 review). One file left resumes only from that file.
+  const resumeRun =
+    selectionIsRunRest &&
+    !!printFile &&
+    (selectedSlicedFiles.length > 1 || separateJobsRun!.remainingFileIds.includes(printFile.id));
+
+  // A run whose rest is no longer selected is over; a later selection of the
+  // same files is a new print.
+  useEffect(() => {
+    if (separateJobsRun && !printFile && !selectionIsRunRest) setSeparateJobsRun(null);
+  }, [separateJobsRun, printFile, selectionIsRunRest]);
+
   // Candidates for a cross-model print (#671), or undefined for an ordinary one.
   // An explicit multi-selection wins over the group: the user just said, in this
-  // action, which files they meant.
+  // action, which files they meant. The rest of a partly queued run stays a
+  // list even with one file left: a printer may already have it.
   const printVariantFiles = useMemo(() => {
     if (!printFile) return undefined;
-    if (selectedSlicedFiles.length > 1) {
-      return selectedSlicedFiles.map(f => ({
+    if (selectedSlicedFiles.length > 1 || resumeRun) {
+      // The rest of a run keeps the order the run had in its dialog, not the
+      // order the files were ticked in.
+      const order = resumeRun ? separateJobsRun!.remainingFileIds : null;
+      const files = order
+        ? [...selectedSlicedFiles].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+        : selectedSlicedFiles;
+      return files.map(f => ({
         id: f.id,
         filename: f.filename,
         sliced_for_model: f.sliced_for_model,
@@ -2093,7 +1459,7 @@ export function FileManagerPage() {
       }));
     }
     return undefined;
-  }, [printFile, selectedSlicedFiles, printFileGroup]);
+  }, [resumeRun, separateJobsRun, printFile, selectedSlicedFiles, printFileGroup]);
 
   // The list the arrow keys walk: the one that actually holds the focused
   // file, which may be an intermediate column rather than the selected
@@ -2596,7 +1962,9 @@ export function FileManagerPage() {
             {/* All Files = the user's own uploaded / managed-storage files
                 only. External folders are surfaced separately below to keep
                 a linked NAS from drowning the user's own uploads (#1621). */}
-            <div
+            <FolderDropZone
+              folderDrag={folderDrag}
+              destinationId={null}
               className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors ${
                 selectedFolderId === null && topLevelView === 'internal'
                   ? 'bg-bambu-green/20 text-bambu-green'
@@ -2609,7 +1977,7 @@ export function FileManagerPage() {
             >
               <FileBox className="w-4 h-4" />
               <span className="text-sm">{t('fileManager.allFiles')}</span>
-            </div>
+            </FolderDropZone>
 
             {/* External (combined) — only shown when at least one external
                 folder is linked. Single folder users don't need a combined
@@ -2643,6 +2011,8 @@ export function FileManagerPage() {
                 onDelete={(id) => setDeleteConfirm({ type: 'folder', id })}
                 onLink={setLinkFolder}
                 onRename={(f) => setRenameItem({ type: 'folder', id: f.id, name: f.name })}
+                onMove={setMoveFolder}
+                folderDrag={folderDrag}
                 wrapNames={wrapFolderNames}
                 defaultExpanded={!collapseFoldersByDefault}
                 showModified={showModified}
@@ -2938,7 +2308,7 @@ export function FileManagerPage() {
                         <Printer className="w-4 h-4 sm:mr-1" />
                         <span className="hidden sm:inline">
                           {selectedSlicedFiles.length > 1
-                            ? t('fileManager.variants.printAlternatives', { count: selectedSlicedFiles.length })
+                            ? t('fileManager.printFiles', { count: selectedSlicedFiles.length })
                             : t('common.print')}
                         </span>
                       </Button>
@@ -3056,19 +2426,31 @@ export function FileManagerPage() {
                   // column that only lists folders keeps that narrow width.
                   const wide = Boolean(level && (level.loading || level.files.length > 0));
                   return (
-                  <div
+                  /* Dropping a dragged folder on a column's empty space moves
+                     it into that column's folder (#3305); the external bucket's
+                     root column is not a destination. */
+                  <FolderDropZone
                     key={col.key}
+                    folderDrag={folderDrag}
+                    destinationId={col.folderId}
+                    enabled={!(col.folderId === null && currentBucketIsExternal)}
                     data-testid={`columns-level-${col.key}`}
                     className={`${wide ? 'w-[26rem]' : 'w-64'} flex-shrink-0 overflow-y-auto py-1`}
                   >
                     {col.items.map((folder) => {
                       const isSelectedFolder = selectedFolderId === folder.id;
+                      const canDragFolder = folderDrag.canDrag(folder);
                       return (
                         /* The row is a div, not the button itself: the kebab
                            is a button of its own and buttons don't nest. */
-                        <div
+                        <FolderDropZone
                           key={folder.id}
+                          folderDrag={folderDrag}
+                          destinationId={folder.id}
                           data-folder-id={folder.id}
+                          draggable={canDragFolder || undefined}
+                          onDragStart={canDragFolder ? (e) => folderDrag.onDragStart(folder, e) : undefined}
+                          onDragEnd={canDragFolder ? folderDrag.onDragEnd : undefined}
                           className={`group flex items-center pr-1.5 transition-colors ${
                             col.activeId === folder.id
                               ? 'bg-bambu-green/20 text-bambu-green'
@@ -3121,12 +2503,13 @@ export function FileManagerPage() {
                             onDelete={(id) => setDeleteConfirm({ type: 'folder', id })}
                             onLink={setLinkFolder}
                             onRename={(f) => setRenameItem({ type: 'folder', id: f.id, name: f.name })}
+                            onMove={setMoveFolder}
                             hasPermission={hasPermission}
                             revealOnHover={!isSelectedFolder}
                             tabIndex={isSelectedFolder ? 0 : -1}
                             t={t}
                           />
-                        </div>
+                        </FolderDropZone>
                       );
                     })}
                     {level?.loading && (
@@ -3151,7 +2534,7 @@ export function FileManagerPage() {
                         t={t}
                       />
                     ))}
-                  </div>
+                  </FolderDropZone>
                   );
                 })}
                 {/* Files pane — still the selected folder's contents, so a
@@ -3517,6 +2900,17 @@ export function FileManagerPage() {
         />
       )}
 
+      {moveFolder && folders && (
+        <MoveFolderModal
+          folders={folders}
+          folder={moveFolder}
+          onClose={() => setMoveFolder(null)}
+          onMove={(parentId) => moveFolderMutation.mutate({ id: moveFolder.id, parentId })}
+          isLoading={moveFolderMutation.isPending}
+          t={t}
+        />
+      )}
+
       {showUploadModal && (
         <FileUploadModal
           folderId={selectedFolderId}
@@ -3592,6 +2986,12 @@ export function FileManagerPage() {
           mode="create"
           libraryFileId={printVariantFiles?.[0]?.id ?? printFile.id}
           variantFiles={printVariantFiles}
+          // A version group is by definition alternatives; only an explicit
+          // selection (the same one printVariantFiles prefers) may mean separate
+          // jobs (#3462).
+          separateJobsAllowed={selectedSlicedFiles.length > 1 || resumeRun}
+          resumeSeparateJobs={resumeRun ? separateJobsRun! : undefined}
+          onSeparateJobsProgress={setSeparateJobsRun}
           // Naming a cross-model job after one of its files reads as though the
           // others aren't part of it.
           archiveName={
@@ -3599,9 +2999,20 @@ export function FileManagerPage() {
               ? `${printVariantFiles[0].filename} ${t('common.plusNMore', { count: printVariantFiles.length - 1 })}`
               : printFile.print_name || printFile.filename
           }
-          onClose={() => setPrintFile(null)}
+          onClose={() => {
+            setPrintFile(null);
+            // Closed after a refusal: what went in leaves the selection, and the
+            // rest reopens as that run (see separateJobsRun).
+            if (separateJobsRun) {
+              const done = separateJobsRun.queuedFileIds;
+              setSelectedFiles((prev) => prev.filter((id) => !done.includes(id)));
+              queryClient.invalidateQueries({ queryKey: ['library-files'] });
+              queryClient.invalidateQueries({ queryKey: ['queue'] });
+            }
+          }}
           onSuccess={() => {
             setPrintFile(null);
+            setSeparateJobsRun(null);
             setSelectedFiles([]);
             queryClient.invalidateQueries({ queryKey: ['library-files'] });
             queryClient.invalidateQueries({ queryKey: ['queue'] });

@@ -1,21 +1,27 @@
-"""Multi-Location Farm Mesh & P2P-Relay für dezentrale Druckfarmen (Phase 25).
+"""Farm-Verbund: Auslastung mehrerer PrintLab-Standorte in einer Übersicht (Phase 25).
 
-Ermöglicht die standortübergreifende Vernetzung mehrerer Druckwerkstätten
-(z.B. München, Stuttgart, Berlin) in einem gemeinsamen Leitstand inklusive
-dynamischem Cross-Location Job-Routing bei lokaler Farm-Überlastung.
-
-Hinweis (T8g-16): dieser Dienst ist eine Simulation mit hart kodierten Werten
-(fixierter Lokalknoten, fabrizierte Latenzen, „Routing" als Empfehlungstext).
-Gesendet wird nichts; die Endpunkte markieren ihre Antworten deshalb mit
-``simulated: true`` (siehe farm_mesh_route.py), bis eine echte Mesh-Pflege
-dahinter steht.
+Jeder Standort wird mit Adresse und API-Schlüssel eingetragen und unter ``/api/v1/mesh/local-load`` abgefragt
+(:func:`refresh_peers`) oder meldet sich selbst über den Herzschlag. Eigene Druckerzahl und Warteschlange kommen aus
+der Datenbank. Die Zuteilung nennt den Standort mit der kürzesten Warteschlange; sie ist eine Empfehlung, die
+Druckdatei wird nicht übertragen.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
+
+import httpx
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.core.config import settings
+from backend.app.services.secret_codec import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger(__name__)
 
@@ -32,14 +38,85 @@ NODE_STALE_AFTER = timedelta(minutes=30)
 LOCAL_NODE: dict[str, Any] = {
     "node_id": "NODE-LOCAL-HQ",
     "name": "PrintLab Hauptwerkstatt",
-    "location": "München HQ",
-    "api_url": "http://localhost:8000",
+    "location": "",
     "role": "LEADER",
     "active": True,
 }
 
 # Verbundene Peer-Knoten im Mesh
 _mesh_nodes: dict[str, dict[str, Any]] = {}
+_NODES_FILE: Path = settings.base_dir / "farm_mesh.json"
+_POLL_TIMEOUT_S = 5.0
+
+
+def _save_nodes() -> None:
+    rows = [{**n, "auth_token": encrypt_secret(str(n.get("auth_token") or ""))} for n in _mesh_nodes.values()]
+    try:
+        _NODES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _NODES_FILE.with_name(_NODES_FILE.name + ".tmp")
+        tmp.write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_NODES_FILE)
+    except OSError as exc:
+        logger.error("[FarmMesh] Standorte konnten nicht gespeichert werden: %s", exc)
+
+
+def load_nodes() -> None:
+    """Liest die gespeicherten Standorte; ein unlesbares Token bleibt leer und muss neu gesetzt werden."""
+    try:
+        rows = json.loads(_NODES_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as exc:
+        logger.error("[FarmMesh] Standortdatei nicht lesbar: %s", exc)
+        return
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not row.get("node_id"):
+            continue
+        try:
+            row["auth_token"] = decrypt_secret(str(row.get("auth_token") or ""))
+        except ValueError:
+            logger.error("[FarmMesh] Token von %s nicht lesbar, bitte neu eintragen.", row["node_id"])
+            row["auth_token"] = ""
+        _mesh_nodes[str(row["node_id"])] = row
+
+
+async def get_local_load(db: AsyncSession) -> dict[str, int]:
+    """Aktive Drucker und wartende Aufträge dieses Standorts."""
+    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.models.printer import Printer
+
+    printers = await db.scalar(select(func.count()).select_from(Printer).where(Printer.is_active.is_(True)))
+    queued = await db.scalar(select(func.count()).select_from(PrintQueueItem).where(PrintQueueItem.status == "pending"))
+    return {"printers_count": int(printers or 0), "queue_depth": int(queued or 0)}
+
+
+async def refresh_peers(transport: httpx.AsyncBaseTransport | None = None) -> None:
+    """Fragt alle Standorte gleichzeitig ab. Wer nicht antwortet, wird ``OFFLINE`` und behält seine letzten Werte."""
+
+    async def poll(client: httpx.AsyncClient, node: dict[str, Any]) -> None:
+        token = str(node.get("auth_token") or "")
+        started = time.monotonic()
+        try:
+            resp = await client.get(
+                f"{str(node['api_url']).rstrip('/')}/api/v1/mesh/local-load",
+                headers={"X-API-Key": token} if token else {},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            printers, queued = int(data["printers_count"]), int(data["queue_depth"])
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError) as exc:
+            node["status"] = "OFFLINE"
+            node["last_error"] = (
+                f"HTTP {exc.response.status_code}"
+                if isinstance(exc, httpx.HTTPStatusError)
+                else ("nicht erreichbar" if isinstance(exc, httpx.HTTPError) else "ungültige Antwort")
+            )
+            return
+        node.pop("last_error", None)
+        record_node_heartbeat(node["node_id"], printers, queued, (time.monotonic() - started) * 1000)
+
+    async with httpx.AsyncClient(timeout=_POLL_TIMEOUT_S, follow_redirects=False, transport=transport) as client:
+        await asyncio.gather(*(poll(client, node) for node in list(_mesh_nodes.values())))
 
 
 def get_local_node_info() -> dict[str, Any]:
@@ -60,7 +137,7 @@ def register_peer_node(
     location: str,
     api_url: str,
     auth_token: str = "",
-    printers_count: int = 4,
+    printers_count: int = 0,
 ) -> dict[str, Any]:
     """Registriert einen neuen Standortknoten im Multi-Location Mesh."""
     clean_id = node_id.strip().upper()
@@ -71,17 +148,18 @@ def register_peer_node(
         "location": location.strip(),
         "api_url": api_url.strip(),
         "auth_token": auth_token.strip(),
-        "printers_count": max(1, int(printers_count)),
-        "status": "ONLINE",
-        "last_heartbeat": now_iso,
-        "latency_ms": 15.0,
+        "printers_count": max(0, int(printers_count)),
+        "status": "PENDING",  # bis zur ersten Antwort oder zum ersten Herzschlag
+        "last_heartbeat": None,
+        "latency_ms": None,
         "queue_depth": 0,
         "registered_at": now_iso,
     }
     _mesh_nodes[clean_id] = record
+    _save_nodes()
     logger.info("[FarmMesh] Neuer Standortknoten registriert: %s (%s, %s)", clean_id, name, location)
     return {
-        "simulated": True,
+        "simulated": False,
         "success": True,
         "node": _public_view(record),
         "message": f"Standortknoten '{name}' ({clean_id}) erfolgreich in das Farm-Mesh aufgenommen.",
@@ -98,6 +176,7 @@ def remove_peer_node(node_id: str) -> bool:
     clean_id = node_id.strip().upper()
     if clean_id in _mesh_nodes:
         del _mesh_nodes[clean_id]
+        _save_nodes()
         logger.info("[FarmMesh] Standortknoten '%s' aus Mesh entfernt.", clean_id)
         return True
     return False
@@ -125,7 +204,7 @@ def record_node_heartbeat(
     clean_id = node_id.strip().upper()
     node = _mesh_nodes.get(clean_id)
     if node is None:
-        return {"simulated": True, "success": False, "node_id": clean_id, "reason": "unbekannter Knoten"}
+        return {"simulated": False, "success": False, "node_id": clean_id, "reason": "unbekannter Knoten"}
     node["last_heartbeat"] = datetime.now(timezone.utc).isoformat()
     node["status"] = "ONLINE"
     node["printers_count"] = max(0, int(active_printers))
@@ -133,7 +212,7 @@ def record_node_heartbeat(
     node["latency_ms"] = round(float(latency_ms), 1)
 
     return {
-        "simulated": True,
+        "simulated": False,
         "success": True,
         "node_id": clean_id,
         "status": "ONLINE",
@@ -159,8 +238,10 @@ def _effective_status(node: dict[str, Any], now: datetime | None = None) -> str:
     return str(node.get("status", "ONLINE"))
 
 
-def get_mesh_aggregated_overview() -> dict[str, Any]:
+def get_mesh_aggregated_overview(local_load: dict[str, int] | None = None) -> dict[str, Any]:
     """Berechnet die aggregierten Telemetriedaten des gesamten Standort-Clusters.
+
+    ``local_load`` kommt aus :func:`get_local_load`; ohne Angabe zählt der eigene Standort mit null.
 
     Die Antwort enthält die ``_public_view``-Fassung der Knoten: Tokens
     (``auth_token``) verlassen den Dienst über keine Leseschnittstelle
@@ -178,20 +259,21 @@ def get_mesh_aggregated_overview() -> dict[str, Any]:
             stale_count += 1
         remote_views.append(view)
 
-    all_nodes = [dict(LOCAL_NODE, status="ONLINE")] + remote_views
-    total_printers = sum(n.get("printers_count", 2) for n in all_nodes)
+    local_view = {**LOCAL_NODE, **(local_load or {})}
+    all_nodes = [dict(local_view, status="ONLINE")] + remote_views
+    total_printers = sum(n.get("printers_count", 0) for n in all_nodes)
     total_queue_jobs = sum(n.get("queue_depth", 0) for n in all_nodes)
     online_count = sum(1 for n in all_nodes if n.get("status", "ONLINE") == "ONLINE")
 
     return {
-        "simulated": True,
+        "simulated": False,
         "mesh_health": "HEALTHY" if online_count == len(all_nodes) else "DEGRADED",
         "total_locations_count": len(all_nodes),
         "online_nodes_count": online_count,
         "stale_nodes_count": stale_count,
         "total_cluster_printers": total_printers,
         "total_cluster_queue_jobs": total_queue_jobs,
-        "local_node": dict(LOCAL_NODE),
+        "local_node": local_view,
         "remote_nodes": remote_views,
         "timestamp": now.isoformat(),
     }
@@ -203,38 +285,40 @@ def route_job_across_mesh(
     required_grams: float = 50.0,
     local_farm_busy: bool = True,
 ) -> dict[str, Any]:
-    """Wählt den optimalen Standort im Mesh zur Fertigung des Druckauftrags aus (Simulation, T8g-16)."""
-    if not local_farm_busy or not _mesh_nodes:
+    """Empfiehlt den Standort für einen Auftrag. Übertragen wird nichts (``transferred`` ist immer ``False``)."""
+    base = {
+        "simulated": False,
+        "transferred": False,
+        "job_name": job_name,
+        "material": material,
+        "required_grams": required_grams,
+    }
+    online = [n for n in _mesh_nodes.values() if _effective_status(n) == "ONLINE" and n.get("printers_count", 0) > 0]
+    if not local_farm_busy or not online:
         return {
-            "simulated": True,
+            **base,
             "routed_target": "LOCAL",
             "target_node_id": LOCAL_NODE["node_id"],
             "target_node_name": LOCAL_NODE["name"],
-            "reason": "Lokale Druckerfarm verfügt über ausreichende Kapazität.",
-            "job_name": job_name,
-            "material": material,
+            "reason": "Eigener Standort hat Kapazität."
+            if not local_farm_busy
+            else "Kein anderer Standort mit Drucker ist erreichbar.",
         }
 
-    # Besten Remote-Knoten nach geringster Warteschlangentiefe auswählen
-    best_peer = min(_mesh_nodes.values(), key=lambda n: n.get("queue_depth", 999))
-    logger.info(
-        "[FarmMesh] Auftrag '%s' (%s, %.1fg) an Remote-Standort '%s' geroutet (Queue=%d).",
-        job_name,
-        material,
-        required_grams,
-        best_peer["name"],
-        best_peer["queue_depth"],
-    )
-
+    best_peer = min(online, key=lambda n: n.get("queue_depth", 0) / n["printers_count"])
     return {
-        "simulated": True,
+        **base,
         "routed_target": "REMOTE",
         "target_node_id": best_peer["node_id"],
         "target_node_name": best_peer["name"],
         "target_location": best_peer["location"],
         "target_api_url": best_peer["api_url"],
-        "reason": f"Lokale Farm ausgelastet. Automatische Weiterleitung an Partner-Standort mit geringster Warteschlange ({best_peer['queue_depth']} Jobs).",
-        "job_name": job_name,
-        "material": material,
-        "required_grams": required_grams,
+        "reason": f"Kürzeste Wartezeit: {best_peer['queue_depth']} wartende Aufträge auf "
+        f"{best_peer['printers_count']} Druckern. Die Druckdatei bitte dort einreihen.",
     }
+
+
+try:
+    load_nodes()
+except Exception as exc:  # noqa: BLE001 — eine kaputte Datei darf den Start nicht verhindern
+    logger.error("[FarmMesh] Standorte nicht geladen: %s", exc)

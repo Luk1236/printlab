@@ -313,6 +313,24 @@ async def _take_new_hms_faults_and_save(printer_id: int, errors: list) -> list:
     return new
 
 
+async def _forget_cleared_hms_faults(printer_id: int, state: PrinterState) -> None:
+    """Drop the notified set once the printer has listed no fault for the grace period.
+
+    The grace period keeps flapping faults (brief hms:[] gaps) from re-triggering
+    notifications. Some HMS codes (e.g. chamber temp regulation during PETG prints)
+    toggle on/off every few seconds as conditions fluctuate around thresholds.
+    """
+    if printer_id not in _notified_hms_errors:
+        return
+    now = _rt().time.time()
+    if getattr(state, "hms_errors", None):
+        _hms_last_seen[printer_id] = now
+    elif now - _hms_last_seen.get(printer_id, 0) >= _HMS_CLEAR_GRACE_SECONDS:
+        _notified_hms_errors.pop(printer_id, None)
+        _hms_last_seen.pop(printer_id, None)
+        await _save_notified_hms_faults(printer_id)
+
+
 async def _load_notified_hms_faults() -> None:
     """Restore the faults notified before the restart (#3486).
 
@@ -599,7 +617,10 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         f"{state.stg_cur}:{bed_target}:{nozzle_target}:"
         f"{state.cooling_fan_speed}:{state.big_fan1_speed}:{state.big_fan2_speed}:"
         f"{state.chamber_light}:{state.active_extruder}:{state.tray_now}:{vt_tray_key}:"
-        f"{ams_dry_key}:{ams_tray_key}:{state.door_open}:{state.ams_filament_backup}:{fts_key}"
+        f"{ams_dry_key}:{ams_tray_key}:{state.door_open}:{state.ams_filament_backup}:{fts_key}:"
+        # Störungen gehören dazu: an einem kalten, ruhenden Drucker ändert sich sonst kein Wert,
+        # und eine neue Störung käme weder in der Anzeige noch als Meldung an.
+        f"{sorted(_hms_notify_key(e) for e in (getattr(state, 'hms_errors', None) or []))}"
     )
 
     is_active_print = state.state in _ACTIVE_PRINT_STATES
@@ -703,6 +724,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
             )
     except Exception:
         pass  # Don't fail status callback if MQTT fails
+
+    # Before the dedup check: the grace period runs on time, not on status changes.
+    await _forget_cleared_hms_faults(printer_id, state)
 
     if _last_status_broadcast.get(printer_id) == status_key:
         return  # No change, skip WebSocket broadcast
@@ -832,18 +856,6 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
 
             except Exception as e:
                 logger.warning(f"HMS error notification failed: {e}")
-
-    else:
-        # No HMS errors — only clear tracking after a grace period to prevent
-        # flapping errors (brief hms:[] gaps) from re-triggering notifications.
-        # Some HMS codes (e.g. chamber temp regulation during PETG prints) toggle
-        # on/off every few seconds as conditions fluctuate around thresholds.
-        if printer_id in _notified_hms_errors:
-            last_seen = _hms_last_seen.get(printer_id, 0)
-            if _rt().time.time() - last_seen >= _HMS_CLEAR_GRACE_SECONDS:
-                _notified_hms_errors.pop(printer_id, None)
-                _hms_last_seen.pop(printer_id, None)
-                await _save_notified_hms_faults(printer_id)
 
     await _rt().ws_manager.send_printer_status(
         printer_id,

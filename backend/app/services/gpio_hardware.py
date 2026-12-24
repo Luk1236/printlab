@@ -55,6 +55,9 @@ class GpioHardwareService:
         self._gpio = None
         self._is_simulated = True
         self._last_edge_time: dict[int, float] = {}
+        self._pins_ready = False
+        self._monitor_error: str | None = None
+        self._output_lock = threading.Lock()
 
         self.config = self._load_config()
         self._init_gpio()
@@ -83,6 +86,7 @@ class GpioHardwareService:
 
     def _init_gpio(self) -> None:
         """Initialisiert RPi.GPIO bzw. rpi-lgpio auf dem Raspberry Pi falls vorhanden."""
+        self._pins_ready = False
         if self.config.get("is_simulation", False):
             self._is_simulated = True
             self._gpio = None
@@ -96,10 +100,114 @@ class GpioHardwareService:
             self._gpio = gpio
             self._is_simulated = False
             logger.info("[GPIO] RPi.GPIO Hardware-Treiber erfolgreich initialisiert.")
+            if self.config.get("enabled"):
+                self._setup_pins()
         except Exception:
             self._gpio = None
             self._is_simulated = True
             logger.debug("[GPIO] Kein physisches RPi.GPIO verfügbar. Verwende Simulations-Modus.")
+
+    def _setup_pins(self) -> bool:
+        """Richtet die Taster- und LED-Pins ein; ohne das lehnt RPi.GPIO jedes Lesen ab.
+
+        Der Not-Halt liegt gegen 3,3 V mit Pull-Down: beim Öffner (``nc``) heißt LOW gedrückt, und ein Kabelbruch
+        löst ebenfalls aus. Quittier- und Pausetaste liegen gegen GND mit Pull-Up.
+        """
+        gpio = self._gpio
+        if gpio is None:
+            return False
+        c = self.config
+        try:
+            gpio.setup(int(c["estop_pin"]), gpio.IN, pull_up_down=gpio.PUD_DOWN)
+            gpio.setup(int(c["button_ack_pin"]), gpio.IN, pull_up_down=gpio.PUD_UP)
+            gpio.setup(int(c["button_pause_pin"]), gpio.IN, pull_up_down=gpio.PUD_UP)
+            gpio.setup(int(c["status_led_pin"]), gpio.OUT, initial=gpio.LOW)
+        except Exception as exc:
+            self._pins_ready = False
+            self._report_monitor_error(f"Pins konnten nicht eingerichtet werden: {exc}")
+            return False
+        self._pins_ready = True
+        self._monitor_error = None
+        return True
+
+    def _report_monitor_error(self, message: str) -> None:
+        """Meldet eine Störung der Überwachung einmal je Ursache; der Not-Halt-Taster wirkt dann nicht."""
+        if message != self._monitor_error:
+            logger.error("[GPIO] Taster-Überwachung gestört, der Not-Halt-Taster wirkt nicht: %s", message)
+        self._monitor_error = message
+
+    def output_problem(self, pin: int) -> str | None:
+        """Grund, warum ``pin`` nicht als Ausgang geschaltet werden darf; ``None``, wenn er frei ist."""
+        if self._gpio is None or self._is_simulated:
+            return "Kein GPIO verfügbar (kein Raspberry Pi oder Simulation eingeschaltet)."
+        c = self.config
+        if c.get("enabled"):
+            for key in ("estop_pin", "button_ack_pin", "button_pause_pin", "status_led_pin"):
+                if int(c[key]) == int(pin):
+                    return f"GPIO {pin} ist schon belegt ({key})."
+        mechanik_cfg = DATA_DIR / "gpio_mechanik.json"
+        if mechanik_cfg.is_file():
+            from werkzeuge.gpio_mechanik import load_config
+
+            try:
+                used = load_config(mechanik_cfg)["pins"]
+            except Exception as exc:  # noqa: BLE001 — unklare Belegung: lieber nicht schalten
+                return f"Pinbelegung der Türmechanik ist nicht lesbar: {exc}"
+            for name, value in used.items():
+                if int(value) == int(pin):
+                    return f"GPIO {pin} ist schon von der Türmechanik belegt ({name})."
+        return None
+
+    def _hold(self, seconds: float) -> bool:
+        """Wartet; bricht sofort ab, sobald der Not-Halt auslöst."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self._estop_triggered:
+                return False
+            time.sleep(0.01)
+        return not self._estop_triggered
+
+    def drive_ejector(self, mode: str, pin: int, seconds: float) -> tuple[bool, str]:
+        """Schaltet einen Auswerfer: ``gpio_pneumatic`` als Impuls, ``gpio_servo`` als Hub 0° → 90° → 0°.
+
+        Der Ausgang wird in jedem Fall wieder abgeschaltet, auch bei Fehler oder Not-Halt.
+        """
+        problem = self.output_problem(pin)
+        if problem:
+            return False, problem
+        if not self._output_lock.acquire(blocking=False):
+            return False, "Ein Auswurf läuft bereits."
+        gpio = self._gpio
+        pwm = None
+        try:
+            gpio.setup(pin, gpio.OUT, initial=gpio.LOW)
+            if mode == "gpio_pneumatic":
+                gpio.output(pin, gpio.HIGH)
+                completed = self._hold(seconds)
+            else:
+                pwm = gpio.PWM(pin, 50)
+                pwm.start(2.5)  # 0,5 ms = 0°
+                completed = self._hold(0.3)
+                if completed:
+                    pwm.ChangeDutyCycle(7.5)  # 1,5 ms = 90°
+                    completed = self._hold(seconds)
+                if completed:
+                    pwm.ChangeDutyCycle(2.5)
+                    completed = self._hold(0.6)
+            if not completed:
+                return False, "Not-Halt während des Auswurfs — abgebrochen."
+            return True, "Auswerfer hat ausgelöst."
+        except Exception as exc:  # noqa: BLE001 — jeder Treiberfehler heißt: nicht ausgeworfen
+            logger.error("[GPIO] Auswerfer an GPIO %s fehlgeschlagen: %s", pin, exc)
+            return False, f"Auswerfer-Ausgang fehlgeschlagen: {exc}"
+        finally:
+            try:
+                if pwm is not None:
+                    pwm.stop()
+                gpio.output(pin, gpio.LOW)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("[GPIO] Auswerfer-Ausgang %s ließ sich nicht abschalten: %s", pin, exc)
+            self._output_lock.release()
 
     def is_estop_active(self) -> bool:
         """Liefert True, wenn der Not-Halt aktuell verriegelt ist."""
@@ -117,7 +225,7 @@ class GpioHardwareService:
 
             # Physische Pegel auslesen falls Hardware vorhanden
             pin_levels = {}
-            if self._gpio and not self._is_simulated:
+            if self._gpio and not self._is_simulated and self._pins_ready:
                 try:
                     pin_levels[estop_pin] = self._gpio.input(estop_pin)
                     pin_levels[ack_pin] = self._gpio.input(ack_pin)
@@ -132,6 +240,8 @@ class GpioHardwareService:
             return {
                 "enabled": bool(c["enabled"]),
                 "is_simulated": self._is_simulated,
+                "monitoring": bool(self._thread and self._thread.is_alive() and self._pins_ready),
+                "monitor_error": self._monitor_error,
                 "estop_triggered": self._estop_triggered,
                 "estop_source": self._last_estop_source,
                 "estop_button_physically_pressed": is_estop_btn_pressed,
@@ -165,16 +275,25 @@ class GpioHardwareService:
             logger.warning("[Not-Halt] HardwareExtension emergency_stop fehlgeschlagen: %s", exc)
 
         # 2. Alle aktiven Drucker sofort stoppen / pausieren
+        stopped: list[int] = []
+        failed: list[int] = []
         try:
-            printers = printer_manager.get_all_printers()
-            for p in printers:
-                client = printer_manager.get_client(p.id)
-                if client and client.state and client.state.connected:
-                    if getattr(client.state, "state", None) in ("RUNNING", "PREPARE", "SLICING"):
-                        logger.warning("[Not-Halt] Sende sofortigen Not-Stopp an Drucker %s", p.id)
-                        printer_manager.stop_print(p.id)
+            statuses = printer_manager.get_all_statuses()
         except Exception as exc:
-            logger.error("[Not-Halt] Drucker-Stopp-Signal fehlgeschlagen: %s", exc)
+            statuses = {}
+            logger.error("[Not-Halt] Druckerliste nicht lesbar, kein Drucker gestoppt: %s", exc)
+        for printer_id, state in statuses.items():
+            if not state or not state.connected or state.state not in ("RUNNING", "PREPARE", "SLICING"):
+                continue
+            logger.warning("[Not-Halt] Sende sofortigen Not-Stopp an Drucker %s", printer_id)
+            try:
+                sent = bool(printer_manager.stop_print(printer_id))
+            except Exception as exc:  # ein Drucker darf den Stopp der übrigen nicht verhindern
+                sent = False
+                logger.error("[Not-Halt] Stopp an Drucker %s fehlgeschlagen: %s", printer_id, exc)
+            (stopped if sent else failed).append(printer_id)
+        if failed:
+            logger.critical("[Not-Halt] Drucker %s haben den Stopp NICHT angenommen — am Gerät ausschalten!", failed)
 
         # 3. Status-LED auf Rot setzen
         self._set_led_output("estop")
@@ -182,11 +301,11 @@ class GpioHardwareService:
         # 4. Audit-Log schreiben
         audit_log.record(
             action="emergency_stop",
-            ok=True,
+            ok=not failed,
             message=f"Not-Halt ausgelöst ({source})",
             printer_id=1,
             user=user or "hardware_button",
-            details={"source": source},
+            details={"source": source, "stopped_printers": stopped, "failed_printers": failed},
         )
 
         return self.get_status()
@@ -225,7 +344,7 @@ class GpioHardwareService:
     def _set_led_output(self, state: str) -> None:
         """Steuert die Hardware-Status-LED an."""
         self._led_state = state
-        if not self._gpio or self._is_simulated:
+        if not self._gpio or self._is_simulated or not self._pins_ready:
             return
         try:
             led_pin = int(self.config["status_led_pin"])
@@ -244,8 +363,12 @@ class GpioHardwareService:
             from werkzeuge.gpio_mechanik import Mechanik, load_config
 
             mech = Mechanik(gpio=self._gpio, config=load_config())
-            mech.move_servo(angle)
-            mech.cleanup()
+            try:
+                mech.move_servo(angle)
+            finally:
+                mech.cleanup()  # gibt alle Pins frei, auch die der Taster
+                if self.config.get("enabled"):
+                    self._init_gpio()
             return True, f"Servo erfolgreich auf {angle:.1f}° gefahren."
         except Exception as exc:
             logger.error("[GPIO] Servotest auf %.1f° fehlgeschlagen: %s", angle, exc)
@@ -289,7 +412,7 @@ class GpioHardwareService:
         """Hintergrund-Überwachung für GPIO-Taster (Polling mit 20ms)."""
         logger.info("[GPIO] Hardware-Taster Überwachung gestartet.")
         while not self._stop_event.is_set():
-            if self._gpio and not self._is_simulated and self.config.get("enabled"):
+            if self._gpio and not self._is_simulated and self._pins_ready and self.config.get("enabled"):
                 try:
                     c = self.config
                     estop_pin = int(c["estop_pin"])
@@ -317,15 +440,22 @@ class GpioHardwareService:
                         try:
                             client = printer_manager.get_client(1)
                             if client and getattr(client.state, "state", None) == "RUNNING":
-                                printer_manager.pause_print(1)
+                                client.pause_print()
                             elif client and getattr(client.state, "state", None) == "PAUSE":
-                                printer_manager.resume_print(1)
+                                client.resume_print()
                         except Exception:
-                            logger.debug("Fehler ignoriert", exc_info=True)
+                            logger.warning("[GPIO] Pausetaste ohne Wirkung", exc_info=True)
                 except Exception as exc:
-                    logger.debug("[GPIO] Fehler in Polling-Schleife: %s", exc)
+                    self._report_monitor_error(str(exc))
 
             time.sleep(0.02)
+
+    def start_if_enabled(self) -> bool:
+        """Beim Programmstart: nimmt die Überwachung auf, wenn sie eingeschaltet ist."""
+        if not self.config.get("enabled"):
+            return False
+        self.start()
+        return True
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():

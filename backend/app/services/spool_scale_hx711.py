@@ -1,6 +1,8 @@
 """HX711 24-Bit ADC Wägezellen-Service für Spulengewicht und Rest-Gramm-Eichung (Phase 21).
 
-Unterstützt Raspberry Pi GPIOs (DT/SCK) sowie simulationsbasierte Prüfungen.
+Liest eine echte Wägezelle über Raspberry-Pi-GPIOs (DT/SCK), sobald ``hardware_enabled`` gesetzt ist, und
+liefert sonst Simulationswerte. Ist die Hardware eingeschaltet, aber nicht lesbar, gibt es einen Fehler und
+nie einen simulierten Wert.
 Ermöglicht automatischen Leergewicht-Abzug (Tara) nach Spulenhersteller
 und Preflight-Prüfungen vor dem Druckstart gegen Filament-Fehlmengen.
 """
@@ -10,6 +12,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import statistics
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -44,10 +49,91 @@ _state = {
     "simulated_gross_grams": 980.0,  # z.B. 750g PLA + 230g Bambu-Spule
     "dt_pin": DEFAULT_DT_PIN,
     "sck_pin": DEFAULT_SCK_PIN,
-    "is_hardware_available": False,
+    "hardware_enabled": False,
 }
 
-_PERSISTED_KEYS = ("tare_offset", "calibration_factor", "simulated_gross_grams", "dt_pin", "sck_pin")
+_PERSISTED_KEYS = (
+    "tare_offset",
+    "calibration_factor",
+    "simulated_gross_grams",
+    "dt_pin",
+    "sck_pin",
+    "hardware_enabled",
+)
+
+READY_TIMEOUT_S = 0.6  # der HX711 liefert 10 oder 80 Werte je Sekunde
+MAX_SCK_HIGH_S = 50e-6  # ab 60 µs HIGH schaltet sich der HX711 ab, die Bits danach sind ungültig
+SAMPLES = 7
+MIN_VALID_SAMPLES = 4
+
+_read_lock = threading.Lock()
+
+
+class ScaleError(RuntimeError):
+    """Die Wägezelle ist eingeschaltet, liefert aber keinen brauchbaren Messwert."""
+
+
+def is_hardware_enabled() -> bool:
+    return bool(_state["hardware_enabled"])
+
+
+def _gpio() -> Any:
+    from backend.app.services.gpio_hardware import gpio_service
+
+    for pin in (int(_state["dt_pin"]), int(_state["sck_pin"])):
+        problem = gpio_service.output_problem(pin)
+        if problem:
+            raise ScaleError(problem)
+    return gpio_service._gpio
+
+
+def _read_sample(gpio: Any, dt: int, sck: int, clock: Any = time.perf_counter) -> int | None:
+    """Ein 24-Bit-Wert (Kanal A, Verstärkung 128); ``None``, wenn der Takt gestört war."""
+    deadline = clock() + READY_TIMEOUT_S
+    while gpio.input(dt):
+        if clock() >= deadline:
+            raise ScaleError("HX711 antwortet nicht (Verkabelung, Pins und Stromversorgung prüfen).")
+        time.sleep(0.001)
+    value, clean = 0, True
+    for bit in range(25):  # 24 Datenbits, der 25. Takt wählt Kanal A mit Verstärkung 128
+        start = clock()
+        gpio.output(sck, 1)
+        gpio.output(sck, 0)
+        clean = clean and (clock() - start) <= MAX_SCK_HIGH_S
+        if bit < 24:
+            value = (value << 1) | (1 if gpio.input(dt) else 0)
+    if not clean or value in (0x7FFFFF, 0x800000):  # Bereichsende: übersteuert oder Zelle nicht angeschlossen
+        return None
+    return value - (1 << 24) if value & 0x800000 else value
+
+
+def read_raw_counts() -> float:
+    """Median mehrerer Rohwerte der echten Wägezelle."""
+    with _read_lock:
+        gpio = _gpio()
+        dt, sck = int(_state["dt_pin"]), int(_state["sck_pin"])
+        try:
+            gpio.setup(dt, gpio.IN)
+            gpio.setup(sck, gpio.OUT, initial=gpio.LOW)
+            samples = [s for s in (_read_sample(gpio, dt, sck) for _ in range(SAMPLES)) if s is not None]
+        except ScaleError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — Treiberfehler nie als Gewicht ausgeben
+            raise ScaleError(f"HX711 konnte nicht gelesen werden: {exc}") from exc
+    if len(samples) < MIN_VALID_SAMPLES:
+        raise ScaleError("HX711 liefert keine stabilen Werte (Zelle übersteuert, lose oder Pi ausgelastet).")
+    return float(statistics.median(samples))
+
+
+def configure_hardware(enabled: bool, dt_pin: int | None = None, sck_pin: int | None = None) -> dict[str, Any]:
+    """Schaltet die echte Wägezelle ein oder aus und legt ihre Pins (BCM) fest."""
+    dt = int(dt_pin if dt_pin is not None else _state["dt_pin"])
+    sck = int(sck_pin if sck_pin is not None else _state["sck_pin"])
+    if dt == sck:
+        raise ValueError("DT und SCK brauchen zwei verschiedene Pins.")
+    _state.update(hardware_enabled=bool(enabled), dt_pin=dt, sck_pin=sck)
+    persist_state()
+    return get_scale_status()
 
 
 def persist_state() -> None:
@@ -98,20 +184,20 @@ def get_scale_status() -> dict[str, Any]:
     """Liefert den aktuellen Sensor- und Kalibrierungsstatus der HX711-Wägezelle."""
     return {
         "is_active": True,
-        "is_simulated": not _state["is_hardware_available"],
-        "hardware_available": bool(_state["is_hardware_available"]),
+        "is_simulated": not is_hardware_enabled(),
+        "hardware_available": is_hardware_enabled(),
+        "hardware_enabled": is_hardware_enabled(),
         "pins": {"dt_pin": _state["dt_pin"], "sck_pin": _state["sck_pin"]},
         "tare_offset": _state["tare_offset"],
         "calibration_factor": _state["calibration_factor"],
-        "last_gross_weight_grams": round(_state["simulated_gross_grams"], 1),
+        "last_gross_weight_grams": None if is_hardware_enabled() else round(_state["simulated_gross_grams"], 1),
         "spool_profiles": EMPTY_SPOOL_TARE_GRAMS,
     }
 
 
 def tare_scale() -> dict[str, Any]:
     """Nullt die Wägezelle mit aufliegendem Wiegeteller (Tara)."""
-    # In Simulation setzen wir den aktuellen Offset
-    _state["tare_offset"] = 42000.0
+    _state["tare_offset"] = read_raw_counts() if is_hardware_enabled() else 42000.0
     persist_state()
     logger.info("[HX711] Waage erfolgreich tariert (Offset=%.1f).", _state["tare_offset"])
     return {
@@ -126,8 +212,15 @@ def calibrate_scale(known_weight_grams: float, raw_reading: float | None = None)
     if known_weight_grams <= 0.0:
         raise ValueError("Referenzgewicht muss größer als 0 Gramm sein.")
 
-    reading = raw_reading if raw_reading is not None else (_state["calibration_factor"] * known_weight_grams)
+    if raw_reading is not None:
+        reading = raw_reading
+    elif is_hardware_enabled():
+        reading = read_raw_counts() - _state["tare_offset"]
+    else:
+        reading = _state["calibration_factor"] * known_weight_grams
     new_factor = reading / known_weight_grams
+    if abs(new_factor) < 1.0:
+        raise ValueError("Die Waage zeigt mit Referenzgewicht kaum mehr als leer: Gewicht auflegen und neu tarieren.")
     _state["calibration_factor"] = round(new_factor, 3)
     persist_state()
 
@@ -142,7 +235,8 @@ def calibrate_scale(known_weight_grams: float, raw_reading: float | None = None)
 
 def read_raw_gross_weight() -> float:
     """Liest das Bruttogewicht der Wägezelle in Gramm."""
-    # Falls reale Pi GPIO-Hardware verfügbar ist, wird hier der Bit-Burst gelesen
+    if is_hardware_enabled():
+        return round((read_raw_counts() - _state["tare_offset"]) / _state["calibration_factor"], 1)
     return round(_state["simulated_gross_grams"], 1)
 
 
@@ -176,8 +270,7 @@ def verify_job_filament_preflight(
 ) -> dict[str, Any]:
     """Prüft vor dem Druckstart, ob das auf der Spule befindliche Material für den Job ausreicht.
 
-    T7d-02: Ohne echte Wägezelle (``_state["is_hardware_available"]`` ist
-    ohne Hardwaretreiber immer ``False``) wird **nie** ``can_safely_print:
+    T7d-02: Ohne echte Wägezelle (``hardware_enabled`` aus) wird **nie** ``can_safely_print:
     True`` gemeldet — die Prüfung läuft auf reinen Simulationsdaten und
     liefert ein neutrales Ergebnis mit Grund. Wer eine echte
     Druckfreigabe auf Waagen-Daten stützen will, muss zuerst echte
@@ -191,7 +284,7 @@ def verify_job_filament_preflight(
     net_available = reading["net_filament_grams"]
     total_needed = required_grams + safety_margin_grams
 
-    hardware_available = bool(_state["is_hardware_available"])
+    hardware_available = is_hardware_enabled()
     # Fail-closed: ohne echte Hardware darf die Waage keine Druckfreigabe geben.
     can_print = hardware_available and net_available >= total_needed
     remaining_after = round(net_available - required_grams, 1)

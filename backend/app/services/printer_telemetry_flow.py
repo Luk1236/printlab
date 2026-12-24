@@ -304,6 +304,17 @@ async def on_drying_complete(printer_id: int, ams_id: int):
         )
 
 
+async def on_drying_cycle_end(printer_id: int, cycle):
+    """Mark the spools in an AMS that just finished drying as dried (#2863)."""
+    from backend.app.services.spool_drying import record_drying_cycle
+
+    try:
+        async with _rt().async_session() as db:
+            await record_drying_cycle(db, printer_id, cycle)
+    except Exception as e:
+        logger.warning("Failed to record drying for printer %d (AMS %d): %s", printer_id, cycle.ams_id, e)
+
+
 async def on_assignment_verified(printer_id: int, ams_id: int, tray_id: int, verified: bool, detail: dict):
     """Surface the read-back result of a spool assignment to the UI (#2582).
 

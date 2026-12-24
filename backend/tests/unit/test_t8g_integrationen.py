@@ -95,17 +95,18 @@ def test_mesh_heartbeat_does_not_auto_register(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mesh_overview_is_marked_simulated(async_client):
+async def test_mesh_overview_is_real(async_client):
     resp = await async_client.get("/api/v1/mesh/overview")
     assert resp.status_code == 200
-    assert resp.json()["simulated"] is True
+    assert resp.json()["simulated"] is False
+    assert resp.json()["local_node"]["printers_count"] == 0  # aus der Datenbank, nicht geraten
 
 
-def test_mesh_helpers_are_marked_simulated():
+def test_mesh_routing_ignores_a_node_that_never_answered():
     reg = farm_mesh_relay.register_peer_node("NODE-T8G-SIM", "Sim", "Ort", "http://sim:8000")
-    overview = farm_mesh_relay.get_mesh_aggregated_overview()
     routed = farm_mesh_relay.route_job_across_mesh("job", local_farm_busy=True)
-    assert all(mark["simulated"] is True for mark in (reg, overview, routed))
+    assert reg["node"]["status"] == "PENDING"
+    assert routed.get("target_node_id") != "NODE-T8G-SIM"
     farm_mesh_relay.remove_peer_node("NODE-T8G-SIM")
 
 
@@ -217,7 +218,7 @@ async def test_ecommerce_config_survives_a_restart(async_client, monkeypatch, tm
 
 
 @pytest.mark.asyncio
-async def test_echo_stubs_are_marked_simulated(async_client):
+async def test_order_conversion_alone_is_marked_simulated(async_client):
     from backend.app.services.ecommerce_bridge import (
         process_sap_erp_order,
         process_shopify_order,

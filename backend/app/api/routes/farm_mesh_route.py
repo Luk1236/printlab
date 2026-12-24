@@ -1,9 +1,4 @@
-"""API-Router für Multi-Location Farm Mesh & Standort-Clustering (Phase 25).
-
-Hinweis (T8g-16): Das Mesh ist eine Anzeige-Simulation (keine echte
-Netzkommunikation, hart kodierte Standardwerte). Jede Antwort trägt deshalb das
-Feld ``simulated: true``, bis eine echte Mesh-Pflege angeschlossen ist.
-"""
+"""API-Router für den Farm-Verbund mehrerer PrintLab-Standorte (Phase 25)."""
 
 from __future__ import annotations
 
@@ -11,17 +6,21 @@ import hmac
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.services.farm_mesh_relay import (
+    get_local_load,
     get_local_node_info,
     get_mesh_aggregated_overview,
     get_node_auth_token,
     list_peer_nodes,
     record_node_heartbeat,
+    refresh_peers,
     register_peer_node,
     remove_peer_node,
     route_job_across_mesh,
@@ -38,7 +37,7 @@ class RegisterNodeRequest(BaseModel):
     location: str = Field(..., min_length=2, max_length=128)
     api_url: str = Field(..., min_length=5, max_length=256)
     auth_token: str = Field("", max_length=256)
-    printers_count: int = Field(4, ge=1, le=100)
+    printers_count: int = Field(0, ge=0, le=100, description="Wird bei der ersten Abfrage ersetzt")
 
     @field_validator("api_url")
     @classmethod
@@ -51,9 +50,9 @@ class RegisterNodeRequest(BaseModel):
 
 class NodeHeartbeatRequest(BaseModel):
     node_id: str = Field(...)
-    active_printers: int = Field(4, ge=0)
-    queue_depth: int = Field(0, ge=0)
-    latency_ms: float = Field(15.0, ge=0.0)
+    active_printers: int = Field(..., ge=0)
+    queue_depth: int = Field(..., ge=0)
+    latency_ms: float = Field(0.0, ge=0.0)
 
 
 class RouteJobRequest(BaseModel):
@@ -67,9 +66,9 @@ class RouteJobRequest(BaseModel):
 async def get_nodes(
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
-    """Liefert alle bekannten Standortknoten des Meshs (Simulation, T8g-16)."""
+    """Liefert alle eingetragenen Standorte."""
     return {
-        "simulated": True,
+        "simulated": False,
         "local_node": get_local_node_info(),
         "peer_nodes": list_peer_nodes(),
     }
@@ -80,7 +79,7 @@ async def register_node(
     req: RegisterNodeRequest,
     _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ) -> dict[str, Any]:
-    """Registriert einen neuen Druckfarm-Standort im dezentralen Mesh (Simulation, T8g-16)."""
+    """Registriert einen neuen Druckfarm-Standort; ``auth_token`` ist ein dort erstellter API-Schlüssel."""
     return register_peer_node(
         node_id=req.node_id,
         name=req.name,
@@ -100,7 +99,7 @@ async def unregister_node(
     deleted = remove_peer_node(node_id)
     if not deleted:
         raise HTTPException(404, f"Standortknoten '{node_id}' nicht gefunden.")
-    return {"simulated": True, "success": True, "message": f"Knoten '{node_id}' erfolgreich aus dem Mesh entfernt."}
+    return {"simulated": False, "success": True, "message": f"Knoten '{node_id}' erfolgreich aus dem Mesh entfernt."}
 
 
 @router.post("/heartbeat", response_model=dict[str, Any])
@@ -130,15 +129,27 @@ async def handle_heartbeat(
 
 @router.get("/overview", response_model=dict[str, Any])
 async def get_cluster_overview(
+    refresh: bool = Query(False, description="Standorte vorher abfragen"),
+    db: AsyncSession = Depends(get_db),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
     """Aggregierte Flotten- und Kapazitätsübersicht aller Standorte.
 
     Die Antwort enthält die öffentlichen Knotenansichten ohne Token-Werte
-    (T8g-01) — die Route /mesh/overview selbst bleibt unverändert hängen —
-    und ist als Simulation markiert (T8g-16).
+    (T8g-01).
     """
-    return get_mesh_aggregated_overview()
+    if refresh:
+        await refresh_peers()
+    return get_mesh_aggregated_overview(await get_local_load(db))
+
+
+@router.get("/local-load", response_model=dict[str, int])
+async def get_own_load(
+    db: AsyncSession = Depends(get_db),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+) -> dict[str, int]:
+    """Drucker und wartende Aufträge dieses Standorts; wird von den anderen Standorten abgefragt."""
+    return await get_local_load(db)
 
 
 @router.post("/route-job", response_model=dict[str, Any])
@@ -146,7 +157,9 @@ async def route_job(
     req: RouteJobRequest,
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> dict[str, Any]:
-    """Entscheidet, an welchem Standort der Auftrag gefertigt werden soll (Simulation, T8g-16)."""
+    """Empfiehlt nach frischer Abfrage einen Standort; die Druckdatei wird nicht übertragen."""
+    if req.local_farm_busy:
+        await refresh_peers()
     return route_job_across_mesh(
         job_name=req.job_name,
         material=req.material,

@@ -3,6 +3,23 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.10.0 (24.12.2026) — Neue Zeitleiste
+
+- **Zeitleiste der Warteschlange** ([`queue_timeline.py`](backend/app/services/queue_timeline.py), [`QueueTimelineGantt.tsx`](frontend/src/components/QueueTimelineGantt.tsx)): Tage und Uhrzeiten, Name und Zeiten direkt im Balken, Zeitraum von 6 Stunden bis 7 Tagen, bis zu 30 Tage zurückblättern und eine Listenansicht. Ein Klick zeigt Dauer, Filament, Fehlergrund und den Link ins Archiv. Je Drucker steht dabei, wann er frei wird und wie stark er ausgelastet ist.
+  - Die Vorschau berücksichtigt jetzt Priorität, geplante Startzeit und die Restzeit des Druckers. Am Drucker gestartete Drucke erscheinen ebenfalls.
+  - Die Texte waren immer englisch und folgen jetzt der eingestellten Sprache.
+  - Wer nur eigene Aufträge sehen darf, sieht fremde nur noch als belegte Zeit.
+- **Anmeldung ab Werk Pflicht** ([`auth_policy.py`](backend/app/core/auth_policy.py)): **Wer PrintLab bisher ohne Anmeldung betreibt, muss sie nach dem Update auf der Seite `/setup` einrichten.** Bis dahin ist die Schnittstelle gesperrt. `PRINTLAB_REQUIRE_AUTH=0` schaltet die Pflicht ab.
+- **Not-Halt am Raspberry Pi** ([`gpio_hardware.py`](backend/app/services/gpio_hardware.py)): Der Taster war wirkungslos, und auch der Not-Halt in der Software stoppte keinen Drucker. Beides ist behoben, ebenso die Pausetaste. Der Taster ist weiterhin ab Werk ausgeschaltet. Anschluss: Öffner zwischen GPIO 26 und 3,3 V. Ist er eingeschaltet, aber nicht angeschlossen, löst der Not-Halt aus.
+- **Störungen am ruhenden Drucker** werden sofort gemeldet. Bisher konnten sie warten, bis sich ein anderer Wert änderte.
+- **Shop-Aufträge**: Wiederholt zugestellte Bestellungen drucken und reservieren nicht mehr doppelt. Die Auftragsverfolgung zeigt den echten Stand. Die Webhook-Befehle `stop` und `cancel` funktionieren wieder.
+- **Waage, Auswerfer, Handscanner und Farm-Verbund** arbeiten mit echten Werten statt mit simulierten.
+- **Dateimanager**: Ordner lassen sich verschieben, per Menü oder Ziehen. Mehrere markierte Dateien lassen sich als einzelne Druckaufträge einreihen.
+- **Spulen** merken sich Zeitpunkt, Temperatur und Dauer der letzten Trocknung.
+- **Etiketten** drucken auch polnische, kyrillische, griechische, chinesische, japanische und koreanische Zeichen.
+- **Kleineres**: Der Kammerlüfter der H2-Serie heißt jetzt Abluft. `SIDECAR_BIND` bindet die Ports des Slicer-Containers an eine Adresse. Mehrere sehr große Quelldateien sind aufgeteilt.
+- Not-Halt, Waage und Auswerfer sind nur mit Tests geprüft, nicht an echter Hardware.
+
 ## v2.9.0 (22.12.2026) — Rest drucken
 
 - **Rest drucken** ([`print_remainder.py`](backend/app/services/print_remainder.py), [`RemainderModal.tsx`](frontend/src/components/RemainderModal.tsx)): Bei abgebrochenen Drucken steht im Archiv jetzt ein Scheren-Knopf. PrintLab trennt das Originalmodell in der Abbruchhöhe, und nur der fehlende obere Teil wird gedruckt und angeklebt. In vier Testmodellen mit Abbruch bei 65 % sank die Druckzeit laut Slicer etwa auf die Hälfte.

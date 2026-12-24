@@ -1,4 +1,5 @@
-"""Vorgeschriebene Anmeldung (PRINTLAB_REQUIRE_AUTH=1): gesperrt, bis die Einrichtung mit Passwort abgeschlossen ist."""
+"""Vorgeschriebene Anmeldung (ab Werk, abschaltbar mit PRINTLAB_REQUIRE_AUTH=0): gesperrt, bis die Einrichtung mit
+Passwort abgeschlossen ist."""
 
 import pytest
 from httpx import AsyncClient
@@ -17,14 +18,18 @@ class TestPolicy:
         monkeypatch.setenv("PRINTLAB_REQUIRE_AUTH", value)
         assert auth_policy.is_required()
 
-    @pytest.mark.parametrize("value", ["", "0", "no", "false", "off", "x"])
+    @pytest.mark.parametrize("value", ["0", "no", "false", "off", "x"])
     def test_other_values_do_not_require(self, monkeypatch, value):
         monkeypatch.setenv("PRINTLAB_REQUIRE_AUTH", value)
         assert not auth_policy.is_required()
 
-    def test_off_when_unset(self, monkeypatch):
-        monkeypatch.delenv("PRINTLAB_REQUIRE_AUTH", raising=False)
-        assert not auth_policy.is_required()
+    @pytest.mark.parametrize("value", [None, "", "   "])
+    def test_required_when_unset_or_empty(self, monkeypatch, value):
+        if value is None:
+            monkeypatch.delenv("PRINTLAB_REQUIRE_AUTH", raising=False)
+        else:
+            monkeypatch.setenv("PRINTLAB_REQUIRE_AUTH", value)
+        assert auth_policy.is_required()
 
 
 class TestRequiredMode:
@@ -34,9 +39,16 @@ class TestRequiredMode:
         assert data["auth_required"] is True and data["auth_enabled"] is False
 
     @pytest.mark.asyncio
-    async def test_status_is_false_by_default(self, async_client: AsyncClient, monkeypatch):
-        monkeypatch.delenv("PRINTLAB_REQUIRE_AUTH", raising=False)
+    async def test_status_is_false_when_switched_off(self, async_client: AsyncClient, monkeypatch):
+        monkeypatch.setenv("PRINTLAB_REQUIRE_AUTH", "0")
         assert (await async_client.get("/api/v1/auth/status")).json()["auth_required"] is False
+
+    @pytest.mark.asyncio
+    async def test_unset_locks_the_api_until_setup(self, async_client: AsyncClient, monkeypatch):
+        monkeypatch.delenv("PRINTLAB_REQUIRE_AUTH", raising=False)
+        assert (await async_client.get("/api/v1/auth/status")).json()["auth_required"] is True
+        locked = await async_client.get("/api/v1/printers/")
+        assert locked.status_code == 403 and locked.json()["auth_setup_required"] is True
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -80,8 +92,8 @@ class TestRequiredMode:
 
 class TestNotRequired:
     @pytest.mark.asyncio
-    async def test_default_behaviour_is_unchanged(self, async_client: AsyncClient, monkeypatch):
-        monkeypatch.delenv("PRINTLAB_REQUIRE_AUTH", raising=False)
+    async def test_switched_off_behaves_like_bambuddy(self, async_client: AsyncClient, monkeypatch):
+        monkeypatch.setenv("PRINTLAB_REQUIRE_AUTH", "0")
         assert (await async_client.get("/api/v1/printers/")).status_code == 200
         resp = await async_client.post("/api/v1/auth/setup", json={"auth_enabled": False})
         assert resp.status_code == 200

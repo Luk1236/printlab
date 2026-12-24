@@ -399,7 +399,7 @@ class TestManualScanUsesTheBaseline:
 
         with (
             patch("backend.app.core.database.async_session", return_value=session),
-            patch("backend.app.api.routes.archives.ArchiveService", return_value=service),
+            patch("backend.app.api.routes.archive_media.ArchiveService", return_value=service),
             patch("backend.app.services.bambu_ftp.list_files_async", AsyncMock(return_value=listing)),
             patch(
                 "backend.app.services.bambu_ftp.get_ftp_retry_settings",

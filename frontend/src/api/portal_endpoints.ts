@@ -120,14 +120,15 @@ export const portalEndpoints = {
       part_name: string;
       quantity: number;
       material: string;
-      printer_name: string;
+      printer_name: string | null;
       progress_percent: number;
-      current_layer: number;
-      total_layers: number;
-      remaining_minutes: number;
-      estimated_completion: string;
-      carrier: string;
-      tracking_number: string;
+      current_layer: number | null;
+      total_layers: number | null;
+      remaining_minutes: number | null;
+      estimated_completion: string | null;
+      carrier: string | null;
+      tracking_number: string | null;
+      tracking_url: string | null;
       is_express: boolean;
     }>('/portal/tracking/' + encodeURIComponent(token)),
 

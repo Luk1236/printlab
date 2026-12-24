@@ -132,6 +132,7 @@ async def setup_printer_manager_callbacks() -> None:
     rt.printer_manager.set_print_progress_callback(rt.on_print_progress)
     rt.printer_manager.set_bed_temp_update_callback(rt.on_bed_temp_update)
     rt.printer_manager.set_drying_complete_callback(rt.on_drying_complete)
+    rt.printer_manager.set_drying_cycle_end_callback(rt.on_drying_cycle_end)
     rt.printer_manager.set_assignment_verified_callback(rt.on_assignment_verified)
     rt.printer_manager.set_tray_change_callback(rt.on_tray_change)
 

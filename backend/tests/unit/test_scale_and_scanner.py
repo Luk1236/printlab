@@ -192,14 +192,14 @@ async def test_scale_and_scanner_api_endpoints_disabled_by_default(async_client:
         "/api/v1/hardware/scanner/scan",
         json={"raw_barcode": "SPOOL:502"},
     )
-    assert sc_resp.status_code == 503
-    assert "scanner_stub_enabled" in sc_resp.json()["detail"]
+    assert sc_resp.status_code == 200  # ohne Simulation gegen die Datenbank
+    assert (sc_resp.json()["found"], sc_resp.json()["simulated"]) == (False, False)
 
     as_resp = await async_client.post(
         "/api/v1/hardware/scanner/assign-spool-to-slot",
         json={"spool_id": "502", "printer_id": "P1", "tray_slot": 1},
     )
-    assert as_resp.status_code == 503
+    assert as_resp.status_code == 400
 
 
 @pytest.mark.asyncio
@@ -300,12 +300,12 @@ async def test_scanner_stub_leaves_no_spool_assignment_in_db(async_client: Async
 
     before = await _count()
 
-    # Schalter aus → 503
+    # Schalter aus → echte Zuweisung; unbekannte Spule wird abgelehnt
     as_resp = await async_client.post(
         "/api/v1/hardware/scanner/assign-spool-to-slot",
         json={"spool_id": "502", "printer_id": "P1", "tray_slot": 1},
     )
-    assert as_resp.status_code == 503
+    assert as_resp.status_code == 400
     assert await _count() == before
 
     # Schalter an → zwar 200, aber weiterhin kein DB-Eintrag (der Stub ist

@@ -17,6 +17,9 @@ import pytest
 # This must happen before settings/config are loaded
 os.environ["LOG_TO_FILE"] = "false"
 os.environ["DEBUG"] = "false"
+# Ab Werk verlangt PrintLab eine Anmeldung (core/auth_policy.py). Die Suite testet das Bambuddy-Verhalten ohne
+# Anmeldung; Tests für den Pflichtmodus setzen die Variable selbst.
+os.environ["PRINTLAB_REQUIRE_AUTH"] = "0"
 
 # Point the app's own engine at a throwaway database before anything reads
 # DATABASE_URL.

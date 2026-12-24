@@ -20,6 +20,7 @@ import {
 import { api } from '../../api/client';
 import type { InventorySpool, LocationHASensorReading, SpoolCatalogEntry } from '../../api/client';
 import { Button } from '../Button';
+import { formatInventoryDate, formatLastDriedDetails } from './inventoryFormat';
 import { buildFilamentBackground } from '../filamentSwatchHelpers';
 import { resolveSpoolColorName } from '../../utils/colors';
 import type { DateFormat } from '../../utils/date';
@@ -165,6 +166,7 @@ export function SpoolCard({
   locationSensorAboveColor,
   locationSensorBelowColor,
   locationSensorOptimalColor,
+  dateFormat,
 }: {
   spool: InventorySpool;
   remaining: number;
@@ -177,6 +179,7 @@ export function SpoolCard({
   locationSensorAboveColor: LocationSensorAlertColor;
   locationSensorBelowColor: LocationSensorAlertColor;
   locationSensorOptimalColor: LocationSensorAlertColor;
+  dateFormat: DateFormat;
 }) {
   const bannerStyle = buildFilamentBackground({
     rgba: spool.rgba,
@@ -254,6 +257,14 @@ export function SpoolCard({
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs">
+          {spool.last_dried_at && (
+            <div className="col-span-2">
+              <span className="text-bambu-gray/60">{t('inventory.lastDried')}: </span>
+              <span className="text-bambu-gray">
+                {[formatInventoryDate(spool.last_dried_at, dateFormat), formatLastDriedDetails(spool)].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+          )}
           <div>
             <span className="text-bambu-gray/60">{t('inventory.labelWeight')}: </span>
             <span className="text-bambu-gray">{formatSpoolWeight(spool.label_weight)}</span>

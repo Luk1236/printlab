@@ -424,11 +424,13 @@ async def webhook_stop_print(
         raise HTTPException(status_code=409, detail="No print in progress")
 
     try:
-        await printer_manager.stop_print(printer_id)
+        sent = printer_manager.stop_print(printer_id)
     except Exception as e:
         # T8e-13: der Ausnahme-Text geht nicht an den Client (T5-06-Muster).
         logger.error("Failed to stop print via webhook: %s", e)
         raise HTTPException(status_code=500, detail="Failed to stop the print") from None
+    if not sent:
+        raise HTTPException(status_code=502, detail="Printer did not accept the stop command")
 
     return {"message": "Print stopped"}
 
@@ -458,11 +460,13 @@ async def webhook_cancel_print(
         raise HTTPException(status_code=409, detail="No print to cancel")
 
     try:
-        await printer_manager.cancel_print(printer_id)
+        sent = printer_manager.stop_print(printer_id)
     except Exception as e:
         # T8e-13: der Ausnahme-Text geht nicht an den Client (T5-06-Muster).
         logger.error("Failed to cancel print via webhook: %s", e)
         raise HTTPException(status_code=500, detail="Failed to cancel the print") from None
+    if not sent:
+        raise HTTPException(status_code=502, detail="Printer did not accept the cancel command")
 
     return {"message": "Print cancelled"}
 

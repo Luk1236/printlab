@@ -42,7 +42,7 @@ async def scoped(async_client: AsyncClient, printer_factory, db_session):
     client = MagicMock()
     for method in ("pause_print", "stop_print", "send_gcode", "set_chamber_light"):
         getattr(client, method).return_value = True
-    with patch("backend.app.api.routes.printers.printer_manager") as manager:
+    with patch("backend.app.api.routes.printer_control_routes.printer_manager") as manager:
         manager.get_client.return_value = client
         manager.get_status.return_value = None
         yield {"a": printer_a.id, "b": printer_b.id, "keys": keys, "client": client}

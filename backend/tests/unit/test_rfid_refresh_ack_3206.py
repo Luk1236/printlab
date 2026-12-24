@@ -138,7 +138,7 @@ class TestRefreshRoute:
     async def test_refused_refresh_is_400_and_schedules_no_pa_reapply(self):
         from fastapi import HTTPException
 
-        from backend.app.api.routes import printers as printers_routes
+        from backend.app.api.routes import printer_ams_routes as printers_routes
 
         client, _ = _client({"ams_get_rfid": REFUSE, "gcode_line": REFUSE})
         db = MagicMock()
