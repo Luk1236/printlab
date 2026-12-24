@@ -204,18 +204,27 @@ export const MODELS_WITH_CHAMBER_FAN: ReadonlySet<string> = new Set([
   'H2D Pro',
   'H2C',
   'H2S',
+  'H3C',
 ]);
 
-// On the P2S/X2D, the enclosure fan (big_fan2 / airduct part id 3) is a
-// dedicated chamber EXHAUST fan: it's its own control and stays the same
-// regardless of cooling/heating mode (unlike the aux fan, id 2, which a flap
-// re-tasks between part-cooling and chamber-filter recirculation). Bambu's own
-// firmware/UI and Bambu Studio (FAN_CHAMBER_0_IDX -> "Exhaust") label it
-// "Exhaust" on these models. Other enclosed models (X1/P1S/H2*) keep "Chamber".
+// Bambu Studio names the enclosure fan (big_fan2 / airduct part id 3) "Exhaust"
+// unless a printer's file renames it; only the X1 Carbon, X1, X1E and P1S files
+// rename it to "Chamber" (#3521). Must match EXHAUST_FAN_LABEL_MODELS in the
+// backend's printer_models.py (a test checks).
 export const MODELS_WITH_EXHAUST_LABEL: ReadonlySet<string> = new Set([
   'P2S',
   'X2D',
+  'H2D',
+  'H2D Pro',
+  'H2C',
+  'H2S',
+  'H3C',
 ]);
+
+// Where the exhaust fan is an add-on kit rather than built in, so its badge
+// waits for the printer to report it (exhaust_fan_present). The H2 series and
+// the H3C have it built in and always show it.
+export const MODELS_WITH_EXHAUST_KIT: ReadonlySet<string> = new Set(['P2S', 'X2D']);
 
 // ─── AMS Name Hover Card ──────────────────────────────────────────────────────
 // Wraps the AMS label (e.g. "AMS-A") and shows a popup with:
