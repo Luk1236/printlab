@@ -3,6 +3,11 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## Unveröffentlicht
+
+- **Falsche Druckplatte beim Slicen** ([`slicer_cli.py`](backend/app/services/slicer_cli.py)): „Smooth PEI Plate“ und „Cool Plate SuperTack“ kamen beim Slicer als „Cool Plate“ an. PETG brach mit „Filaments are not compatible with the plate type“ ab, PLA wurde ohne Hinweis mit zu kaltem Bett geslict. **Damit geslicte Dateien bitte neu slicen.**
+- **Verständliche Meldung**, wenn ein Material auf der gewählten Druckplatte nicht erlaubt ist: Sie nennt Material, Platte und die passenden Platten.
+
 ## v2.11.0 (24.12.2026) — Druckerfehler direkt entscheiden
 
 - **Fehlerfenster auf jeder Seite** ([`FaultWatcher.tsx`](frontend/src/components/FaultWatcher.tsx), [`HMSErrorModal.tsx`](frontend/src/components/HMSErrorModal.tsx)): Bei einer Störung öffnet sich das Fenster einmal von selbst, egal welche Seite gerade offen ist. Zur Wahl stehen „Ignorieren und weiterdrucken“, „Druck stoppen“ oder „Meldung schließen“. Ignorieren und Stoppen fragen vorher nach. Das Fenster erscheint nur für Benutzer, die Drucker steuern dürfen.

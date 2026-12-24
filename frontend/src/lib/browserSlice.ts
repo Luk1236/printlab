@@ -29,6 +29,7 @@
  */
 
 import type { SlicerClient } from 'three-slicer/client';
+import { slicerBedType } from '../utils/bedType';
 
 // Die Node-Guards des Emscripten-Glues (node:module / node:worker_threads)
 // laufen nur in Node-Pfaden an; im Browser fährt der Kern über fetch/WASM.
@@ -437,7 +438,7 @@ export function mergeBrowserProfileMaps(input: MergeBrowserProfilesInput): Recor
     || input.catalog.defaultBedType
     || 'Textured PEI Plate';
 
-  return {
+  const merged: Record<string, unknown> = {
     ...input.catalog.printerMap,
     ...input.catalog.processMap,
     ...input.catalog.filamentMap,
@@ -447,6 +448,8 @@ export function mergeBrowserProfileMaps(input: MergeBrowserProfilesInput): Recor
     curr_bed_type: effectiveBedType,
     ...(input.overrides ? stripEmptyGcodeOverrides(input.overrides) : {}),
   };
+  if (typeof merged.curr_bed_type === 'string') merged.curr_bed_type = slicerBedType(merged.curr_bed_type);
+  return merged;
 }
 
 export interface BrowserSliceOptions {

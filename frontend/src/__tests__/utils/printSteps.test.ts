@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import { currentStep, isSlowStep, statusLabel } from '../../utils/printSteps';
 import en from '../../i18n/locales/en';
-import { bedTypeLabel, normalizeBedType, platesDiffer } from '../../utils/bedType';
+import { bedTypeLabel, normalizeBedType, platesDiffer, slicerBedType } from '../../utils/bedType';
 
 const t = ((key: string, options?: { defaultValue?: string } | string) => {
   const value = key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], en);
@@ -57,5 +57,12 @@ describe('bed types', () => {
     expect(platesDiffer(null, 'Cool Plate')).toBe(false);
     expect(platesDiffer('Default Plate', 'Cool Plate')).toBe(false);
     expect(bedTypeLabel('Glass', t)).toBe('Glass');
+  });
+
+  it('uses the names the slicer knows', () => {
+    expect(slicerBedType('Smooth PEI Plate')).toBe('High Temp Plate');
+    expect(slicerBedType('Cool Plate (SuperTack)')).toBe('Supertack Plate');
+    expect(slicerBedType('Textured PEI Plate')).toBe('Textured PEI Plate');
+    expect(platesDiffer('Smooth PEI Plate', 'High Temp Plate')).toBe(false);
   });
 });

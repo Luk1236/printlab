@@ -51,6 +51,9 @@ _ALIASES = {
 }
 _BY_LOWER = {name.lower(): name for name in BED_TYPES} | _ALIASES
 
+# Der Slicer kennt für beide nur „High Temp Plate“; so steht es danach auch in der Datei.
+_SAME_PLATE = {"Smooth PEI Plate": "High Temp Plate"}
+
 SLICE_REQUEST_KEY = "slice_request"
 
 
@@ -64,7 +67,7 @@ def normalize_bed_type(value: object) -> str | None:
 def plates_differ(left: object, right: object) -> bool:
     """Nur wahr, wenn beide Platten bekannt und verschieden sind. Unbekannt ist kein Widerspruch."""
     a, b = normalize_bed_type(left), normalize_bed_type(right)
-    return a is not None and b is not None and a != b
+    return a is not None and b is not None and _SAME_PLATE.get(a, a) != _SAME_PLATE.get(b, b)
 
 
 def is_plate_mismatch(full_code: str | None) -> bool:
@@ -308,6 +311,7 @@ async def note_mismatch(db: AsyncSession, printer_id: int, state, language: str 
     archive = await active_archive(db, printer_id, state)
     bed_type = await archive_bed_type(archive, resolve_plate_id(state)) if archive is not None else None
     printer = await db.get(Printer, printer_id)
-    if bed_type and printer is not None and normalize_bed_type(printer.loaded_bed_type) == bed_type:
+    remembered = normalize_bed_type(printer.loaded_bed_type) if printer is not None else None
+    if bed_type and remembered and not plates_differ(remembered, bed_type):
         await set_loaded_bed_type(db, printer_id, None)
     return mismatch_hint(bed_type, language)
