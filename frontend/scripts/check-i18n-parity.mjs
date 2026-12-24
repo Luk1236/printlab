@@ -230,6 +230,7 @@ const FR_COGNATES = [
   'Support',  // same word in French
   'Photos', '{{count}} photo', '{{count}} photos',  // file details photo strip (#3077) — same word in French
   'Version 2',  // stream overlay artwork picker (#3177) — same word in French
+  'Alternatives',  // #3462 multi-file print mode label — same word in French
 ];
 
 // Italian cognates.
