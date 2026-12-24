@@ -165,6 +165,8 @@ _INTENTIONAL_UNSETTINGS = {
     # logged "possible typo" at every boot, telling an operator who is locked
     # out and following the documented recovery that the variable is not real.
     "PRINTLAB_LOCAL_LOGIN",
+    # Fork: core/auth_policy.py liest das direkt (Anmeldepflicht, ab Werk an).
+    "PRINTLAB_REQUIRE_AUTH",
     # #2593 — core/oidc_env.py reads these directly; they are not Settings
     # fields because they map to an OIDCProvider row, not to app config.
     "PRINTLAB_OIDC_NAME",
@@ -182,6 +184,41 @@ _INTENTIONAL_UNSETTINGS = {
     "PRINTLAB_OIDC_ICON_URL",
     "PRINTLAB_OIDC_AUTOLOGIN",
     "PRINTLAB_OIDC_DEFAULT_GROUP",
+    # Fork: direkt gelesene Variablen; test_config_env_warnings.py prüft, dass keine fehlt.
+    # Sicherheit und Zugriff
+    "PRINTLAB_WEBAUTHN_ORIGINS",  # api/routes/webauthn.py
+    "PRINTLAB_TRACKING_SECRET",  # services/customer_tracking.py
+    "PRINTLAB_ALLOW_LOCAL_WEBHOOKS",  # services/outbound_webhooks.py
+    "PRINTLAB_GLOBAL_RATE_LIMIT_PER_MIN",  # core/rate_limit_middleware.py
+    "PRINTLAB_RATE_LIMIT_INCLUDE_LOOPBACK",  # core/rate_limit_middleware.py
+    "PRINTLAB_CROSS_ORIGIN_ISOLATION",  # main.py
+    "PRINTLAB_ENABLE_LOCAL_PLUGINS",  # services/plugin_hooks.py
+    # Updates und Betrieb
+    "PRINTLAB_GITHUB_TOKEN",  # api/routes/updates.py
+    "PRINTLAB_AUTO_RESTART",  # api/routes/updates.py
+    "PRINTLAB_COMPOSE_DIR",  # api/routes/updates.py
+    "PRINTLAB_FORCE_FRONTEND_BUILD",  # api/routes/updates.py
+    "PRINTLAB_UPDATE_SIGNERS",  # services/update_signature.py
+    "PRINTLAB_BACKUP_TARGET",  # services/pi_health.py, services/setup_status.py
+    "PRINTLAB_ALERT_TELEGRAM_TOKEN",  # services/alert_channels.py
+    "PRINTLAB_ALERT_TELEGRAM_CHAT",  # services/alert_channels.py
+    "PRINTLAB_ALERT_NTFY_URL",  # services/alert_channels.py
+    # Slicer, Assistent, Drucken
+    "PRINTLAB_KERNEL_URL",  # services/slicer_kernel_client.py
+    "PRINTLAB_DISABLE_BUILTIN_SLICER",  # services/fork_startup.py
+    "PRINTLAB_DISABLE_ASSISTANT_AUTOSETUP",  # services/fork_startup.py
+    "PRINTLAB_ASSISTANT_WARMUP",  # services/assistant_autoconfig.py
+    "PRINTLAB_BATCH_STAGGER",  # services/print_batch.py
+    "PRINTLAB_EXTERNAL_ROOTS",  # api/routes/library.py
+    "PRINTLAB_VP_DUMP_WIRE",  # services/virtual_printer/_debug.py
+    # Shop- und Tarif-Anbindungen
+    "PRINTLAB_SHOPIFY_WEBHOOK_SECRET",  # services/ecommerce_bridge.py
+    "PRINTLAB_WOOCOMMERCE_WEBHOOK_SECRET",  # services/ecommerce_bridge.py
+    "PRINTLAB_ETSY_WEBHOOK_SECRET",  # services/ecommerce_bridge.py
+    "PRINTLAB_SAP_ERP_API_TOKEN",  # services/ecommerce_bridge.py
+    "PRINTLAB_SHOP_TRACKING_TOKEN",  # services/ecommerce_bridge.py
+    "PRINTLAB_SHOP_TRACKING_URL",  # services/ecommerce_bridge.py
+    "PRINTLAB_TIBBER_TOKEN",  # services/energy_tariff.py
 }
 
 _known_settings_fields = {f.upper() for f in settings.model_fields}
