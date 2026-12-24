@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
-## Unveröffentlicht
+## v2.11.1 (25.12.2026) — Richtige Druckplatte beim Slicen
 
 - **Falsche Druckplatte beim Slicen** ([`slicer_cli.py`](backend/app/services/slicer_cli.py)): „Smooth PEI Plate“ und „Cool Plate SuperTack“ kamen beim Slicer als „Cool Plate“ an. PETG brach mit „Filaments are not compatible with the plate type“ ab, PLA wurde ohne Hinweis mit zu kaltem Bett geslict. **Damit geslicte Dateien bitte neu slicen.**
 - **Verständliche Meldung**, wenn ein Material auf der gewählten Druckplatte nicht erlaubt ist: Sie nennt Material, Platte und die passenden Platten.
