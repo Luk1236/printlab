@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -70,7 +71,9 @@ async def trigger_ejection(
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> dict[str, Any]:
     """Führt den Auswerfvorgang aus, wenn Drucker, Not-Halt und gemessene Betttemperatur es erlauben."""
-    return execute_part_ejection(
+    # Im Worker-Thread: Servo und Ventil halten bis zu zehn Sekunden.
+    return await asyncio.to_thread(
+        execute_part_ejection,
         printer_id=req.printer_id,
         filament_type=req.filament_type,
         force=req.force,

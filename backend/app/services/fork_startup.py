@@ -43,6 +43,14 @@ async def on_startup(base_dir: Path, session_factory: Callable[[], Any]) -> None
     except Exception as exc:  # noqa: BLE001
         logger.debug("[PrintLab] Absturzprüfung übersprungen: %s", exc)
 
+    # Not-Halt- und Bedientaster am Raspberry Pi überwachen, wenn sie in den Einstellungen eingeschaltet sind.
+    try:
+        from backend.app.services.gpio_hardware import gpio_service
+
+        gpio_service.start_if_enabled()
+    except Exception as exc:  # noqa: BLE001
+        logger.error("[PrintLab] Not-Halt-Überwachung nicht gestartet: %s", exc)
+
     # Integrierten Slicer auf 127.0.0.1:3001 / 3003 starten und Slicer-API standardmäßig einschalten
     if os.environ.get("PRINTLAB_DISABLE_BUILTIN_SLICER", "").strip() not in ("1", "true", "yes"):
         try:

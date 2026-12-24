@@ -207,7 +207,7 @@ def test_gpio_modes_do_not_claim_success(monkeypatch) -> None:
     res = execute_part_ejection(printer_id=1, mode_override="gpio_servo")
     assert res["success"] is False
     assert res["hardware_executed"] is False
-    assert "nicht an die Hardware angebunden" in res["reason"]
+    assert "Kein GPIO verfügbar" in res["reason"]
 
 
 @pytest.mark.asyncio

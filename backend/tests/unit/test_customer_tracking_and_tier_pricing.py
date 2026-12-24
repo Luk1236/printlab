@@ -9,7 +9,6 @@ from backend.app.services.customer_tracking import (
     calculate_volume_tier_pricing,
     generate_tracking_token,
     get_tier_for_quantity,
-    resolve_mock_or_simulated_tracking,
 )
 
 
@@ -83,8 +82,8 @@ def test_order_total_with_post_processing_and_express():
     assert res["gross_total_cents"] == int(round(27100 * 1.19))
 
 
-def test_tracking_token_generation_and_resolution():
-    """Prüft die kryptografische Generierung und Auflösung des Tracking-Tokens."""
+def test_tracking_token_generation():
+    """Prüft die kryptografische Generierung des Tracking-Tokens."""
     tok1 = generate_tracking_token("ORD-2026-001")
     tok2 = generate_tracking_token("ORD-2026-001")
     tok3 = generate_tracking_token("ORD-2026-002")
@@ -92,12 +91,6 @@ def test_tracking_token_generation_and_resolution():
     assert tok1.startswith("tr_")
     assert tok1 == tok2
     assert tok1 != tok3
-
-    data = resolve_mock_or_simulated_tracking(tok1)
-    assert data["token"] == tok1
-    assert data["order_status"] == "PRINTING"
-    assert "current_stage" in data
-    assert len(data["stages"]) == 6
 
 
 @pytest.mark.asyncio
@@ -122,21 +115,6 @@ async def test_tracking_api_endpoints(async_client: AsyncClient):
     data = calc_resp.json()
     assert data["pricing_tier"]["discount_percent"] == 18.0
     assert data["net_total_cents"] > 0
-
-    # 3. Token Generation
-    tok_resp = await async_client.post(
-        "/api/v1/portal/tracking/token",
-        json={"order_id": "AUFTRAG-8821"},
-    )
-    assert tok_resp.status_code == 200
-    token = tok_resp.json()["tracking_token"]
-
-    # 4. Status Tracking
-    track_resp = await async_client.get(f"/api/v1/portal/tracking/{token}")
-    assert track_resp.status_code == 200
-    tdata = track_resp.json()
-    assert tdata["token"] == token
-    assert tdata["order_status"] == "PRINTING"
 
 
 def test_tracking_secret_is_generated_and_persisted(tmp_path, monkeypatch):

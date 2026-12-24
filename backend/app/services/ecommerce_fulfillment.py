@@ -11,9 +11,10 @@ Ablauf bei Bestelleingang (Shopify, WooCommerce, Etsy):
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,27 @@ from backend.app.services import ecommerce_bridge, finished_goods
 logger = logging.getLogger(__name__)
 
 _ORDERS_FILE: Path = settings.base_dir / "ecommerce_orders.json"
+
+# Shops wiederholen einen Webhook, wenn die Antwort ausbleibt, auch während der erste noch läuft. Prüfen,
+# Einreihen und Speichern gehören deshalb unter eine Sperre.
+_fulfill_lock = asyncio.Lock()
+
+
+def resolve_order_id(order: dict[str, Any]) -> str:
+    """Stabile Auftrags-ID: dieselbe Bestellung ergibt immer dieselbe ID.
+
+    Ohne Bestellnummer im Payload (``...-UNKNOWN``) dient ein Hash des Inhalts, damit verschiedene Bestellungen
+    ohne Nummer nicht als Wiederholung voneinander gelten.
+    """
+    if order.get("order_id"):
+        return str(order["order_id"])
+    source = str(order.get("source") or "shop")
+    external = str(order.get("external_order_id") or "")
+    if not external or external.endswith("-UNKNOWN"):
+        relevant = {k: order.get(k) for k in ("order_reference", "customer", "items", "total_amount_eur")}
+        digest = hashlib.sha256(json.dumps(relevant, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        external = digest[:16]
+    return f"{source}-{external}"
 
 
 def _now_iso() -> str:
@@ -129,7 +151,29 @@ async def fulfill_order_end_to_end(
     reserve_stock: bool = True,
     enqueue_missing: bool = True,
 ) -> dict[str, Any]:
-    """Prüft & reserviert Fertigwaren, reiht fehlende Teile in die DB-Queue ein und speichert den Auftrag."""
+    """Prüft & reserviert Fertigwaren, reiht fehlende Teile in die DB-Queue ein und speichert den Auftrag.
+
+    Wiederholt der Shop dieselbe Bestellung, kommt der gespeicherte Auftrag mit ``duplicate: True`` zurück:
+    kein zweiter Druck, keine zweite Lagerentnahme.
+    """
+    async with _fulfill_lock:
+        existing = get_order(resolve_order_id(order))
+        if existing is not None:
+            logger.info("Shop-Auftrag %s erneut empfangen, bereits erfasst.", existing.get("order_id"))
+            return {**existing, "duplicate": True}
+        return await _fulfill_new_order(
+            order, db=db, shipping=shipping, reserve_stock=reserve_stock, enqueue_missing=enqueue_missing
+        )
+
+
+async def _fulfill_new_order(
+    order: dict[str, Any],
+    *,
+    db: AsyncSession | None,
+    shipping: dict[str, Any] | None,
+    reserve_stock: bool,
+    enqueue_missing: bool,
+) -> dict[str, Any]:
     items = list(order.get("items") or [])
     from backend.app.services import plugin_hooks
 
@@ -196,9 +240,7 @@ async def fulfill_order_end_to_end(
         order_status = "printing"
 
     now = _now_iso()
-    order_id = str(
-        order.get("order_id") or f"{order.get('source', 'shop')}-{order.get('external_order_id', uuid.uuid4().hex[:8])}"
-    )
+    order_id = resolve_order_id(order)
     record: dict[str, Any] = {
         **order,
         "simulated": False,
@@ -216,7 +258,6 @@ async def fulfill_order_end_to_end(
     }
 
     orders = _load_orders()
-    orders = [o for o in orders if o.get("order_id") != order_id]
     orders.append(record)
     _save_orders(orders)
     return record
@@ -309,6 +350,11 @@ async def push_tracking_to_shop(
     except httpx.HTTPError as exc:
         error_detail = str(exc)[:200]
 
+    # Während der Anfrage kann ein neuer Auftrag eingegangen sein: frisch lesen, sonst ginge er beim Speichern verloren.
+    orders = _load_orders()
+    target = next((row for row in orders if row.get("order_id") == order_id), None)
+    if target is None:
+        raise KeyError(f"Auftrag {order_id} nicht gefunden.")
     target["shop_sync_status"] = "synced" if synced else "failed"
     target["shop_synced_at"] = _now_iso()
     if error_detail:

@@ -292,11 +292,26 @@ def execute_part_ejection(
             return refused(reason, bed)
 
     if mode != "toolhead_sweep":
-        # Für Servo/Pneumatik gibt es noch keine Pin-Ansteuerung; nicht so tun, als wäre ausgeworfen worden.
-        return refused(
-            f"GPIO-Auswerfer ({mode}) ist noch nicht an die Hardware angebunden — kein Auswurf ausgeführt.",
-            bed,
-        )
+        from backend.app.services.gpio_hardware import gpio_service
+
+        pulse = max(0.1, min(10.0, float(_config.get("gpio_pulse_seconds", 1.2))))
+        done, detail = gpio_service.drive_ejector(mode, int(_config.get("gpio_pin", 18)), pulse)
+        if not done:
+            return refused(detail, bed)
+        logger.info("[AutoEjector] GPIO-Auswurf für Drucker '%s' ausgelöst (Modus: %s).", printer_id, mode)
+        return {
+            "success": True,
+            "printer_id": printer_id,
+            "ejected": True,
+            "hardware_executed": True,
+            "mode": mode,
+            "current_bed_temp_c": bed,
+            "target_bed_temp_c": target_temp,
+            "gpio_triggered": True,
+            "auto_advance_queue": _config["auto_advance_queue"],
+            "message": f"{detail} Bitte prüfen, ob das Druckbett frei ist.",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
 
     travel_z = sweep_travel_z(part_height_mm)
     if travel_z is None:

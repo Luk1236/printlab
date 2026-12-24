@@ -34,11 +34,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/integrations/ecommerce", tags=["ecommerce-integrations"])
 
-# T8g-17: Die Auftrags-Endpunkte sind ein Echo-Stub — sie prüfen die Signatur
-# und geben den umgeformten Auftrag als Antwort zurück; es entsteht kein
-# Warteschlangeneintrag und der Fulfillment-Abgleich (format_fulfillment_payload)
-# wird nie versendet. Die Antworten sind deshalb mit ``simulated: true``
-# gekennzeichnet.
+# Alle Auftrags-Endpunkte prüfen Signatur bzw. Token und übergeben an ecommerce_fulfillment: Lagerabgleich,
+# Warteschlange, gespeicherter Auftrag. Wiederholte Zustellungen derselben Bestellung ändern nichts
+# (``duplicate: true`` in der Antwort).
 
 
 class BridgeConfigUpdate(BaseModel):
@@ -165,16 +163,20 @@ async def handle_woocommerce_webhook(
 async def handle_sap_order(
     req: SapOrderRequest,
     authorization: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Empfängt Fertigungsaufträge aus SAP ERP Systemen über Bearer-Token.
-
-    Echo-Stub (T8g-17), siehe den Shopify-Empfänger — ``simulated: true``.
-    """
+    """Empfängt Fertigungsaufträge aus SAP ERP über Bearer-Token und reiht sie wie Shop-Bestellungen ein."""
     # Das Token ist Pflicht (siehe Shopify-Empfänger).
     if not authorization or not verify_sap_erp_token(authorization):
         raise HTTPException(401, "Ungültiges oder fehlendes SAP ERP API Bearer-Token.")
 
-    return process_sap_erp_order(req.model_dump())
+    cfg = get_bridge_config()
+    return await ecommerce_fulfillment.fulfill_order_end_to_end(
+        process_sap_erp_order(req.model_dump()),
+        db=db,
+        reserve_stock=True,
+        enqueue_missing=bool(cfg.get("auto_queue_incoming_orders", True)),
+    )
 
 
 class ShippingLabelRow(BaseModel):

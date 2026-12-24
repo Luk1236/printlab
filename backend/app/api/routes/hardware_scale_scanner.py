@@ -1,17 +1,18 @@
 """API-Router für HX711-Wägezelle und Handscanner 'Scan-to-Action' (Phase 21).
 
-T7d-01/T7d-02: Beide Geräte-Familien sind hier reine Simulationen ohne
-Hardware-Anbindung. Messende/schreibende Endpunkte stehen deshalb hinter
-Einstellungs-Schaltern (``scale_stub_enabled`` bzw. ``scanner_stub_enabled``,
-jeweils Standard: aus). Ausgeschaltet antworten sie mit HTTP 503 und einem
-klaren Handlungsvorschlag — kein Erfolg, keine erfundenen Messwerte.
-Eingeschaltet bleibt die Route, antwortet aber mit ``"simulated": true``
-(Antwort und Protokoll).
+Waage: mit ``PUT /scale/hardware`` eingeschaltet misst sie echt. Sonst antwortet sie nur bei eingeschalteter
+Simulation (``scale_stub_enabled``) und markiert das mit ``simulated: true``; ohne beides HTTP 503. Ein Messfehler
+der echten Waage ist ebenfalls 503, nie ein Ersatzwert.
+
+Handscanner: löst Codes gegen die Datenbank auf und speichert Zuweisungen. Nur mit ``scanner_stub_enabled`` kommen
+stattdessen markierte Demo-Daten.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -29,8 +30,11 @@ from backend.app.services.handheld_scanner import (
     resolve_barcode_live,
 )
 from backend.app.services.spool_scale_hx711 import (
+    ScaleError,
     calibrate_scale,
+    configure_hardware,
     get_scale_status,
+    is_hardware_enabled,
     read_spool_net_weight,
     tare_scale,
     verify_job_filament_preflight,
@@ -50,31 +54,33 @@ async def _stub_enabled(db: AsyncSession, key: str) -> bool:
     return bool(value) and str(value).strip().lower() == "true"
 
 
-async def _require_scanner_stub(db: AsyncSession = Depends(get_db)) -> bool:
-    if not await _stub_enabled(db, _SCANNER_STUB_KEY):
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Der Handscanner ist eine Simulation ohne echte Hardware und ist deshalb deaktiviert. "
-                "Handlungsbedarf: Scanner-Hardware anschließen oder die Simulation in den Einstellungen "
-                f"einschalten („{_SCANNER_STUB_KEY}“)."
-            ),
-        )
-    return True
-
-
-async def _require_scale_stub(db: AsyncSession = Depends(get_db)) -> bool:
+async def _scale_simulated(db: AsyncSession = Depends(get_db)) -> bool:
+    """``False`` bei echter Waage, ``True`` bei eingeschalteter Simulation, sonst 503."""
+    if is_hardware_enabled():
+        return False
     if not await _stub_enabled(db, _SCALE_STUB_KEY):
         raise HTTPException(
             status_code=503,
             detail=(
-                "Die HX711-Wägezelle ist eine Simulation ohne echte Hardware und ist deshalb deaktiviert. "
-                "Handlungsbedarf: Waagen-Hardware (HX711 an GPIO) anschließen oder die Simulation in den "
+                "Es ist keine HX711-Wägezelle eingeschaltet. "
+                "Handlungsbedarf: Waagen-Hardware (HX711 an GPIO) anschließen und einschalten oder die Simulation in den "
                 f"Einstellungen einschalten („{_SCALE_STUB_KEY}“)."
             ),
         )
     logger.warning("[HX711][SIMULATED] Messwert/Schreibvorgang auf simulierten Waagendaten ausgeführt.")
     return True
+
+
+async def _measure(simulated: bool, func: Callable[..., dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+    """Misst im Worker-Thread (die echte Waage braucht bis zu einigen Sekunden) und markiert die Herkunft."""
+    try:
+        result = await asyncio.to_thread(func, **kwargs)
+    except ScaleError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    result["simulated"] = simulated
+    return result
 
 
 async def _scanner_stub_state(db: AsyncSession = Depends(get_db)) -> bool:
@@ -111,7 +117,7 @@ class ScannerInputRequest(BaseModel):
 class AssignSpoolRequest(BaseModel):
     spool_id: str = Field(..., min_length=1)
     printer_id: str = Field(..., min_length=1)
-    tray_slot: int = Field(0, ge=0, le=15, description="AMS Slot 0..15 oder 254 für extern")
+    tray_slot: int = Field(0, ge=0, le=15, description="AMS-Slot, durchgezählt 0..15")
 
 
 class LiveAssignSpoolRequest(BaseModel):
@@ -135,61 +141,69 @@ async def get_hx711_scale_status(
     return status
 
 
+class ScaleHardwareRequest(BaseModel):
+    enabled: bool
+    dt_pin: int | None = Field(None, ge=2, le=27, description="Datenpin (BCM)")
+    sck_pin: int | None = Field(None, ge=2, le=27, description="Taktpin (BCM)")
+
+
+@router.put("/scale/hardware", response_model=dict[str, Any])
+async def set_scale_hardware(
+    req: ScaleHardwareRequest,
+    _=RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+) -> dict[str, Any]:
+    """Schaltet die echte Wägezelle ein oder aus. Danach einmal tarieren und kalibrieren."""
+    try:
+        return configure_hardware(req.enabled, req.dt_pin, req.sck_pin)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.post("/scale/tare", response_model=dict[str, Any])
 async def tare_hx711_scale(
-    stub_enabled: bool = Depends(_require_scale_stub),
+    simulated: bool = Depends(_scale_simulated),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> dict[str, Any]:
-    """Nullt die Wägezelle mit aufgelegtem Wiegeteller (Simulation)."""
-    result = tare_scale()
-    result["simulated"] = True
-    return result
+    """Nullt die Wägezelle mit aufgelegtem Wiegeteller."""
+    return await _measure(simulated, tare_scale)
 
 
 @router.post("/scale/calibrate", response_model=dict[str, Any])
 async def calibrate_hx711_scale(
     req: CalibrateScaleRequest,
-    stub_enabled: bool = Depends(_require_scale_stub),
+    simulated: bool = Depends(_scale_simulated),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> dict[str, Any]:
-    """Kalibriert den Messfaktor anhand eines bekannten Gewichts (Simulation)."""
-    try:
-        result = calibrate_scale(known_weight_grams=req.known_weight_grams)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-    result["simulated"] = True
-    return result
+    """Kalibriert den Messfaktor anhand eines bekannten Gewichts."""
+    return await _measure(simulated, calibrate_scale, known_weight_grams=req.known_weight_grams)
 
 
 @router.post("/scale/read-spool", response_model=dict[str, Any])
 async def read_spool_weight_measurement(
     req: ReadSpoolRequest,
-    stub_enabled: bool = Depends(_require_scale_stub),
+    simulated: bool = Depends(_scale_simulated),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
-    """Liest das Bruttogewicht und berechnet das Netto-Filamentgewicht (Simulation)."""
-    result = read_spool_net_weight(
-        spool_type=req.spool_type,
-        custom_tare_grams=req.custom_tare_grams,
+    """Liest das Bruttogewicht und berechnet das Netto-Filamentgewicht."""
+    return await _measure(
+        simulated, read_spool_net_weight, spool_type=req.spool_type, custom_tare_grams=req.custom_tare_grams
     )
-    result["simulated"] = True
-    return result
 
 
 @router.post("/scale/verify-preflight", response_model=dict[str, Any])
 async def verify_scale_filament_preflight(
     req: VerifyScalePreflightRequest,
-    stub_enabled: bool = Depends(_require_scale_stub),
+    simulated: bool = Depends(_scale_simulated),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
-    """Prüft, ob die gewogene Spule genügend Material hat (Simulation; nie echte Freigabe)."""
-    result = verify_job_filament_preflight(
+    """Prüft, ob die gewogene Spule genügend Material hat (simuliert nie eine Freigabe)."""
+    return await _measure(
+        simulated,
+        verify_job_filament_preflight,
         required_grams=req.required_grams,
         spool_type=req.spool_type,
         safety_margin_grams=req.safety_margin_grams,
     )
-    result["simulated"] = True
-    return result
 
 
 # --- Handheld Scanner Endpoints ---
@@ -207,33 +221,43 @@ async def get_scanner_stub_status(
 @router.post("/scanner/scan", response_model=dict[str, Any])
 async def receive_scanner_input(
     req: ScannerInputRequest,
-    stub_enabled: bool = Depends(_require_scanner_stub),
+    stub_enabled: bool = Depends(_scanner_stub_state),
+    db: AsyncSession = Depends(get_db),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
 ) -> dict[str, Any]:
-    """Verarbeitet Scans von Barcode-/QR-Handscannern ('Scan-to-Action')."""
-    logger.info("[HandScanner][SIMULATED] Scan-Verarbeitung (Barcode '%s') im Simulationsmodus.", req.raw_barcode)
+    """Verarbeitet Scans von Barcode-/QR-Handscannern gegen die Datenbank (mit Simulation: Demo-Daten)."""
     try:
-        return process_barcode_input(req.raw_barcode, simulated=True)
+        if stub_enabled:
+            return process_barcode_input(req.raw_barcode, simulated=True)
+        return {**await resolve_barcode_live(req.raw_barcode, db), "simulated": False}
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/scanner/assign-spool-to-slot", response_model=dict[str, Any])
 async def assign_scanned_spool(
     req: AssignSpoolRequest,
-    stub_enabled: bool = Depends(_require_scanner_stub),
+    stub_enabled: bool = Depends(_scanner_stub_state),
+    db: AsyncSession = Depends(get_db),
     _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> dict[str, Any]:
-    """Verknüpft eine gescannte Spule mit dem Ziel-Drucker (nur Simulation)."""
+    """Weist eine gescannte Spule einem AMS-Slot zu (durchgezählt: Slot 0-3 = AMS 1, 4-7 = AMS 2 ...)."""
     try:
-        return assign_spool_to_printer_slot(
-            spool_id=req.spool_id,
-            printer_id=req.printer_id,
-            tray_slot=req.tray_slot,
-            simulated=True,
+        if stub_enabled:
+            return assign_spool_to_printer_slot(
+                spool_id=req.spool_id, printer_id=req.printer_id, tray_slot=req.tray_slot, simulated=True
+            )
+        if not req.spool_id.isdigit() or not req.printer_id.isdigit():
+            raise ValueError("Spule und Drucker müssen als Nummer angegeben werden.")
+        return await assign_spool_live(
+            spool_id=int(req.spool_id),
+            printer_id=int(req.printer_id),
+            ams_id=req.tray_slot // 4,
+            tray_id=req.tray_slot % 4,
+            db=db,
         )
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/scanner/resolve", response_model=dict[str, Any])

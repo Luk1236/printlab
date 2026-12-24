@@ -13,8 +13,11 @@ import hmac
 import logging
 import os
 import secrets
-import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
@@ -110,9 +113,13 @@ POST_PROCESSING_CATALOG: dict[str, dict[str, Any]] = {
 TRACKING_STAGES: list[dict[str, str]] = [
     {"stage": "RECEIVED", "title": "Auftrag erhalten", "desc": "Auftrag geprüft und freigegeben."},
     {"stage": "QUEUED", "title": "In Warteschlange", "desc": "Platte aufbereitet, wartet auf freien 3D-Drucker."},
-    {"stage": "PRINTING", "title": "In Fertigung", "desc": "Wird auf Bambu Lab Drucker aktiv gedruckt."},
+    {"stage": "PRINTING", "title": "In Fertigung", "desc": "Die Teile werden gedruckt."},
     {"stage": "POST_PROCESSING", "title": "Nachbearbeitung", "desc": "Supportentfernung, Schleifen oder Finish."},
-    {"stage": "QUALITY_CHECK", "title": "Qualitätsprüfung", "desc": "Endkontrolle nach ISO-9001 Standards."},
+    {
+        "stage": "QUALITY_CHECK",
+        "title": "Qualitätsprüfung",
+        "desc": "Alle Teile sind fertig, Endkontrolle und Verpackung.",
+    },
     {"stage": "DISPATCHED", "title": "Versendet / Abholbereit", "desc": "Sendung übergeben an Versanddienstleister."},
 ]
 
@@ -236,26 +243,101 @@ def calculate_order_total(
     }
 
 
-def resolve_mock_or_simulated_tracking(token: str) -> dict[str, Any]:
-    """Liefert Status- und Trackingdaten zu einem Tracking-Token."""
-    stage_idx = 2  # default: PRINTING
-    now = time.time()
+def _stage(name: str) -> dict[str, str]:
+    return next(s for s in TRACKING_STAGES if s["stage"] == name)
+
+
+def find_order_by_token(token: str) -> dict[str, Any] | None:
+    """Sucht den gespeicherten Shop-Auftrag, zu dessen ID der Token gehört."""
+    from backend.app.services import ecommerce_fulfillment
+
+    for order in ecommerce_fulfillment.list_orders():
+        order_id = str(order.get("order_id") or "")
+        if order_id and hmac.compare_digest(generate_tracking_token(order_id).encode(), token.encode()):
+            return order
+    return None
+
+
+async def resolve_tracking(token: str, db: AsyncSession) -> dict[str, Any] | None:
+    """Status eines echten Auftrags zu einem Tracking-Token; ``None``, wenn der Token zu keinem Auftrag gehört.
+
+    Der Endpunkt ist öffentlich: Name, Anschrift, E-Mail und Preise des Auftrags bleiben draußen. Was nicht bekannt
+    ist (etwa die Restzeit ohne laufenden Druck), ist ``None`` und wird nicht geschätzt.
+    """
+    order = find_order_by_token(token)
+    if order is None:
+        return None
+
+    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.printer_manager import printer_manager
+
+    items = order.get("items") or []
+    queued = [int(x) for x in (order.get("queued_item_ids") or [])]
+    completed = {int(x) for x in (order.get("completed_item_ids") or [])} & set(queued)
+    status = str(order.get("order_status") or "")
+
+    printing = None
+    if queued and status not in ("shipped", "ready_to_ship"):
+        rows = (
+            await db.execute(
+                select(PrintQueueItem)
+                .where(PrintQueueItem.id.in_(queued), PrintQueueItem.status == "printing")
+                .order_by(PrintQueueItem.id)
+            )
+        ).scalars()
+        printing = rows.first()
+
+    if status == "shipped":
+        stage = "DISPATCHED"
+    elif status == "ready_to_ship":
+        stage = "QUALITY_CHECK"
+    elif printing is not None or completed:
+        stage = "PRINTING"
+    elif queued:
+        stage = "QUEUED"
+    else:
+        stage = "RECEIVED"
+
+    printer_name = layer = total_layers = remaining = eta = None
+    current_part = 0.0
+    if printing is not None and printing.printer_id is not None:
+        info = printer_manager.get_printer(printing.printer_id)
+        printer_name = info.name if info else None
+        state = printer_manager.get_status(printing.printer_id)
+        if state is not None and getattr(state, "connected", False):
+            current_part = min(100.0, max(0.0, float(getattr(state, "progress", 0) or 0)))
+            layer = getattr(state, "layer_num", None)
+            total_layers = getattr(state, "total_layers", None)
+            remaining = getattr(state, "remaining_time", None)
+            # Die Restzeit gilt nur für die laufende Platte; ein Fertigtermin steht erst bei der letzten fest.
+            if remaining and len(queued) - len(completed) == 1:
+                eta = (datetime.now(timezone.utc) + timedelta(minutes=int(remaining))).isoformat()
+
+    if stage in ("DISPATCHED", "QUALITY_CHECK"):
+        progress = 100.0
+    elif queued:
+        progress = round((len(completed) * 100.0 + current_part) / len(queued), 1)
+    else:
+        progress = 0.0
+
+    shipment = order.get("tracking") or {}
     return {
         "token": token,
-        "order_number": f"ORD-{token[-6:].upper()}",
-        "order_status": "PRINTING",
-        "current_stage": TRACKING_STAGES[stage_idx],
+        "order_number": order.get("order_reference") or order.get("order_id"),
+        "order_status": stage,
+        "current_stage": _stage(stage),
         "stages": TRACKING_STAGES,
-        "part_name": "Sensorhalter_Flansch.stl",
-        "quantity": 15,
-        "material": "PETG-CF Schwarz",
-        "printer_name": "Bambu Lab X1-Carbon #2",
-        "progress_percent": 68.5,
-        "current_layer": 240,
-        "total_layers": 350,
-        "remaining_minutes": 42,
-        "estimated_completion": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now + 42 * 60)),
-        "carrier": "DHL Express",
-        "tracking_number": "00340434192837461234",
-        "is_express": True,
+        "part_name": ", ".join(str(i.get("title") or i.get("sku") or "") for i in items[:3]),
+        "quantity": int(order.get("total_parts_quantity") or 0),
+        "material": ", ".join(sorted({str(i["filament_material"]) for i in items if i.get("filament_material")})),
+        "printer_name": printer_name,
+        "progress_percent": progress,
+        "current_layer": layer,
+        "total_layers": total_layers,
+        "remaining_minutes": remaining,
+        "estimated_completion": eta,
+        "carrier": shipment.get("carrier"),
+        "tracking_number": shipment.get("tracking_number"),
+        "tracking_url": shipment.get("tracking_url"),
+        "is_express": bool(order.get("is_express", False)),
     }
