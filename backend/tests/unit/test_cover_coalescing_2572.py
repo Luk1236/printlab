@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import backend.app.api.routes.printers as printers_mod
+import backend.app.api.routes.printer_cover as printers_mod
 from backend.app.api.routes.printers import get_printer_cover
 
 

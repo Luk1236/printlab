@@ -535,7 +535,7 @@ class TestPrintersAPI:
         staged.parent.mkdir()
         staged.write_bytes(file_bytes)
         with patch(
-            "backend.app.api.routes.printers.build_printer_file",
+            "backend.app.api.routes.printer_file_routes.build_printer_file",
             new=AsyncMock(
                 return_value=PrinterFilesZipResult(
                     path=staged,
@@ -581,7 +581,7 @@ class TestPrintersAPI:
         zip_path.write_bytes(b"disk-backed zip")
 
         with patch(
-            "backend.app.api.routes.printers.start_printer_files_job",
+            "backend.app.api.routes.printer_file_routes.start_printer_files_job",
             new=AsyncMock(
                 return_value=PrinterFilesJobStatus(
                     job_id="job-id",
@@ -692,7 +692,7 @@ class TestPrintersAPI:
             )
         )
 
-        with patch("backend.app.api.routes.printers.build_printer_files_zip", new=build_zip):
+        with patch("backend.app.api.routes.printer_file_routes.build_printer_files_zip", new=build_zip):
             response = await async_client.post(
                 f"/api/v1/printers/{printer.id}/files/download-zip",
                 json={"paths": ["model.gcode", "model.gcode"]},
@@ -761,7 +761,7 @@ class TestPrintersAPI:
         headers = {"X-API-Key": full_key} if transport == "header" else {"Authorization": f"Bearer {full_key}"}
 
         listing = AsyncMock(return_value=FileListResult(files=[], available=True))
-        with patch("backend.app.api.routes.printers.list_files_result_async", new=listing):
+        with patch("backend.app.api.routes.printer_file_routes.list_files_result_async", new=listing):
             denied = await async_client.get(
                 f"/api/v1/printers/{printer_b.id}/files",
                 headers=headers,
@@ -945,7 +945,7 @@ class TestPrintersAPI:
         state.dispatched_plate_id = 4
         state.dispatched_subtask = "MyModel"
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_cover.printer_manager") as mock_pm:
             mock_pm.get_status = MagicMock(return_value=state)
             mock_pm.is_awaiting_plate_clear = MagicMock(return_value=False)
 
@@ -982,7 +982,7 @@ class TestPrintersAPI:
         state.subtask_name = "PickMask"
         state.gcode_file = "PickMask.3mf"
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_cover.printer_manager") as mock_pm:
             mock_pm.get_status = MagicMock(return_value=state)
             response = await async_client.get(f"/api/v1/printers/{printer.id}/cover?view=pick")
 
@@ -1019,7 +1019,7 @@ class TestPrintersAPI:
         state.subtask_name = "NoMask"
         state.gcode_file = "NoMask.3mf"
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_cover.printer_manager") as mock_pm:
             mock_pm.get_status = MagicMock(return_value=state)
             response = await async_client.get(f"/api/v1/printers/{printer.id}/cover?view=pick")
 
@@ -1055,7 +1055,7 @@ class TestPrintersAPI:
         state.subtask_name = "OtherPlate"
         state.gcode_file = "OtherPlate.3mf"
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_cover.printer_manager") as mock_pm:
             mock_pm.get_status = MagicMock(return_value=state)
             response = await async_client.get(f"/api/v1/printers/{printer.id}/cover?view=pick")
 
@@ -1096,7 +1096,7 @@ class TestPrintersAPI:
         state.gcode_file = "PerPlate.3mf"
         # No dispatch record (Studio-direct dispatch).
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_cover.printer_manager") as mock_pm:
             mock_pm.get_status = MagicMock(return_value=state)
             mock_pm.is_awaiting_plate_clear = MagicMock(return_value=False)
 
@@ -1133,8 +1133,8 @@ class TestPrintersAPI:
         ftp_mock = AsyncMock(return_value=False)
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
-            patch("backend.app.api.routes.printers.download_file_try_paths_async", ftp_mock),
+            patch("backend.app.api.routes.printer_cover.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_cover.download_file_try_paths_async", ftp_mock),
         ):
             mock_pm.get_status = MagicMock(return_value=state)
             mock_pm.is_awaiting_plate_clear = MagicMock(return_value=False)
@@ -1353,7 +1353,7 @@ class TestPrintControlAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/stop")
@@ -1370,7 +1370,7 @@ class TestPrintControlAPI:
         mock_client = MagicMock()
         mock_client.stop_print.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/stop")
@@ -1396,7 +1396,7 @@ class TestPrintControlAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/pause")
@@ -1413,7 +1413,7 @@ class TestPrintControlAPI:
         mock_client = MagicMock()
         mock_client.pause_print.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/pause")
@@ -1439,7 +1439,7 @@ class TestPrintControlAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/resume")
@@ -1456,7 +1456,7 @@ class TestPrintControlAPI:
         mock_client = MagicMock()
         mock_client.resume_print.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/resume")
@@ -1482,7 +1482,7 @@ class TestAMSRefreshAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/0/slot/0/refresh")
@@ -1499,7 +1499,7 @@ class TestAMSRefreshAPI:
         mock_client = MagicMock()
         mock_client.ams_refresh_tray = AsyncMock(return_value=(True, "Refreshing AMS 0 tray 1"))
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/0/slot/1/refresh")
@@ -1518,7 +1518,7 @@ class TestAMSRefreshAPI:
         mock_client = MagicMock()
         mock_client.ams_refresh_tray = AsyncMock(return_value=(False, "Please unload filament first"))
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/0/slot/0/refresh")
@@ -1551,7 +1551,7 @@ class TestAMSLoadUnloadAPI:
     async def test_load_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="Disconnected")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/load?tray_id=0")
@@ -1568,7 +1568,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_load_filament.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/load?tray_id=5")
@@ -1586,7 +1586,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_load_filament.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/load?tray_id=254")
@@ -1604,7 +1604,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_load_filament.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/load?tray_id=255")
@@ -1621,7 +1621,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_load_filament.return_value = False
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/load?tray_id=0")
@@ -1638,7 +1638,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_load_filament.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/load?tray_id=5&extruder_id=1")
@@ -1669,7 +1669,7 @@ class TestAMSLoadUnloadAPI:
     async def test_unload_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="Disconnected")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload")
@@ -1685,7 +1685,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_unload_filament.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload")
@@ -1703,7 +1703,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_unload_filament.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload?tray_id=2")
@@ -1726,7 +1726,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_unload_filament.return_value = False
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload?tray_id=2")
@@ -1750,7 +1750,7 @@ class TestAMSLoadUnloadAPI:
         mock_client = MagicMock()
         mock_client.ams_unload_filament.return_value = False
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload")
@@ -1768,7 +1768,7 @@ class TestConfigureAMSSlotAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(
@@ -1797,7 +1797,7 @@ class TestConfigureAMSSlotAPI:
         mock_client.extrusion_cali_sel.return_value = True
         mock_client.request_status_update.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = None  # No existing state
 
@@ -1830,8 +1830,8 @@ class TestConfigureAMSSlotAPI:
         mock_client.request_status_update.return_value = True
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
-            patch("backend.app.api.routes.printers.kprofile_drift.note_slot_configured") as note,
+            patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_slot_routes.kprofile_drift.note_slot_configured") as note,
         ):
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = None
@@ -1869,7 +1869,7 @@ class TestConfigureAMSSlotAPI:
         mock_client.extrusion_cali_sel.return_value = True
         mock_client.request_status_update.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = None
 
@@ -1907,7 +1907,7 @@ class TestConfigureAMSSlotAPI:
         mock_status = MagicMock()
         mock_status.raw_data = {"ams": {"ams": []}}  # No existing tray to reuse
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_status
 
@@ -1953,7 +1953,7 @@ class TestConfigureAMSSlotAPI:
         mock_status = MagicMock()
         mock_status.raw_data = {"ams": {"ams": []}}  # No existing tray data
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_status
 
@@ -2012,7 +2012,7 @@ class TestConfigureAMSSlotAPI:
             }
         }
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_status
 
@@ -2063,7 +2063,7 @@ class TestConfigureAMSSlotAPI:
             }
         }
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_status
 
@@ -2098,7 +2098,7 @@ class TestConfigureAMSSlotAPI:
         mock_status = MagicMock()
         mock_status.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_status
 
@@ -2144,7 +2144,7 @@ class TestConfigureAMSSlotAPI:
         mock_status = MagicMock()
         mock_status.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_status
 
@@ -2184,7 +2184,7 @@ class TestConfigureAMSSlotAPI:
         mock_status = MagicMock()
         mock_status.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_status
 
@@ -2226,7 +2226,7 @@ class TestSkipObjectsAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.get(f"/api/v1/printers/{printer.id}/print/objects")
@@ -2246,7 +2246,7 @@ class TestSkipObjectsAPI:
         mock_client.state.state = "IDLE"
         mock_client.state.subtask_name = None  # Prevent FTP download attempt
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.get(f"/api/v1/printers/{printer.id}/print/objects")
@@ -2269,7 +2269,7 @@ class TestSkipObjectsAPI:
         mock_client.state.skipped_objects = [200]
         mock_client.state.state = "RUNNING"
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.get(f"/api/v1/printers/{printer.id}/print/objects")
@@ -2308,7 +2308,7 @@ class TestSkipObjectsAPI:
         mock_client.state.skipped_objects = []
         mock_client.state.state = "RUNNING"
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.get(f"/api/v1/printers/{printer.id}/print/objects")
@@ -2343,7 +2343,7 @@ class TestSkipObjectsAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/skip-objects", json=[100])
@@ -2361,7 +2361,7 @@ class TestSkipObjectsAPI:
         mock_client.state.printable_objects = {100: "Part A"}
         mock_client.state.skipped_objects = []
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/skip-objects", json=[])
@@ -2379,7 +2379,7 @@ class TestSkipObjectsAPI:
         mock_client.state.printable_objects = {100: "Part A"}
         mock_client.state.skipped_objects = []
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/skip-objects", json=[999])
@@ -2398,7 +2398,7 @@ class TestSkipObjectsAPI:
         mock_client.state.skipped_objects = []
         mock_client.skip_objects.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/skip-objects", json=[100])
@@ -2420,7 +2420,7 @@ class TestSkipObjectsAPI:
         mock_client.state.skipped_objects = []
         mock_client.skip_objects.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print/skip-objects", json=[100, 200])
@@ -2449,7 +2449,7 @@ class TestChamberLightAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/chamber-light?on=true")
@@ -2466,7 +2466,7 @@ class TestChamberLightAPI:
         mock_client = MagicMock()
         mock_client.set_chamber_light.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/chamber-light?on=true")
@@ -2486,7 +2486,7 @@ class TestChamberLightAPI:
         mock_client = MagicMock()
         mock_client.set_chamber_light.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/chamber-light?on=false")
@@ -2506,7 +2506,7 @@ class TestChamberLightAPI:
         mock_client = MagicMock()
         mock_client.set_chamber_light.return_value = False
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/chamber-light?on=true")
@@ -2529,7 +2529,7 @@ class TestAirductModeAPI:
     @pytest.mark.integration
     async def test_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="P2S")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/airduct-mode?mode=cooling")
         assert response.status_code == 400
@@ -2540,7 +2540,7 @@ class TestAirductModeAPI:
         printer = await printer_factory(name="P", model="P2S")
         mock_client = MagicMock()
         mock_client.set_airduct_mode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/airduct-mode?mode=cooling")
         assert response.status_code == 200
@@ -2553,7 +2553,7 @@ class TestAirductModeAPI:
         printer = await printer_factory(name="P", model="P2S")
         mock_client = MagicMock()
         mock_client.set_airduct_mode.return_value = False
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/airduct-mode?mode=heating")
         assert response.status_code == 500
@@ -2575,7 +2575,7 @@ class TestClearHMSErrorsAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/hms/clear")
@@ -2592,7 +2592,7 @@ class TestClearHMSErrorsAPI:
         mock_client = MagicMock()
         mock_client.clear_hms_errors.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/hms/clear")
@@ -2612,7 +2612,7 @@ class TestClearHMSErrorsAPI:
         mock_client = MagicMock()
         mock_client.clear_hms_errors.return_value = False
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/hms/clear")
@@ -2948,8 +2948,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -2987,8 +2987,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3039,8 +3039,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3080,8 +3080,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3104,8 +3104,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3128,8 +3128,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=-1)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3177,8 +3177,8 @@ class TestApplyPaAfterRefresh:
         }
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3235,8 +3235,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3304,8 +3304,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3361,8 +3361,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3431,8 +3431,8 @@ class TestApplyPaAfterRefresh:
         state = _build_h2d_state(cali_idx=5)
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3483,8 +3483,8 @@ class TestApplyPaAfterRefresh:
         state.raw_data["ams"][0]["tray"][0]["tray_uuid"] = "00000000000000000000000000000000"
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3536,8 +3536,8 @@ class TestApplyPaAfterRefresh:
         state.raw_data["ams"][0]["tray"][0]["tray_uuid"] = "00000000000000000000000000000000"
 
         with (
-            patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_ams_routes.asyncio.sleep", AsyncMock()),
+            patch("backend.app.api.routes.printer_ams_routes.printer_manager") as mock_pm,
             _patch_async_session_to(db_session),
         ):
             mock_pm.get_client.return_value = mock_client
@@ -3601,7 +3601,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         mock_state.ams_extruder_map = {"0": 0}
         mock_state.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_state
 
@@ -3668,7 +3668,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         mock_state.ams_extruder_map = {"0": 0}
         mock_state.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_state
 
@@ -3720,7 +3720,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         mock_state.ams_extruder_map = {"0": 0}
         mock_state.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_state
 
@@ -3785,7 +3785,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         mock_state.ams_extruder_map = {"0": 0}
         mock_state.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_state
 
@@ -3849,7 +3849,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         mock_state.ams_extruder_map = {"0": 0}
         mock_state.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_state
 
@@ -3912,7 +3912,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         mock_state.ams_extruder_map = {"0": 0}
         mock_state.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_state
 
@@ -3995,7 +3995,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         mock_state.ams_extruder_map = {"0": 0}  # truthy so external-inversion path runs
         mock_state.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_state
 
@@ -4058,7 +4058,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         mock_state.ams_extruder_map = {"2": 1}  # AMS 2 is on extruder 1
         mock_state.raw_data = {"ams": {"ams": []}}
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             mock_pm.get_status.return_value = mock_state
 
@@ -4132,7 +4132,7 @@ class TestConfigureAmsSlotPersistsKProfile:
         # instantiated. The MQTT call has already happened by then, so the
         # endpoint must catch and log without returning 500.
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm,
             patch(
                 "backend.app.models.spoolman_k_profile.SpoolmanKProfile",
                 side_effect=RuntimeError("Simulated DB error"),
@@ -4360,7 +4360,7 @@ class TestSetNozzleTemperatureAPI:
     @pytest.mark.integration
     async def test_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="X1C")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/nozzle?target=220")
         assert response.status_code == 400
@@ -4372,7 +4372,7 @@ class TestSetNozzleTemperatureAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.set_nozzle_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/nozzle?target=220")
         assert response.status_code == 200
@@ -4385,7 +4385,7 @@ class TestSetNozzleTemperatureAPI:
         printer = await printer_factory(name="P", model="H2D")
         mock_client = MagicMock()
         mock_client.set_nozzle_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/nozzle?target=260&nozzle=1")
         assert response.status_code == 200
@@ -4398,7 +4398,7 @@ class TestSetNozzleTemperatureAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.set_nozzle_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/nozzle?target=0")
         assert response.status_code == 200
@@ -4424,7 +4424,7 @@ class TestSetNozzleTemperatureAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.set_nozzle_temperature.return_value = False
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/nozzle?target=220")
         assert response.status_code == 500
@@ -4443,7 +4443,7 @@ class TestSetBedTemperatureAPI:
     @pytest.mark.integration
     async def test_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="X1C")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/bed?target=60")
         assert response.status_code == 400
@@ -4454,7 +4454,7 @@ class TestSetBedTemperatureAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.set_bed_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/bed?target=60")
         assert response.status_code == 200
@@ -4467,7 +4467,7 @@ class TestSetBedTemperatureAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.set_bed_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/bed?target=0")
         assert response.status_code == 200
@@ -4486,7 +4486,7 @@ class TestSetBedTemperatureAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.set_bed_temperature.return_value = False
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/bed?target=60")
         assert response.status_code == 500
@@ -4514,7 +4514,7 @@ class TestSetChamberTemperatureAPI:
         printer = await printer_factory(name="P", model=sensor_only_model)
         mock_client = MagicMock()
         mock_client.set_chamber_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/chamber?target=45")
         assert response.status_code == 400
@@ -4525,7 +4525,7 @@ class TestSetChamberTemperatureAPI:
     @pytest.mark.integration
     async def test_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="H2D")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/chamber?target=45")
         assert response.status_code == 400
@@ -4538,7 +4538,7 @@ class TestSetChamberTemperatureAPI:
         printer = await printer_factory(name="P", model=heater_model)
         mock_client = MagicMock()
         mock_client.set_chamber_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/chamber?target=45")
         assert response.status_code == 200
@@ -4551,7 +4551,7 @@ class TestSetChamberTemperatureAPI:
         printer = await printer_factory(name="P", model="H2D")
         mock_client = MagicMock()
         mock_client.set_chamber_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/chamber?target=0")
         assert response.status_code == 200
@@ -4573,7 +4573,7 @@ class TestSetChamberTemperatureAPI:
         printer = await printer_factory(name="P", model="H2D")
         mock_client = MagicMock()
         mock_client.set_chamber_temperature.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             accepted = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/chamber?target=65")
         assert accepted.status_code == 200
@@ -4588,7 +4588,7 @@ class TestSetChamberTemperatureAPI:
         printer = await printer_factory(name="P", model="H2D")
         mock_client = MagicMock()
         mock_client.set_chamber_temperature.return_value = False
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/temperature/chamber?target=45")
         assert response.status_code == 500
@@ -4614,7 +4614,7 @@ class TestSetFanSpeedAPI:
     @pytest.mark.integration
     async def test_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="X1C")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/fan-speed?fan=part&speed=50")
         assert response.status_code == 400
@@ -4634,7 +4634,7 @@ class TestSetFanSpeedAPI:
         # give the mock a reported speed. Set explicitly rather than leaning on
         # MagicMock's auto-attribute, which would satisfy the gate by accident.
         mock_client.state.left_aux_fan_speed = 0
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/fan-speed?fan={fan_name}&speed=100")
         assert response.status_code == 200
@@ -4653,7 +4653,7 @@ class TestSetFanSpeedAPI:
         mock_client = MagicMock()
         mock_client.set_fan_speed.return_value = True
         mock_client.state.left_aux_fan_speed = None
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/fan-speed?fan=aux2&speed=50")
         assert response.status_code == 400
@@ -4668,7 +4668,7 @@ class TestSetFanSpeedAPI:
         mock_client = MagicMock()
         mock_client.set_fan_speed.return_value = True
         mock_client.state.left_aux_fan_speed = None
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             for fan_name in ("part", "aux", "chamber"):
                 response = await async_client.post(f"/api/v1/printers/{printer.id}/fan-speed?fan={fan_name}&speed=50")
@@ -4685,7 +4685,7 @@ class TestSetFanSpeedAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.set_fan_speed.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/fan-speed?fan=part&speed={speed_pct}")
         assert response.status_code == 200
@@ -4717,7 +4717,7 @@ class TestSetFanSpeedAPI:
         printer = await printer_factory(name="P", model=model)
         mock_client = MagicMock()
         mock_client.set_fan_speed.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/fan-speed?fan=chamber&speed=50")
         assert response.status_code == 200
@@ -4744,7 +4744,7 @@ class TestSelectExtruderAPI:
     @pytest.mark.integration
     async def test_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="H2D")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/select-extruder?extruder=0")
         assert response.status_code == 400
@@ -4756,7 +4756,7 @@ class TestSelectExtruderAPI:
         printer = await printer_factory(name="P", model="H2D")
         mock_client = MagicMock()
         mock_client.select_extruder.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/select-extruder?extruder={extruder}")
         assert response.status_code == 200
@@ -4794,7 +4794,7 @@ class TestXYJogAPI:
     @pytest.mark.integration
     async def test_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="X1C")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/xy-jog?x=10&y=0")
         assert response.status_code == 400
@@ -4806,7 +4806,7 @@ class TestXYJogAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/xy-jog?x=10&y=0")
         assert response.status_code == 200
@@ -4824,7 +4824,7 @@ class TestXYJogAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/xy-jog?x=-5&y=7")
         assert response.status_code == 200
@@ -4859,7 +4859,7 @@ class TestExtruderJogAPI:
     @pytest.mark.integration
     async def test_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="X1C")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/extruder-jog?distance=5")
         assert response.status_code == 400
@@ -4871,7 +4871,7 @@ class TestExtruderJogAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/extruder-jog?distance=5")
         assert response.status_code == 200
@@ -4886,7 +4886,7 @@ class TestExtruderJogAPI:
         printer = await printer_factory(name="P", model="X1C")
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/extruder-jog?distance=-3.5")
         assert response.status_code == 200
@@ -4922,12 +4922,12 @@ class TestCoverWhenFileServiceIsWedged:
         )
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=state),
-            patch("backend.app.api.routes.printers.resolve_plate_id", return_value=1),
-            patch("backend.app.api.routes.printers.get_cached_3mf", return_value=None),
-            patch("backend.app.api.routes.printers.ftps_handshake_blocked", return_value=True),
+            patch("backend.app.api.routes.printer_cover.printer_manager.get_status", return_value=state),
+            patch("backend.app.api.routes.printer_cover.resolve_plate_id", return_value=1),
+            patch("backend.app.api.routes.printer_cover.get_cached_3mf", return_value=None),
+            patch("backend.app.api.routes.printer_cover.ftps_handshake_blocked", return_value=True),
             patch(
-                "backend.app.api.routes.printers.download_file_try_paths_async",
+                "backend.app.api.routes.printer_cover.download_file_try_paths_async",
                 new=AsyncMock(return_value=False),
             ) as mock_download,
         ):
@@ -4983,12 +4983,12 @@ class TestCoverWhenThePrintIsOnInternalStorage:
         )
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=state),
-            patch("backend.app.api.routes.printers.resolve_plate_id", return_value=1),
-            patch("backend.app.api.routes.printers.get_cached_3mf", return_value=None),
-            patch("backend.app.api.routes.printers.ftps_handshake_blocked", return_value=False),
+            patch("backend.app.api.routes.printer_cover.printer_manager.get_status", return_value=state),
+            patch("backend.app.api.routes.printer_cover.resolve_plate_id", return_value=1),
+            patch("backend.app.api.routes.printer_cover.get_cached_3mf", return_value=None),
+            patch("backend.app.api.routes.printer_cover.ftps_handshake_blocked", return_value=False),
             patch(
-                "backend.app.api.routes.printers.download_file_try_paths_async",
+                "backend.app.api.routes.printer_cover.download_file_try_paths_async",
                 new=AsyncMock(return_value=False),
             ) as mock_download,
         ):
@@ -5026,12 +5026,12 @@ class TestCoverWhenThePrintIsOnInternalStorage:
         )
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=state),
-            patch("backend.app.api.routes.printers.resolve_plate_id", return_value=1),
-            patch("backend.app.api.routes.printers.get_cached_3mf", return_value=None),
-            patch("backend.app.api.routes.printers.ftps_handshake_blocked", return_value=False),
+            patch("backend.app.api.routes.printer_cover.printer_manager.get_status", return_value=state),
+            patch("backend.app.api.routes.printer_cover.resolve_plate_id", return_value=1),
+            patch("backend.app.api.routes.printer_cover.get_cached_3mf", return_value=None),
+            patch("backend.app.api.routes.printer_cover.ftps_handshake_blocked", return_value=False),
             patch(
-                "backend.app.api.routes.printers.download_file_try_paths_async",
+                "backend.app.api.routes.printer_cover.download_file_try_paths_async",
                 new=AsyncMock(return_value=False),
             ) as mock_download,
         ):
@@ -5059,12 +5059,12 @@ class TestCoverWhenThePrintIsOnInternalStorage:
         )
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=state),
-            patch("backend.app.api.routes.printers.resolve_plate_id", return_value=1),
-            patch("backend.app.api.routes.printers.get_cached_3mf", return_value=None),
-            patch("backend.app.api.routes.printers.ftps_handshake_blocked", return_value=False),
+            patch("backend.app.api.routes.printer_cover.printer_manager.get_status", return_value=state),
+            patch("backend.app.api.routes.printer_cover.resolve_plate_id", return_value=1),
+            patch("backend.app.api.routes.printer_cover.get_cached_3mf", return_value=None),
+            patch("backend.app.api.routes.printer_cover.ftps_handshake_blocked", return_value=False),
             patch(
-                "backend.app.api.routes.printers.download_file_try_paths_async",
+                "backend.app.api.routes.printer_cover.download_file_try_paths_async",
                 new=AsyncMock(return_value=False),
             ) as mock_download,
         ):
@@ -5096,13 +5096,13 @@ class TestClearPlateOnAPoweredDownPrinter:
         state = MagicMock(state="unknown", connected=False)
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.is_connected", return_value=False),
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=state),
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.is_connected", return_value=False),
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.get_status", return_value=state),
             patch(
-                "backend.app.api.routes.printers.printer_manager.is_awaiting_plate_clear",
+                "backend.app.api.routes.printer_control_routes.printer_manager.is_awaiting_plate_clear",
                 return_value=True,
             ),
-            patch("backend.app.api.routes.printers.printer_manager.set_awaiting_plate_clear") as mock_set,
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.set_awaiting_plate_clear") as mock_set,
         ):
             response = await async_client.post(f"/api/v1/printers/{printer.id}/clear-plate")
 
@@ -5119,13 +5119,13 @@ class TestClearPlateOnAPoweredDownPrinter:
         printer = await printer_factory(name="Never connected")
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.is_connected", return_value=False),
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=None),
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.is_connected", return_value=False),
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.get_status", return_value=None),
             patch(
-                "backend.app.api.routes.printers.printer_manager.is_awaiting_plate_clear",
+                "backend.app.api.routes.printer_control_routes.printer_manager.is_awaiting_plate_clear",
                 return_value=True,
             ),
-            patch("backend.app.api.routes.printers.printer_manager.set_awaiting_plate_clear") as mock_set,
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.set_awaiting_plate_clear") as mock_set,
         ):
             response = await async_client.post(f"/api/v1/printers/{printer.id}/clear-plate")
 
@@ -5142,13 +5142,13 @@ class TestClearPlateOnAPoweredDownPrinter:
         printer = await printer_factory(name="Powered-off, clean plate")
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.is_connected", return_value=False),
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=None),
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.is_connected", return_value=False),
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.get_status", return_value=None),
             patch(
-                "backend.app.api.routes.printers.printer_manager.is_awaiting_plate_clear",
+                "backend.app.api.routes.printer_control_routes.printer_manager.is_awaiting_plate_clear",
                 return_value=False,
             ),
-            patch("backend.app.api.routes.printers.printer_manager.set_awaiting_plate_clear") as mock_set,
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.set_awaiting_plate_clear") as mock_set,
         ):
             response = await async_client.post(f"/api/v1/printers/{printer.id}/clear-plate")
 
@@ -5227,7 +5227,7 @@ class TestPrintableObjectsReload:
         ftp = AsyncMock(return_value=None)
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.get_client", return_value=client),
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.get_client", return_value=client),
             patch(
                 "backend.app.services.archive.extract_printable_objects_from_archive",
                 return_value=({101: {"name": "left"}, 102: {"name": "right"}}, None),
@@ -5264,7 +5264,7 @@ class TestPrintableObjectsReload:
         ftp = AsyncMock(return_value=None)
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager.get_client", return_value=client),
+            patch("backend.app.api.routes.printer_control_routes.printer_manager.get_client", return_value=client),
             patch(
                 "backend.app.services.archive.extract_printable_objects_from_archive",
                 return_value=({}, None),
@@ -5322,10 +5322,10 @@ class TestCoverUsesTheRunningPrintsArchive:
 
         with (
             patch.object(app_settings, "base_dir", tmp_path),
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=state),
-            patch("backend.app.api.routes.printers.resolve_plate_id", return_value=1),
-            patch("backend.app.api.routes.printers.get_cached_3mf", return_value=None),
-            patch("backend.app.api.routes.printers.download_file_try_paths_async", new=ftp),
+            patch("backend.app.api.routes.printer_cover.printer_manager.get_status", return_value=state),
+            patch("backend.app.api.routes.printer_cover.resolve_plate_id", return_value=1),
+            patch("backend.app.api.routes.printer_cover.get_cached_3mf", return_value=None),
+            patch("backend.app.api.routes.printer_cover.download_file_try_paths_async", new=ftp),
         ):
             response = await async_client.get(f"/api/v1/printers/{printer.id}/cover")
 
@@ -5367,11 +5367,11 @@ class TestCoverUsesTheRunningPrintsArchive:
 
         with (
             patch.object(app_settings, "base_dir", tmp_path),
-            patch("backend.app.api.routes.printers.printer_manager.get_status", return_value=state),
-            patch("backend.app.api.routes.printers.resolve_plate_id", return_value=1),
-            patch("backend.app.api.routes.printers.get_cached_3mf", return_value=None),
+            patch("backend.app.api.routes.printer_cover.printer_manager.get_status", return_value=state),
+            patch("backend.app.api.routes.printer_cover.resolve_plate_id", return_value=1),
+            patch("backend.app.api.routes.printer_cover.get_cached_3mf", return_value=None),
             patch(
-                "backend.app.api.routes.printers.download_file_try_paths_async",
+                "backend.app.api.routes.printer_cover.download_file_try_paths_async",
                 new=AsyncMock(return_value=None),
             ),
         ):

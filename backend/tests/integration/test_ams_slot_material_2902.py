@@ -355,7 +355,7 @@ class TestConfigureSlotModal:
         printer = await printer_factory(model="P1S")
 
         client = _mqtt_mock()
-        with patch("backend.app.api.routes.printers.printer_manager") as pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as pm:
             pm.get_client.return_value = client
             pm.get_status.return_value = _status()
             response = await async_client.post(

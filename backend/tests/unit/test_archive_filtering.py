@@ -844,7 +844,7 @@ class TestDeleteTimelapse:
         mock_result.scalar_one_or_none.return_value = mock_archive
         mock_db.execute.return_value = mock_result
 
-        with patch("backend.app.api.routes.archives.settings") as mock_settings:
+        with patch("backend.app.api.routes.archive_media.settings") as mock_settings:
             mock_settings.base_dir = tmp_path
             # auth_result=(None, True) → the auth-disabled / can_modify_all path.
             result = await delete_timelapse(archive_id=1, db=mock_db, auth_result=(None, True))

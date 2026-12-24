@@ -37,7 +37,7 @@ class _State:
 
 @pytest.fixture
 def dual_nozzle_printer_state():
-    with patch("backend.app.api.routes.printers.printer_manager") as manager:
+    with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as manager:
         manager.get_status = MagicMock(return_value=_State())
         manager.get_model = MagicMock(return_value="H2D")
         yield manager
@@ -157,7 +157,7 @@ class TestSlotSpoolDefaults:
         """Opening the dialog on a disconnected printer must not 500 -- it just
         cannot say which hotend the slot feeds."""
         printer, _ = assigned_spool
-        with patch("backend.app.api.routes.printers.printer_manager") as manager:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as manager:
             manager.get_status = MagicMock(return_value=None)
             manager.get_model = MagicMock(return_value="H2D")
             response = await async_client.get(URL.format(pid=printer.id, ams=0, tray=0))

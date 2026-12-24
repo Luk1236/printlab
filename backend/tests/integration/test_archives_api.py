@@ -312,8 +312,8 @@ class TestArchivesAPI:
             return FileListResult(files=[], available=False)
 
         with (
-            patch("backend.app.api.routes.archives.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
-            patch("backend.app.api.routes.archives.ftps_handshake_blocked", return_value=False),
+            patch("backend.app.api.routes.archive_media.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
+            patch("backend.app.api.routes.archive_media.ftps_handshake_blocked", return_value=False),
         ):
             response = await async_client.get(f"/api/v1/archives/{archive.id}/printer-media")
 
@@ -344,8 +344,8 @@ class TestArchivesAPI:
         list_files = AsyncMock()
 
         with (
-            patch("backend.app.api.routes.archives.ftps_handshake_blocked", return_value=True),
-            patch("backend.app.api.routes.archives.list_files_result_async", new=list_files),
+            patch("backend.app.api.routes.archive_media.ftps_handshake_blocked", return_value=True),
+            patch("backend.app.api.routes.archive_media.list_files_result_async", new=list_files),
         ):
             response = await async_client.get(f"/api/v1/archives/{archive.id}/printer-media")
 
@@ -389,8 +389,8 @@ class TestArchivesAPI:
             return FileListResult(files=[], available=True)
 
         with (
-            patch("backend.app.api.routes.archives.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
-            patch("backend.app.api.routes.archives.ftps_handshake_blocked", return_value=False),
+            patch("backend.app.api.routes.archive_media.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
+            patch("backend.app.api.routes.archive_media.ftps_handshake_blocked", return_value=False),
         ):
             response = await async_client.get(f"/api/v1/archives/{archive.id}/printer-media")
 
@@ -407,7 +407,7 @@ class TestArchivesAPI:
         printer_factory,
         monkeypatch,
     ):
-        from backend.app.api.routes import archives as archives_routes
+        from backend.app.api.routes import archive_media as archives_routes
 
         printer = await printer_factory()
         archive = await archive_factory(
@@ -435,8 +435,8 @@ class TestArchivesAPI:
 
         monkeypatch.setattr(archives_routes.database, "async_session", TrackingSession)
         with (
-            patch("backend.app.api.routes.archives.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
-            patch("backend.app.api.routes.archives.ftps_handshake_blocked", return_value=False),
+            patch("backend.app.api.routes.archive_media.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
+            patch("backend.app.api.routes.archive_media.ftps_handshake_blocked", return_value=False),
         ):
             response = await async_client.get(f"/api/v1/archives/{archive.id}/printer-media")
 
@@ -483,8 +483,8 @@ class TestArchivesAPI:
             return FileListResult(files=[], available=True)
 
         with (
-            patch("backend.app.api.routes.archives.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
-            patch("backend.app.api.routes.archives.ftps_handshake_blocked", return_value=False),
+            patch("backend.app.api.routes.archive_media.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
+            patch("backend.app.api.routes.archive_media.ftps_handshake_blocked", return_value=False),
         ):
             response = await async_client.get(f"/api/v1/archives/{archive.id}/printer-media")
 
@@ -548,7 +548,7 @@ class TestArchivesAPI:
         )
 
         list_files = AsyncMock()
-        with patch("backend.app.api.routes.archives.list_files_result_async", new=list_files):
+        with patch("backend.app.api.routes.archive_media.list_files_result_async", new=list_files):
             response = await async_client.get(
                 f"/api/v1/archives/{archive.id}/printer-media",
                 headers={"Authorization": f"Bearer {login.json()['access_token']}"},
@@ -642,7 +642,7 @@ class TestArchivesAPI:
         await db_session.commit()
 
         listing = AsyncMock()
-        with patch("backend.app.api.routes.archives.list_files_result_async", new=listing):
+        with patch("backend.app.api.routes.archive_media.list_files_result_async", new=listing):
             response = await async_client.get(
                 f"/api/v1/archives/{archive.id}/printer-media",
                 headers={"X-API-Key": full_key},

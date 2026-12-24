@@ -57,7 +57,7 @@ class TestTrayTarPreCapture:
         client = _client()
         client.state.state = "PAUSE"
         client.state.tray_tar = 255
-        with patch("backend.app.services.bambu_mqtt.logger") as log:
+        with patch("backend.app.services.mqtt.ams_report_mixin.logger") as log:
             client._handle_ams_data(_ams_frame(tray_tar=2, tray_pre=1))
         logged = " ".join(str(c) for c in log.info.call_args_list)
         assert "tray_tar" in logged and "#2587" in logged
@@ -66,7 +66,7 @@ class TestTrayTarPreCapture:
         client = _client()
         client.state.state = "RUNNING"
         client.state.tray_tar = 255
-        with patch("backend.app.services.bambu_mqtt.logger") as log:
+        with patch("backend.app.services.mqtt.ams_report_mixin.logger") as log:
             client._handle_ams_data(_ams_frame(tray_tar=2))
         # A healthy print's tar churn must not spam the log.
         for call in log.info.call_args_list:

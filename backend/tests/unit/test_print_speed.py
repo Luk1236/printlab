@@ -24,7 +24,7 @@ class TestPrintSpeedAPI:
         """Verify error when printer is not connected."""
         printer = await printer_factory(name="Disconnected Printer")
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print-speed?mode=2")
@@ -40,7 +40,7 @@ class TestPrintSpeedAPI:
         mock_client = MagicMock()
         mock_client.set_print_speed.return_value = False
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print-speed?mode=2")
@@ -65,7 +65,7 @@ class TestPrintSpeedAPI:
         mock_client = MagicMock()
         mock_client.set_print_speed.return_value = True
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
 
             response = await async_client.post(f"/api/v1/printers/{printer.id}/print-speed?mode={mode}")

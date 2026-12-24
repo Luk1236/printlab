@@ -27,7 +27,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-import backend.app.api.routes.printers as printers_mod
+import backend.app.api.routes.printer_cover as printers_mod
 from backend.app.api.routes.printers import _produce_cover_image
 
 pytestmark = pytest.mark.asyncio

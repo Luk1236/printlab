@@ -5506,7 +5506,7 @@ class TestHMSFullCode:
         """When the catalog has both an 8-char and a 16-char entry for the
         same fault family, the 16-char (specific variant) wins. The 8-char
         is the fallback for codes that aren't in the long-form catalog."""
-        from backend.app.services import bambu_mqtt as mod
+        from backend.app.services.mqtt import status_report_mixin as mod
 
         calls = []
 
@@ -5526,7 +5526,7 @@ class TestHMSFullCode:
     def test_hms_array_catalog_falls_back_to_8_char(self, mqtt_client, monkeypatch):
         """If the catalog has no 16-char entry, fall back to the 8-char short
         code — that's where base-class HMS codes live."""
-        from backend.app.services import bambu_mqtt as mod
+        from backend.app.services.mqtt import status_report_mixin as mod
 
         calls = []
 

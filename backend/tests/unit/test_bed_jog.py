@@ -39,7 +39,7 @@ class TestBedJogAPI:
     @pytest.mark.asyncio
     async def test_bed_jog_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="Disconnected")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/bed-jog?distance=10")
             assert response.status_code == 400
@@ -50,7 +50,7 @@ class TestBedJogAPI:
         printer = await printer_factory(name="P1")
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = False
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/bed-jog?distance=10")
             assert response.status_code == 500
@@ -66,7 +66,7 @@ class TestBedJogAPI:
         printer = await printer_factory(name="P1")
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/bed-jog?distance=10")
             assert response.status_code == 200
@@ -84,7 +84,7 @@ class TestBedJogAPI:
         printer = await printer_factory(name="H2C", model="H2C")
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/bed-jog?distance=50&force=true")
             assert response.status_code == 200
@@ -135,7 +135,7 @@ class TestBedJogAPI:
         printer = await printer_factory(name=f"Test-{model}", model=model)
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/bed-jog?distance={distance}")
             assert response.status_code == 200
@@ -158,7 +158,7 @@ class TestBedJogAPI:
         printer = await printer_factory(name=f"Test-{model}", model=model)
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/bed-jog?distance=5")
             assert response.status_code == 200
@@ -188,7 +188,7 @@ class TestHomeAxesAPI:
         printer = await printer_factory(name="P1")
         mock_client = MagicMock()
         mock_client.send_gcode.return_value = True
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = mock_client
             response = await async_client.post(f"/api/v1/printers/{printer.id}/home-axes?axes={axes}")
             assert response.status_code == 200
@@ -197,7 +197,7 @@ class TestHomeAxesAPI:
     @pytest.mark.asyncio
     async def test_home_axes_not_connected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="D")
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_control_routes.printer_manager") as mock_pm:
             mock_pm.get_client.return_value = None
             response = await async_client.post(f"/api/v1/printers/{printer.id}/home-axes?axes=z")
             assert response.status_code == 400

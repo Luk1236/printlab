@@ -66,8 +66,8 @@ class TestConfigureWithOrcaProfile:
         lookup = AsyncMock(return_value=OrcaFilamentLookup("Pfc74047", source="own"))
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as pm,
-            patch("backend.app.api.routes.printers.lookup_orca_filament_id", lookup),
+            patch("backend.app.api.routes.printer_slot_routes.printer_manager") as pm,
+            patch("backend.app.api.routes.printer_slot_routes.lookup_orca_filament_id", lookup),
         ):
             pm.get_client.return_value = client
             pm.get_status.return_value = _status()
@@ -93,8 +93,8 @@ class TestConfigureWithOrcaProfile:
         lookup = AsyncMock(return_value=OrcaFilamentLookup(reason="lookup_failed"))
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as pm,
-            patch("backend.app.api.routes.printers.lookup_orca_filament_id", lookup),
+            patch("backend.app.api.routes.printer_slot_routes.printer_manager") as pm,
+            patch("backend.app.api.routes.printer_slot_routes.lookup_orca_filament_id", lookup),
         ):
             pm.get_client.return_value = client
             pm.get_status.return_value = _status("P4d64437", "PLA")
@@ -114,8 +114,8 @@ class TestConfigureWithOrcaProfile:
         lookup = AsyncMock()
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as pm,
-            patch("backend.app.api.routes.printers.lookup_orca_filament_id", lookup),
+            patch("backend.app.api.routes.printer_slot_routes.printer_manager") as pm,
+            patch("backend.app.api.routes.printer_slot_routes.lookup_orca_filament_id", lookup),
         ):
             pm.get_client.return_value = client
             pm.get_status.return_value = _status()
@@ -131,7 +131,7 @@ class TestConfigureWithOrcaProfile:
         printer = await printer_factory(name="H2D")
         client = _client()
 
-        with patch("backend.app.api.routes.printers.printer_manager") as pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as pm:
             pm.get_client.return_value = client
             pm.get_status.return_value = _status()
             response = await _configure(async_client, printer.id, tray_info_idx="GFA00", orca_profile_id="")
@@ -164,8 +164,8 @@ class TestOrcaFallbackKeepsTheDialogsGenerics:
         lookup = AsyncMock(return_value=OrcaFilamentLookup(reason="no_filament_id"))
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as pm,
-            patch("backend.app.api.routes.printers.lookup_orca_filament_id", lookup),
+            patch("backend.app.api.routes.printer_slot_routes.printer_manager") as pm,
+            patch("backend.app.api.routes.printer_slot_routes.lookup_orca_filament_id", lookup),
         ):
             pm.get_client.return_value = client
             pm.get_status.return_value = _status()
@@ -185,8 +185,8 @@ class TestOrcaFallbackKeepsTheDialogsGenerics:
         lookup = AsyncMock(return_value=OrcaFilamentLookup("PFUS9ac902733670a9", source="own"))
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as pm,
-            patch("backend.app.api.routes.printers.lookup_orca_filament_id", lookup),
+            patch("backend.app.api.routes.printer_slot_routes.printer_manager") as pm,
+            patch("backend.app.api.routes.printer_slot_routes.lookup_orca_filament_id", lookup),
         ):
             pm.get_client.return_value = client
             pm.get_status.return_value = _status()
@@ -204,8 +204,8 @@ class TestOrcaFallbackKeepsTheDialogsGenerics:
         lookup = AsyncMock(return_value=OrcaFilamentLookup(reason="no_filament_id"))
 
         with (
-            patch("backend.app.api.routes.printers.printer_manager") as pm,
-            patch("backend.app.api.routes.printers.lookup_orca_filament_id", lookup),
+            patch("backend.app.api.routes.printer_slot_routes.printer_manager") as pm,
+            patch("backend.app.api.routes.printer_slot_routes.lookup_orca_filament_id", lookup),
         ):
             pm.get_client.return_value = client
             pm.get_status.return_value = _status()

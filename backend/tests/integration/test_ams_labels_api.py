@@ -29,7 +29,7 @@ class TestAmsLabelsAPI:
     async def test_get_labels_empty(self, async_client: AsyncClient, printer_factory):
         """Returns empty dict when no labels are saved."""
         printer = await printer_factory()
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_status.return_value = self._mock_printer_state()
             response = await async_client.get(f"/api/v1/printers/{printer.id}/ams-labels")
         assert response.status_code == 200
@@ -137,7 +137,7 @@ class TestAmsLabelsAPI:
             json={"label": "Silk Colours", "ams_serial": "AMS_SERIAL_0"},
         )
 
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_status.return_value = self._mock_printer_state()
             response = await async_client.get(f"/api/v1/printers/{printer.id}/ams-labels")
 
@@ -150,7 +150,7 @@ class TestAmsLabelsAPI:
     async def test_get_labels_no_printer_state(self, async_client: AsyncClient, printer_factory):
         """GET returns empty when printer has no live state."""
         printer = await printer_factory()
-        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+        with patch("backend.app.api.routes.printer_slot_routes.printer_manager") as mock_pm:
             mock_pm.get_status.return_value = None
             response = await async_client.get(f"/api/v1/printers/{printer.id}/ams-labels")
         assert response.status_code == 200
