@@ -1,8 +1,7 @@
 /** Wrong build plate: the menu that slices again for the plate that is really in the printer. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { render as renderApp } from '../../utils';
 import { api, type HMSError, type Printer } from '../../../api/client';
