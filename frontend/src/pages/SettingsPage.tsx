@@ -1,4 +1,4 @@
-import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, RefreshCw, ExternalLink, Globe, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Power, PowerOff, Key, X, Shield, Wifi, Home, Users, Lock, Unlock, ChevronDown, Mail, Flame, Layers, ListOrdered, Code, Search, Settings as SettingsIcon, Cog, Workflow, UploadCloud } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -8,7 +8,6 @@ import { getCurrencySymbol } from '../utils/currency';
 import { checkPasswordComplexity } from '../utils/password';
 import { PRESET_CATEGORIES, parsePresetTriple } from '../utils/temperatureFanPresets';
 import { CALIBRATION_MODES, CALIBRATION_MODE_ACTIVE, CALIBRATION_MODE_INACTIVE } from '../utils/calibrationMode';
-import { inventoryLocationsQueryKey } from '../utils/inventoryQueries';
 import {
   locationSensorReadingAlertStatus,
   locationSensorValueColorClass,
@@ -16,13 +15,21 @@ import {
 } from '../utils/locationSensorDefaults';
 import { describeHASensorReading, iconForHASensor } from '../utils/haSensorDisplay';
 import { PreheatFilamentTargetsEditor } from '../components/PreheatFilamentTargetsEditor';
-import type { APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, LocationHASensor, LocationHASensorReading, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, GitHubBackupStatus, CloudAuthStatus, UserCreate, UserUpdate, UserResponse, CalibrationMode } from '../api/client';
+import type { PrinterHASensor, LocationHASensor, LocationHASensorReading, SmartPlug, NotificationProvider, NotificationTemplate, CalibrationMode } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
 import { SlicerConnectionCheck } from '../components/SlicerConnectionCheck';
 import { Collapsible } from '../components/Collapsible';
 import { Button } from '../components/Button';
 import { ExperienceModeToggle } from '../components/settings/ExperienceModeToggle';
 import { useExperienceMode } from '../hooks/useExperienceMode';
+import { useSettingsApiKeys } from '../hooks/settings/useSettingsApiKeys';
+import { useSettingsAutosave } from '../hooks/settings/useSettingsAutosave';
+import { useSettingsLocationSensors } from '../hooks/settings/useSettingsLocationSensors';
+import { useSettingsNotifications } from '../hooks/settings/useSettingsNotifications';
+import { useSettingsSmartPlugs } from '../hooks/settings/useSettingsSmartPlugs';
+import { useSettingsStatus } from '../hooks/settings/useSettingsStatus';
+import { useSettingsUpdates } from '../hooks/settings/useSettingsUpdates';
+import { useSettingsUsers } from '../hooks/settings/useSettingsUsers';
 import { SmartPlugCard } from '../components/SmartPlugCard';
 import { HASensorModal } from '../components/HASensorModal';
 import { LocationHASensorModal } from '../components/LocationHASensorModal';
@@ -44,10 +51,9 @@ import { EmailSettings } from '../components/EmailSettings';
 import { LDAPSettings } from '../components/LDAPSettings';
 import { TwoFactorSettings } from '../components/TwoFactorSettings';
 import { SecurityStatusCard } from '../components/SecurityStatusCard';
-import { virtualPrinterApi, spoolbuddyApi } from '../api/client';
 import { availableLanguages } from '../i18n';
 import { useToast } from '../contexts/ToastContext';
-import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { Gauge } from 'lucide-react';
 import { registerCoreSettingsSearchEntries, getSettingsSearchEntries } from '../lib/settingsSearch';
 import type { UsersSubTab } from '../lib/settingsSearch';
@@ -122,9 +128,6 @@ type TabType = typeof validTabs[number];
 // own component file, call registerSettingsSearch at that file's module scope).
 registerCoreSettingsSearchEntries();
 
-
-
-
 const LOCATION_SENSOR_CATEGORY_ORDER: Record<string, number> = {
   temperature: 0,
   humidity: 1,
@@ -143,7 +146,6 @@ function describeLocationSensorValue(
 }
 
 export function SettingsPage() {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -151,7 +153,6 @@ export function SettingsPage() {
   const [experienceMode] = useExperienceMode();
   const { showToast } = useToast();
   const { authEnabled, user, isAdmin, refreshAuth, hasPermission } = useAuth();
-  const [localSettings, setLocalSettings] = useState<AppSettings | null>(null);
   // Transient typed strings for the per-filament humidity threshold inputs
   // (#1605). Committed back to localSettings.ams_humidity_thresholds on blur
   // so intermediate values ("", "3", "5") are not eaten by the [5, 95] clamp
@@ -175,10 +176,6 @@ export function SettingsPage() {
     belowColor: locationSensorBelowColor,
     optimalColor: locationSensorOptimalColor,
   } = useLocationSensorColorPrefs();
-  const [deleteLocationSensorsTarget, setDeleteLocationSensorsTarget] = useState<{
-    locationName: string;
-    sensorIds: number[];
-  } | null>(null);
   const [showNotificationModal, setShowNotificationModal] = useState(false);
   const [editingProvider, setEditingProvider] = useState<NotificationProvider | null>(null);
   const [editingTemplate, setEditingTemplate] = useState<NotificationTemplate | null>(null);
@@ -273,26 +270,6 @@ export function SettingsPage() {
     }
     setSearchParams(searchParams, { replace: true });
   };
-  const [showCreateAPIKey, setShowCreateAPIKey] = useState(false);
-  const [newAPIKeyName, setNewAPIKeyName] = useState('');
-  const [newAPIKeyPermissions, setNewAPIKeyPermissions] = useState({
-    can_queue: true,
-    can_control_printer: false,
-    can_read_status: true,
-    can_manage_library: true,
-    can_manage_inventory: true,
-    can_manage_maintenance: true,
-    can_manage_archives: true,
-    can_manage_projects: true,
-    can_access_cloud: false,
-    can_update_energy_cost: false,
-    can_send_notifications: false,
-  });
-  const [createdAPIKey, setCreatedAPIKey] = useState<string | null>(null);
-  const [showApiKeyQR, setShowApiKeyQR] = useState(false);
-  const [showDeleteAPIKeyConfirm, setShowDeleteAPIKeyConfirm] = useState<number | null>(null);
-  const [testApiKey, setTestApiKey] = useState('');
-
   // Confirm modal states
   const [showClearLogsConfirm, setShowClearLogsConfirm] = useState(false);
   const [showClearStorageConfirm, setShowClearStorageConfirm] = useState(false);
@@ -303,952 +280,129 @@ export function SettingsPage() {
   const [changePasswordData, setChangePasswordData] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [changePasswordLoading, setChangePasswordLoading] = useState(false);
 
-  // User management state
-  const [showCreateUserModal, setShowCreateUserModal] = useState(false);
-  // Local / LDAP tab inside the create-user modal (#1298).
-  const [createUserTab, setCreateUserTab] = useState<'local' | 'ldap'>('local');
-  const [showEditUserModal, setShowEditUserModal] = useState(false);
-  const [editingUserId, setEditingUserId] = useState<number | null>(null);
-  const [deleteUserId, setDeleteUserId] = useState<number | null>(null);
-  const [deleteUserItemCounts, setDeleteUserItemCounts] = useState<{ archives: number; queue_items: number; library_files: number } | null>(null);
-  const [deleteUserLoading, setDeleteUserLoading] = useState(false);
-  const [userFormData, setUserFormData] = useState<{
-    username: string;
-    password?: string;
-    email?: string;
-    confirmPassword: string;
-    role: string;
-    group_ids: number[];
-  }>({
-    username: '',
-    password: '',
-    email: '',
-    confirmPassword: '',
-    role: 'user',
-    group_ids: [],
-  });
-
-  // Group management state
-  const [deleteGroupId, setDeleteGroupId] = useState<number | null>(null);
-
   // Home Assistant test connection state
   const [haTestResult, setHaTestResult] = useState<{ success: boolean; message: string | null; error: string | null } | null>(null);
   const [haTestLoading, setHaTestLoading] = useState(false);
-
-
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ['settings'],
     queryFn: api.getSettings,
   });
 
-
-
-  const { data: smartPlugs, isLoading: plugsLoading } = useQuery({
-    queryKey: ['smart-plugs'],
-    queryFn: api.getSmartPlugs,
-  });
-
-  // Fetch energy data for all smart plugs when on the plugs tab
-  const { data: plugEnergySummary, isLoading: energyLoading } = useQuery({
-    queryKey: ['smart-plugs-energy', smartPlugs?.map(p => p.id)],
-    queryFn: async () => {
-      if (!smartPlugs || smartPlugs.length === 0) return null;
-      const statuses = await Promise.all(
-        smartPlugs.filter(p => p.enabled).map(async (plug) => {
-          try {
-            const status = await api.getSmartPlugStatus(plug.id);
-            return { plug, status };
-          } catch {
-            return { plug, status: null as SmartPlugStatus | null };
-          }
-        })
-      );
-
-      // Aggregate energy data
-      let totalPower = 0;
-      let totalToday = 0;
-      let totalYesterday = 0;
-      let totalLifetime = 0;
-      let reachableCount = 0;
-
-      for (const { plug, status } of statuses) {
-        // For MQTT plugs, consider reachable if we have power data
-        const hasMqttData = plug.plug_type === 'mqtt' && (status?.energy?.power != null);
-        // Reachability is about the device answering, not about it measuring
-        // anything. Requiring `status.energy` here counted a perfectly online
-        // switch-only plug -- no power sensor, so the backend leaves `energy`
-        // null -- as offline, and the counter labelled "plugs online" quietly
-        // reported "plugs reporting energy" instead (#2859).
-        const isReachable = status?.reachable || hasMqttData;
-
-        if (isReachable) {
-          reachableCount++;
-          if (status?.energy?.power != null) totalPower += status.energy.power;
-          if (status?.energy?.today != null) totalToday += status.energy.today;
-          if (status?.energy?.yesterday != null) totalYesterday += status.energy.yesterday;
-          if (status?.energy?.total != null) totalLifetime += status.energy.total;
-        }
-      }
-
-      return {
-        totalPower,
-        totalToday,
-        totalYesterday,
-        totalLifetime,
-        reachableCount,
-        totalPlugs: smartPlugs.filter(p => p.enabled).length,
-      };
-    },
-    enabled: activeTab === 'plugs' && !!smartPlugs && smartPlugs.length > 0,
-    refetchInterval: activeTab === 'plugs' ? 10000 : false, // Refresh every 10s when on plugs tab
-  });
-
-  const { data: notificationProviders, isLoading: providersLoading } = useQuery({
-    queryKey: ['notification-providers'],
-    queryFn: api.getNotificationProviders,
-  });
-
-  const { data: apiKeys, isLoading: apiKeysLoading } = useQuery({
-    queryKey: ['api-keys'],
-    queryFn: api.getAPIKeys,
-  });
-
-  const createAPIKeyMutation = useMutation({
-    mutationFn: (data: { name: string; can_queue: boolean; can_control_printer: boolean; can_read_status: boolean; can_manage_library: boolean; can_manage_inventory: boolean; can_manage_maintenance: boolean; can_manage_archives: boolean; can_manage_projects: boolean; can_access_cloud: boolean }) =>
-      api.createAPIKey(data),
-    onSuccess: (data) => {
-      setCreatedAPIKey(data.key || null);
-      setShowCreateAPIKey(false);
-      setNewAPIKeyName('');
-      queryClient.invalidateQueries({ queryKey: ['api-keys'] });
-      showToast(t('settings.toast.apiKeyCreated'));
-    },
-    onError: (error: Error) => {
-      showToast(`Failed to create API key: ${error.message}`, 'error');
-    },
-  });
-
-  const deleteAPIKeyMutation = useMutation({
-    mutationFn: (id: number) => api.deleteAPIKey(id),
-    onSuccess: (_data, deletedId) => {
-      queryClient.setQueryData<APIKey[]>(['api-keys'], (old) =>
-        (old ?? []).filter((key) => key.id !== deletedId)
-      );
-      showToast(t('settings.toast.apiKeyDeleted'));
-    },
-    onError: (error: Error) => {
-      showToast(`Failed to delete API key: ${error.message}`, 'error');
-    },
-  });
+  const {
+    localSettings,
+    setLocalSettings,
+    pendingGcodeSnippetsRef,
+    updateMutation,
+    updateSetting,
+  } = useSettingsAutosave(settings);
+  const {
+    smartPlugs,
+    plugsLoading,
+    plugEnergySummary,
+    energyLoading,
+    bulkPlugActionMutation,
+  } = useSettingsSmartPlugs(activeTab);
+  const {
+    notificationProviders,
+    providersLoading,
+    notificationTemplates,
+    templatesLoading,
+    testAllResult,
+    setTestAllResult,
+    testAllMutation,
+  } = useSettingsNotifications();
+  const {
+    showCreateAPIKey,
+    setShowCreateAPIKey,
+    newAPIKeyName,
+    setNewAPIKeyName,
+    newAPIKeyPermissions,
+    setNewAPIKeyPermissions,
+    createdAPIKey,
+    setCreatedAPIKey,
+    showApiKeyQR,
+    setShowApiKeyQR,
+    showDeleteAPIKeyConfirm,
+    setShowDeleteAPIKeyConfirm,
+    testApiKey,
+    setTestApiKey,
+    apiKeys,
+    apiKeysLoading,
+    createAPIKeyMutation,
+    deleteAPIKeyMutation,
+  } = useSettingsApiKeys();
+  const {
+    deleteLocationSensorsTarget,
+    setDeleteLocationSensorsTarget,
+    haSensors,
+    locationHaSensors,
+    haSensorLocations,
+    locationSensorReadingsById,
+    deleteLocationSensorsMutation,
+  } = useSettingsLocationSensors(activeTab, settings);
+  const {
+    virtualPrinterRunning,
+    spoolbuddyDeviceCount,
+    spoolbuddyAnyOnline,
+    obicoActive,
+    mqttStatus,
+    githubBackupStatus,
+    cloudAuthStatus,
+    advancedAuthStatus,
+    ldapStatus,
+    twoFAStatus,
+    oidcProvidersAll,
+  } = useSettingsStatus(activeTab);
+  const {
+    versionInfo,
+    updateCheck,
+    refetchUpdateCheck,
+    isCheckingUpdate,
+    updateStatus,
+    refetchUpdateStatus,
+    applyUpdateMutation,
+  } = useSettingsUpdates(settings);
+  const {
+    showCreateUserModal,
+    setShowCreateUserModal,
+    createUserTab,
+    setCreateUserTab,
+    showEditUserModal,
+    setShowEditUserModal,
+    editingUserId,
+    setEditingUserId,
+    deleteUserId,
+    setDeleteUserId,
+    deleteUserItemCounts,
+    setDeleteUserItemCounts,
+    deleteUserLoading,
+    userFormData,
+    setUserFormData,
+    deleteGroupId,
+    setDeleteGroupId,
+    usersData,
+    usersLoading,
+    groupsData,
+    groupsLoading,
+    createUserMutation,
+    updateUserMutation,
+    deleteUserMutation,
+    resetPasswordMutation,
+    handleDeleteUserClick,
+    deleteGroupMutation,
+    handleCreateUser,
+    handleUpdateUser,
+    startEditUser,
+    toggleUserGroup,
+  } = useSettingsUsers(advancedAuthStatus);
 
   const { data: printers } = useQuery({
     queryKey: ['printers'],
     queryFn: api.getPrinters,
   });
 
-  const { data: haSensors } = useQuery({
-    queryKey: ['haSensors'],
-    queryFn: () => api.getHASensors(),
-  });
-
-  // Not polled — this is the sensor list (for the badge count and the
-  // section below), not live readings. It only changes via create/edit/
-  // delete, which already invalidate this key.
-  const { data: locationHaSensors } = useQuery({
-    queryKey: ['locationHaSensors'],
-    queryFn: () => api.getLocationHASensors(),
-  });
-
-  const { data: haSensorLocations } = useQuery({
-    queryKey: inventoryLocationsQueryKey,
-    queryFn: api.getLocations,
-    enabled: activeTab === 'sensors',
-  });
-
-  const locationSensorLocationIds = useMemo(
-    () => Array.from(new Set((locationHaSensors ?? []).map((s) => s.location_id))),
-    [locationHaSensors]
-  );
-
-  // Live readings (reachable-aware), fetched per location the same way
-  // InventoryPage's table view and SpoolLocationFooter do — false to get
-  // every bound sensor here, not just the ones marked to show on the
-  // filament card. Same query key as those two (no 'all'/'cardOnly' suffix),
-  // so navigating here after Inventory has already fetched a location is a
-  // cache hit instead of a second request; navigating back does the same
-  // for Inventory. Only runs while this tab is actually open.
-  const locationSensorReadingsQueries = useQueries({
-    queries: locationSensorLocationIds.map((locationId) => ({
-      queryKey: ['locationHaSensorReadings', locationId],
-      queryFn: () => api.getLocationHASensorReadings(locationId, false),
-      enabled: activeTab === 'sensors',
-      refetchInterval: activeTab === 'sensors' ? (settings?.location_sensor_poll_interval || 120) * 1000 : false,
-    })),
-  });
-
-  const locationSensorReadingsById = useMemo(() => {
-    const map = new Map<number, LocationHASensorReading>();
-    for (const query of locationSensorReadingsQueries) {
-      for (const reading of query.data ?? []) map.set(reading.id, reading);
-    }
-    return map;
-  }, [locationSensorReadingsQueries]);
-
-  const deleteLocationSensorsMutation = useMutation({
-    mutationFn: async (sensorIds: number[]) => {
-      for (const id of sensorIds) {
-        await api.deleteLocationHASensor(id);
-      }
-    },
-    onSuccess: () => {
-      showToast(t('locationHaSensors.toast.deleted'), 'success');
-    },
-    onError: (err: Error) => {
-      showToast(err.message, 'error');
-    },
-    // The mutation deletes sequentially; a failure partway through has
-    // already deleted some sensors on the backend, so the cache needs
-    // refreshing whether the mutation as a whole succeeded or failed —
-    // otherwise the ones that did go through stay on screen as if nothing
-    // happened.
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['locationHaSensors'] });
-      queryClient.invalidateQueries({ queryKey: ['locationHaSensorReadings'] });
-      setDeleteLocationSensorsTarget(null);
-    },
-  });
-
   // A business-sized fleet gets the commercial ask instead of the donation ask.
-
-  const { data: notificationTemplates, isLoading: templatesLoading } = useQuery({
-    queryKey: ['notification-templates'],
-    queryFn: api.getNotificationTemplates,
-  });
-
-  // Virtual printer status for tab indicator
-  const { data: virtualPrinterSettings } = useQuery({
-    queryKey: ['virtual-printer-settings'],
-    queryFn: virtualPrinterApi.getSettings,
-    refetchInterval: 10000,
-  });
-  const virtualPrinterRunning = virtualPrinterSettings?.status?.running ?? false;
-
-  // SpoolBuddy devices for tab indicator
-  const { data: spoolbuddyDevices } = useQuery({
-    queryKey: ['spoolbuddy-devices'],
-    queryFn: () => spoolbuddyApi.getDevices(),
-    refetchInterval: 15000,
-  });
-  const spoolbuddyDeviceCount = spoolbuddyDevices?.length ?? 0;
-  const spoolbuddyAnyOnline = spoolbuddyDevices?.some((d) => d.online) ?? false;
-
-  // Obico failure-detection service status for tab indicator
-  const { data: obicoStatus } = useQuery({
-    queryKey: ['obico-status'],
-    queryFn: api.getObicoStatus,
-    refetchInterval: 15000,
-  });
-  const obicoActive = !!(obicoStatus?.is_running && obicoStatus?.enabled && obicoStatus?.ml_url);
-
-
-  const { data: versionInfo } = useQuery({
-    queryKey: ['version'],
-    queryFn: api.getVersion,
-  });
-
-
-
-
-
-
-
-  const { data: updateCheck, refetch: refetchUpdateCheck, isRefetching: isCheckingUpdate } = useQuery({
-    queryKey: ['updateCheck'],
-    queryFn: api.checkForUpdates,
-    enabled: settings?.check_updates !== false,
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const { data: updateStatus, refetch: refetchUpdateStatus } = useQuery({
-    queryKey: ['updateStatus'],
-    queryFn: api.getUpdateStatus,
-    refetchInterval: (query) => {
-      const status = query.state.data as UpdateStatus | undefined;
-      // Poll while update is in progress
-      if (status?.status === 'downloading' || status?.status === 'installing') {
-        return 1000;
-      }
-      return false;
-    },
-  });
-
-  // MQTT status for Network tab
-  const { data: mqttStatus } = useQuery({
-    queryKey: ['mqtt-status'],
-    queryFn: api.getMQTTStatus,
-    refetchInterval: activeTab === 'network' ? 5000 : false, // Poll every 5s when on Network tab
-  });
-
-  // GitHub backup status for Backup tab indicator
-  const { data: githubBackupStatus } = useQuery<GitHubBackupStatus>({
-    queryKey: ['github-backup-status'],
-    queryFn: api.getGitHubBackupStatus,
-  });
-
-  // Cloud auth status for Backup tab indicator
-  const { data: cloudAuthStatus } = useQuery<CloudAuthStatus>({
-    queryKey: ['cloud-status'],
-    queryFn: api.getCloudStatus,
-  });
-
-  // Advanced auth status for user creation
-  const { data: advancedAuthStatus = { advanced_auth_enabled: false, smtp_configured: false, local_login_enabled: true, autologin_provider_id: null } } = useQuery({
-    queryKey: ['advancedAuthStatus'],
-    queryFn: () => api.getAdvancedAuthStatus(),
-  });
-
-  const { data: ldapStatus } = useQuery({
-    queryKey: ['ldapStatus'],
-    queryFn: () => api.getLDAPStatus(),
-  });
-
-  // Tab-indicator queries: green bullet when 2FA is enabled for the current
-  // user, or when at least one OIDC provider is configured and enabled.
-  const { data: twoFAStatus } = useQuery({
-    queryKey: ['twoFAStatus'],
-    queryFn: () => api.get2FAStatus(),
-  });
-  const { data: oidcProvidersAll = [] } = useQuery({
-    queryKey: ['oidcProvidersAll'],
-    queryFn: () => api.getOIDCProvidersAll(),
-    enabled: isAdmin,
-  });
-
-  // User management queries and mutations
-  const { data: usersData = [], isLoading: usersLoading } = useQuery({
-    queryKey: ['users'],
-    queryFn: () => api.getUsers(),
-    enabled: authEnabled && hasPermission('users:read'),
-  });
-
-  const { data: groupsData = [], isLoading: groupsLoading } = useQuery({
-    queryKey: ['groups'],
-    queryFn: () => api.getGroups(),
-    enabled: authEnabled && hasPermission('groups:read'),
-  });
-
-  const createUserMutation = useMutation({
-    mutationFn: (data: UserCreate) => api.createUser(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      setShowCreateUserModal(false);
-      setUserFormData({ username: '', password: '', email: '', confirmPassword: '', role: 'user', group_ids: [] });
-      showToast(t('settings.toast.userCreated'));
-    },
-    onError: (error: Error) => {
-      showToast(error.message, 'error');
-    },
-  });
-
-  const updateUserMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: UserUpdate }) => api.updateUser(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      setShowEditUserModal(false);
-      setEditingUserId(null);
-      setUserFormData({ username: '', password: '', email: '', confirmPassword: '', role: 'user', group_ids: [] });
-      showToast(t('settings.toast.userUpdated'));
-    },
-    onError: (error: Error) => {
-      showToast(error.message, 'error');
-    },
-  });
-
-  const deleteUserMutation = useMutation({
-    mutationFn: ({ id, deleteItems }: { id: number; deleteItems: boolean }) => api.deleteUser(id, deleteItems),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-      showToast(t('settings.toast.userDeleted'));
-      setDeleteUserId(null);
-      setDeleteUserItemCounts(null);
-    },
-    onError: (error: Error) => {
-      showToast(error.message, 'error');
-    },
-  });
-
-  const resetPasswordMutation = useMutation({
-    mutationFn: (userId: number) => api.resetUserPassword({ user_id: userId }),
-    onSuccess: (response) => {
-      showToast(response.message, 'success');
-    },
-    onError: (error: Error) => {
-      showToast(error.message, 'error');
-    },
-  });
-
-  // Function to initiate user deletion with item count check
-  const handleDeleteUserClick = async (userId: number) => {
-    setDeleteUserId(userId);
-    setDeleteUserLoading(true);
-    try {
-      const counts = await api.getUserItemsCount(userId);
-      setDeleteUserItemCounts(counts);
-    } catch {
-      // If we can't get counts, just proceed without showing item options
-      setDeleteUserItemCounts({ archives: 0, queue_items: 0, library_files: 0 });
-    } finally {
-      setDeleteUserLoading(false);
-    }
-  };
-
-  const deleteGroupMutation = useMutation({
-    mutationFn: (id: number) => api.deleteGroup(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
-      showToast(t('settings.toast.groupDeleted'));
-    },
-    onError: (error: Error) => {
-      showToast(error.message, 'error');
-    },
-  });
-
-  // User management handlers
-  const handleCreateUser = () => {
-    // Use the status from the query hook
-    const advancedAuthEnabled = advancedAuthStatus?.advanced_auth_enabled || false;
-
-    if (!userFormData.username) {
-      showToast(t('settings.toast.fillRequiredFields'), 'error');
-      return;
-    }
-
-    // Email is required when advanced auth is enabled
-    if (advancedAuthEnabled && !userFormData.email) {
-      showToast('Email is required when advanced authentication is enabled', 'error');
-      return;
-    }
-
-    // Password validation only when advanced auth is disabled
-    if (!advancedAuthEnabled) {
-      if (!userFormData.password) {
-        showToast(t('settings.toast.fillRequiredFields'), 'error');
-        return;
-      }
-      if (userFormData.password !== userFormData.confirmPassword) {
-        showToast(t('settings.toast.passwordsDoNotMatch'), 'error');
-        return;
-      }
-      const complexityIssue = checkPasswordComplexity(userFormData.password);
-      if (complexityIssue) {
-        const issueToKey = {
-          tooShort: 'settings.toast.passwordTooShort',
-          needsUppercase: 'settings.toast.passwordNeedsUppercase',
-          needsLowercase: 'settings.toast.passwordNeedsLowercase',
-          needsDigit: 'settings.toast.passwordNeedsDigit',
-          needsSpecial: 'settings.toast.passwordNeedsSpecial',
-        } as const;
-        showToast(t(issueToKey[complexityIssue]), 'error');
-        return;
-      }
-    }
-
-    createUserMutation.mutate({
-      username: userFormData.username,
-      password: advancedAuthEnabled ? undefined : userFormData.password,
-      email: userFormData.email || undefined,
-      role: userFormData.role,
-      group_ids: userFormData.group_ids.length > 0 ? userFormData.group_ids : undefined,
-    });
-  };
-
-  const handleUpdateUser = (id: number) => {
-    if (userFormData.password) {
-      if (userFormData.password !== userFormData.confirmPassword) {
-        showToast(t('settings.toast.passwordsDoNotMatch'), 'error');
-        return;
-      }
-      const complexityIssue = checkPasswordComplexity(userFormData.password);
-      if (complexityIssue) {
-        const issueToKey = {
-          tooShort: 'settings.toast.passwordTooShort',
-          needsUppercase: 'settings.toast.passwordNeedsUppercase',
-          needsLowercase: 'settings.toast.passwordNeedsLowercase',
-          needsDigit: 'settings.toast.passwordNeedsDigit',
-          needsSpecial: 'settings.toast.passwordNeedsSpecial',
-        } as const;
-        showToast(t(issueToKey[complexityIssue]), 'error');
-        return;
-      }
-    }
-    const updateData: UserUpdate = {
-      username: userFormData.username || undefined,
-      password: userFormData.password || undefined,
-      email: userFormData.email || undefined,
-      // Keine Rolle senden: das Backend leitet sie aus den Gruppen ab (#3533).
-      group_ids: userFormData.group_ids,
-    };
-    if (!updateData.password) {
-      delete updateData.password;
-    }
-    updateUserMutation.mutate({ id, data: updateData });
-  };
-
-  const startEditUser = (userToEdit: UserResponse) => {
-    setEditingUserId(userToEdit.id);
-    setUserFormData({
-      username: userToEdit.username,
-      password: '',
-      email: userToEdit.email || '',
-      confirmPassword: '',
-      role: userToEdit.role,
-      group_ids: userToEdit.groups?.map(g => g.id) || [],
-    });
-    setShowEditUserModal(true);
-  };
-
-  const toggleUserGroup = (groupId: number) => {
-    setUserFormData(prev => ({
-      ...prev,
-      group_ids: prev.group_ids.includes(groupId)
-        ? prev.group_ids.filter(id => id !== groupId)
-        : [...prev.group_ids, groupId],
-    }));
-  };
-
-  const applyUpdateMutation = useMutation({
-    mutationFn: api.applyUpdate,
-    onSuccess: (data) => {
-      if (data.is_ha_addon || data.is_docker || data.is_windows_installer) {
-        showToast(data.message, 'error');
-      } else {
-        refetchUpdateStatus();
-      }
-    },
-  });
-
-  // Test all notification providers
-  const [testAllResult, setTestAllResult] = useState<{
-    tested: number;
-    success: number;
-    failed: number;
-    results: Array<{
-      provider_id: number;
-      provider_name: string;
-      provider_type: string;
-      success: boolean;
-      message: string;
-    }>;
-  } | null>(null);
-
-  const testAllMutation = useMutation({
-    mutationFn: api.testAllNotificationProviders,
-    onSuccess: (data) => {
-      setTestAllResult(data);
-      queryClient.invalidateQueries({ queryKey: ['notification-providers'] });
-      if (data.failed === 0) {
-        showToast(`All ${data.tested} providers tested successfully!`, 'success');
-      } else {
-        showToast(`${data.success}/${data.tested} providers succeeded`, data.failed > 0 ? 'error' : 'success');
-      }
-    },
-    onError: (error: Error) => {
-      showToast(`Failed to test providers: ${error.message}`, 'error');
-    },
-  });
-
-  // Bulk action for smart plugs
-  const bulkPlugActionMutation = useMutation({
-    mutationFn: async (action: 'on' | 'off') => {
-      if (!smartPlugs) return { success: 0, failed: 0 };
-      const enabledPlugs = smartPlugs.filter(p => p.enabled);
-      const results = await Promise.all(
-        enabledPlugs.map(async (plug) => {
-          try {
-            await api.controlSmartPlug(plug.id, action);
-            return { success: true };
-          } catch {
-            return { success: false };
-          }
-        })
-      );
-      return {
-        success: results.filter(r => r.success).length,
-        failed: results.filter(r => !r.success).length,
-      };
-    },
-    onSuccess: (data, action) => {
-      queryClient.invalidateQueries({ queryKey: ['smart-plugs'] });
-      queryClient.invalidateQueries({ queryKey: ['smart-plugs-energy'] });
-      if (data.failed === 0) {
-        showToast(`All ${data.success} plugs turned ${action}`, 'success');
-      } else {
-        showToast(`${data.success} plugs turned ${action}, ${data.failed} failed`, 'error');
-      }
-    },
-    onError: (error: Error) => {
-      showToast(`Failed: ${error.message}`, 'error');
-    },
-  });
-
-  // Ref for debounce timeout
-  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingGcodeSnippetsRef = useRef<string | null>(null);
-  const isSavingRef = useRef(false);
-  const isInitialLoadRef = useRef(true);
-  // #2716: the last server snapshot this page reconciled with. It is what
-  // makes "the user edited this field" a well-defined question: a field where
-  // localSettings still equals the baseline has not been touched since that
-  // reconcile, so a newer server value can be taken instead of the page's stale
-  // copy being written back over it. Before this the debounced save diffed
-  // against the live ['settings'] cache, which made a value changed on the
-  // server -- another tab, another user, a backup restore, a refetch driven by
-  // any of the ~30 other observers of the key -- indistinguishable from an edit,
-  // and reverted it a few hundred ms later with no user interaction at all.
-  const serverBaselineRef = useRef<AppSettings | null>(null);
-
-  // Sync local state when settings load
-  useEffect(() => {
-    if (settings && !localSettings) {
-      // Auto-detect external_url from browser if not set
-      const settingsWithExternalUrl = {
-        ...settings,
-        external_url: settings.external_url || window.location.origin,
-      };
-      // The baseline is the raw server row, not this adjusted copy: a detected
-      // external_url has to read as a local change so it still gets persisted.
-      serverBaselineRef.current = settings;
-      setLocalSettings(settingsWithExternalUrl);
-      // Mark initial load complete after a short delay
-      setTimeout(() => {
-        isInitialLoadRef.current = false;
-      }, 100);
-    }
-  }, [settings, localSettings]);
-
-  // #2716: reconcile a moved server snapshot into the local copy. A field the
-  // user has not touched since the last reconcile takes the server's value; a
-  // field they have edited keeps theirs and is saved over it by the debounced
-  // effect below, so the newer of the two writes wins either way. Declared
-  // before that effect so the baseline has already moved by the time it
-  // computes its diff in the same commit.
-  useEffect(() => {
-    const baseline = serverBaselineRef.current;
-    if (!settings || !localSettings || !baseline || settings === baseline) {
-      return;
-    }
-    const adopted: Record<string, unknown> = {};
-    for (const key of Object.keys(settings) as (keyof AppSettings)[]) {
-      if (settings[key] !== baseline[key] && localSettings[key] === baseline[key]) {
-        adopted[key] = settings[key];
-      }
-    }
-    serverBaselineRef.current = settings;
-    if (Object.keys(adopted).length > 0) {
-      setLocalSettings(prev => (prev ? { ...prev, ...(adopted as Partial<AppSettings>) } : prev));
-    }
-  }, [settings, localSettings]);
-
-  const updateMutation = useMutation({
-    mutationFn: api.updateSettings,
-    onSuccess: (data) => {
-      // #2716: the row we just saved becomes the snapshot to diff against.
-      // The setQueryData below would normally get the effect above to do this,
-      // but only if react-query hands back a new object; setting it here means
-      // the baseline never lags behind a save regardless.
-      serverBaselineRef.current = data;
-      queryClient.setQueryData(['settings'], data);
-      // Don't call setLocalSettings(data) here — it would overwrite in-progress
-      // user input (e.g. typing a hostname) with the stale saved snapshot,
-      // causing the text field to reset mid-typing. Instead, let the useEffect
-      // re-compare the updated `settings` with current `localSettings` and
-      // debounce-save any remaining differences.
-      queryClient.invalidateQueries({ queryKey: ['archiveStats'] });
-      // /settings/ui-flags serves currency and the sidebar gates to users who
-      // cannot read /settings. Nothing invalidated it, so a currency change
-      // sat behind that query's own staleTime instead of showing up (#3123).
-      queryClient.invalidateQueries({ queryKey: ['ui-flags'] });
-      // Switching announcements off (or to all users) changes who sees the
-      // sidebar entry and the banner; don't wait for the next poll.
-      queryClient.invalidateQueries({ queryKey: ['announcements'] });
-      showToast(t('settings.toast.settingsSaved'), 'success');
-    },
-    onError: (error: Error) => {
-      showToast(`Failed to save: ${error.message}`, 'error');
-      // No localSettings rollback here — the existing comment above (see
-      // onSuccess) already flags that overwriting localSettings would discard
-      // in-progress user input (e.g. typing a hostname). The no-permission
-      // loop is already prevented by the up-front guards in updateSetting and
-      // in the debounced-save effect, so this onError path now only fires for
-      // genuine server/network failures where preserving typed-in values is
-      // the right call.
-    },
-    onSettled: () => {
-      // Reset saving flag when mutation completes (success or error)
-      isSavingRef.current = false;
-    },
-  });
-
-
-  // Debounced auto-save when localSettings change
-  useEffect(() => {
-    // Skip if initial load or no settings
-    const baseline = serverBaselineRef.current;
-    if (isInitialLoadRef.current || !localSettings || !settings || !baseline) {
-      return;
-    }
-
-    // Safety net: skip auto-save entirely when the user lacks settings:update.
-    // The actual user feedback (toast + revert) lives in updateSetting below,
-    // which runs once per click. Doing it here as well would fire on every
-    // React render since the debounced-save effect depends on non-stable refs.
-    if (authEnabled && !hasPermission('settings:update')) {
-      return;
-    }
-
-    // Check if there are actual changes
-    const hasChanges =
-      baseline.auto_archive !== localSettings.auto_archive ||
-      baseline.save_thumbnails !== localSettings.save_thumbnails ||
-      baseline.capture_finish_photo !== localSettings.capture_finish_photo ||
-      (baseline.finish_photo_restore_plate ?? true) !== (localSettings.finish_photo_restore_plate ?? true) ||
-      baseline.default_filament_cost !== localSettings.default_filament_cost ||
-      baseline.currency !== localSettings.currency ||
-      baseline.energy_cost_per_kwh !== localSettings.energy_cost_per_kwh ||
-      baseline.energy_tracking_mode !== localSettings.energy_tracking_mode ||
-      baseline.check_updates !== localSettings.check_updates ||
-      (baseline.check_printer_firmware ?? true) !== (localSettings.check_printer_firmware ?? true) ||
-      (baseline.include_beta_updates ?? false) !== (localSettings.include_beta_updates ?? false) ||
-      (baseline.announcements_enabled ?? true) !== (localSettings.announcements_enabled ?? true) ||
-      (baseline.announcements_all_users ?? false) !== (localSettings.announcements_all_users ?? false) ||
-      (baseline.local_login_enabled ?? true) !== (localSettings.local_login_enabled ?? true) ||
-      baseline.notification_language !== localSettings.notification_language ||
-      (baseline.bed_cooled_threshold ?? 35) !== (localSettings.bed_cooled_threshold ?? 35) ||
-      baseline.ams_humidity_good !== localSettings.ams_humidity_good ||
-      baseline.ams_humidity_fair !== localSettings.ams_humidity_fair ||
-      baseline.ams_temp_good !== localSettings.ams_temp_good ||
-      baseline.ams_temp_fair !== localSettings.ams_temp_fair ||
-      (baseline.ams_temp_alarm ?? null) !== (localSettings.ams_temp_alarm ?? null) ||
-      baseline.ams_history_retention_days !== localSettings.ams_history_retention_days ||
-      baseline.disable_filament_warnings !== localSettings.disable_filament_warnings ||
-      baseline.prefer_lowest_filament !== localSettings.prefer_lowest_filament ||
-      (baseline.queue_drying_enabled ?? false) !== (localSettings.queue_drying_enabled ?? false) ||
-      (baseline.queue_drying_block ?? false) !== (localSettings.queue_drying_block ?? false) ||
-      (baseline.ambient_drying_enabled ?? false) !== (localSettings.ambient_drying_enabled ?? false) ||
-      (baseline.ambient_drying_sustained_minutes ?? 0) !== (localSettings.ambient_drying_sustained_minutes ?? 0) ||
-      (baseline.print_drying_enabled ?? false) !== (localSettings.print_drying_enabled ?? false) ||
-      (baseline.drying_presets ?? '') !== (localSettings.drying_presets ?? '') ||
-      (baseline.ams_humidity_thresholds ?? '') !== (localSettings.ams_humidity_thresholds ?? '') ||
-      baseline.per_printer_mapping_expanded !== localSettings.per_printer_mapping_expanded ||
-      baseline.date_format !== localSettings.date_format ||
-      baseline.time_format !== localSettings.time_format ||
-      baseline.default_printer_id !== localSettings.default_printer_id ||
-      baseline.ftp_retry_enabled !== localSettings.ftp_retry_enabled ||
-      baseline.ftp_retry_count !== localSettings.ftp_retry_count ||
-      baseline.ftp_retry_delay !== localSettings.ftp_retry_delay ||
-      baseline.ftp_timeout !== localSettings.ftp_timeout ||
-      baseline.mqtt_enabled !== localSettings.mqtt_enabled ||
-      baseline.mqtt_broker !== localSettings.mqtt_broker ||
-      baseline.mqtt_port !== localSettings.mqtt_port ||
-      baseline.mqtt_username !== localSettings.mqtt_username ||
-      baseline.mqtt_password !== localSettings.mqtt_password ||
-      baseline.mqtt_topic_prefix !== localSettings.mqtt_topic_prefix ||
-      baseline.mqtt_use_tls !== localSettings.mqtt_use_tls ||
-      baseline.external_url !== localSettings.external_url ||
-      baseline.ha_enabled !== localSettings.ha_enabled ||
-      baseline.ha_url !== localSettings.ha_url ||
-      baseline.ha_token !== localSettings.ha_token ||
-      (baseline.library_archive_mode ?? 'ask') !== (localSettings.library_archive_mode ?? 'ask') ||
-      Number(baseline.library_disk_warning_gb ?? 5) !== Number(localSettings.library_disk_warning_gb ?? 5) ||
-      (baseline.preferred_slicer ?? 'bambu_studio') !== (localSettings.preferred_slicer ?? 'bambu_studio') ||
-      resolveEngine(baseline.slice_engine) !== resolveEngine(localSettings.slice_engine) ||
-      (baseline.open_in_slicer ?? null) !== (localSettings.open_in_slicer ?? null) ||
-      (baseline.use_slicer_api ?? false) !== (localSettings.use_slicer_api ?? false) ||
-      (baseline.orcaslicer_api_url ?? '') !== (localSettings.orcaslicer_api_url ?? '') ||
-      (baseline.slicer_stall_timeout_minutes ?? 15) !== (localSettings.slicer_stall_timeout_minutes ?? 15) ||
-      (baseline.bambu_studio_api_url ?? '') !== (localSettings.bambu_studio_api_url ?? '') ||
-      baseline.prometheus_enabled !== localSettings.prometheus_enabled ||
-      baseline.prometheus_token !== localSettings.prometheus_token ||
-      (baseline.user_notifications_enabled ?? true) !== (localSettings.user_notifications_enabled ?? true) ||
-      (baseline.default_bed_levelling ?? 'auto') !== (localSettings.default_bed_levelling ?? 'auto') ||
-      (baseline.default_flow_cali ?? 'auto') !== (localSettings.default_flow_cali ?? 'auto') ||
-      (baseline.default_vibration_cali ?? true) !== (localSettings.default_vibration_cali ?? true) ||
-      (baseline.default_layer_inspect ?? false) !== (localSettings.default_layer_inspect ?? false) ||
-      (baseline.default_timelapse ?? false) !== (localSettings.default_timelapse ?? false) ||
-      (baseline.default_nozzle_offset_cali ?? 'auto') !== (localSettings.default_nozzle_offset_cali ?? 'auto') ||
-      (baseline.default_confirm_outcome ?? false) !== (localSettings.default_confirm_outcome ?? false) ||
-      (baseline.confirm_outcome_external_prints ?? false) !== (localSettings.confirm_outcome_external_prints ?? false) ||
-      (baseline.confirm_default_good_on_plate_clear ?? false) !== (localSettings.confirm_default_good_on_plate_clear ?? false) ||
-      (baseline.stagger_group_size ?? 2) !== (localSettings.stagger_group_size ?? 2) ||
-      (baseline.stagger_interval_minutes ?? 5) !== (localSettings.stagger_interval_minutes ?? 5) ||
-      (baseline.require_plate_clear ?? false) !== (localSettings.require_plate_clear ?? false) ||
-      (baseline.queue_max_concurrent_uploads ?? 4) !== (localSettings.queue_max_concurrent_uploads ?? 4) ||
-      (baseline.model_dispatch_order ?? 'fewest_hours') !== (localSettings.model_dispatch_order ?? 'fewest_hours') ||
-      (baseline.preheat_enabled ?? false) !== (localSettings.preheat_enabled ?? false) ||
-      (baseline.preheat_filament_targets ?? '') !== (localSettings.preheat_filament_targets ?? '') ||
-      (baseline.preheat_max_wait_seconds ?? 900) !== (localSettings.preheat_max_wait_seconds ?? 900) ||
-      (baseline.preheat_soak_seconds ?? 300) !== (localSettings.preheat_soak_seconds ?? 300) ||
-      (baseline.queue_keep_bed_warm ?? false) !== (localSettings.queue_keep_bed_warm ?? false) ||
-      (baseline.queue_keep_warm_bed_temp ?? 90) !== (localSettings.queue_keep_warm_bed_temp ?? 90) ||
-      (baseline.queue_keep_warm_max_minutes ?? 120) !== (localSettings.queue_keep_warm_max_minutes ?? 120) ||
-      (baseline.nozzle_temp_presets ?? '') !== (localSettings.nozzle_temp_presets ?? '') ||
-      (baseline.bed_temp_presets ?? '') !== (localSettings.bed_temp_presets ?? '') ||
-      (baseline.chamber_temp_presets ?? '') !== (localSettings.chamber_temp_presets ?? '') ||
-      (baseline.fan_speed_presets ?? '') !== (localSettings.fan_speed_presets ?? '') ||
-      (baseline.session_max_hours ?? 24) !== (localSettings.session_max_hours ?? 24) ||
-      (baseline.billing_enabled ?? false) !== (localSettings.billing_enabled ?? false) ||
-      (baseline.printer_kill_switch_enabled ?? false) !== (localSettings.printer_kill_switch_enabled ?? false) ||
-      (baseline.finance_budget_reset_day ?? 1) !== (localSettings.finance_budget_reset_day ?? 1) ||
-      (baseline.finance_budget_reset_timezone ?? 'UTC') !== (localSettings.finance_budget_reset_timezone ?? 'UTC');
-
-    if (!hasChanges) {
-      return;
-    }
-
-    // Don't queue more saves while one is in progress
-    if (isSavingRef.current) {
-      return;
-    }
-
-    // Clear existing timeout
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current);
-    }
-
-    // Set new debounced save (500ms delay)
-    saveTimeoutRef.current = setTimeout(() => {
-      // Skip if a save is already in progress
-      if (isSavingRef.current) {
-        return;
-      }
-      isSavingRef.current = true;
-      // Only send the fields we manage on this page (exclude virtual_printer_* which are managed separately)
-      const settingsToSave: AppSettingsUpdate = {
-        auto_archive: localSettings.auto_archive,
-        save_thumbnails: localSettings.save_thumbnails,
-        capture_finish_photo: localSettings.capture_finish_photo,
-        // #2547: `?? true` mirrors the toggle's own default, so an install
-        // whose settings payload predates this field saves what the user is
-        // actually looking at rather than `undefined`.
-        finish_photo_restore_plate: localSettings.finish_photo_restore_plate ?? true,
-        default_filament_cost: localSettings.default_filament_cost,
-        currency: localSettings.currency,
-        energy_cost_per_kwh: localSettings.energy_cost_per_kwh,
-        energy_tracking_mode: localSettings.energy_tracking_mode,
-        check_updates: localSettings.check_updates,
-        check_printer_firmware: localSettings.check_printer_firmware,
-        include_beta_updates: localSettings.include_beta_updates,
-        announcements_enabled: localSettings.announcements_enabled ?? true,
-        announcements_all_users: localSettings.announcements_all_users ?? false,
-        local_login_enabled: localSettings.local_login_enabled,
-        notification_language: localSettings.notification_language,
-        bed_cooled_threshold: localSettings.bed_cooled_threshold,
-        ams_humidity_good: localSettings.ams_humidity_good,
-        ams_humidity_fair: localSettings.ams_humidity_fair,
-        ams_temp_good: localSettings.ams_temp_good,
-        ams_temp_fair: localSettings.ams_temp_fair,
-        ams_temp_alarm: localSettings.ams_temp_alarm ?? null,
-        ams_history_retention_days: localSettings.ams_history_retention_days,
-        disable_filament_warnings: localSettings.disable_filament_warnings,
-        prefer_lowest_filament: localSettings.prefer_lowest_filament,
-        queue_drying_enabled: localSettings.queue_drying_enabled,
-        queue_drying_block: localSettings.queue_drying_block,
-        ambient_drying_enabled: localSettings.ambient_drying_enabled,
-        ambient_drying_sustained_minutes: localSettings.ambient_drying_sustained_minutes,
-        print_drying_enabled: localSettings.print_drying_enabled,
-        drying_presets: localSettings.drying_presets,
-        ams_humidity_thresholds: localSettings.ams_humidity_thresholds,
-        per_printer_mapping_expanded: localSettings.per_printer_mapping_expanded,
-        date_format: localSettings.date_format,
-        time_format: localSettings.time_format,
-        default_printer_id: localSettings.default_printer_id,
-        ftp_retry_enabled: localSettings.ftp_retry_enabled,
-        ftp_retry_count: localSettings.ftp_retry_count,
-        ftp_retry_delay: localSettings.ftp_retry_delay,
-        ftp_timeout: localSettings.ftp_timeout,
-        mqtt_enabled: localSettings.mqtt_enabled,
-        mqtt_broker: localSettings.mqtt_broker,
-        mqtt_port: localSettings.mqtt_port,
-        mqtt_username: localSettings.mqtt_username,
-        mqtt_password: localSettings.mqtt_password,
-        mqtt_topic_prefix: localSettings.mqtt_topic_prefix,
-        mqtt_use_tls: localSettings.mqtt_use_tls,
-        external_url: localSettings.external_url,
-        ha_enabled: localSettings.ha_enabled,
-        ha_url: localSettings.ha_url,
-        ha_token: localSettings.ha_token,
-        library_archive_mode: localSettings.library_archive_mode,
-        library_disk_warning_gb: localSettings.library_disk_warning_gb,
-        preferred_slicer: localSettings.preferred_slicer,
-        slice_engine: localSettings.slice_engine,
-        open_in_slicer: localSettings.open_in_slicer,
-        use_slicer_api: localSettings.use_slicer_api,
-        orcaslicer_api_url: localSettings.orcaslicer_api_url,
-        slicer_stall_timeout_minutes: localSettings.slicer_stall_timeout_minutes,
-        bambu_studio_api_url: localSettings.bambu_studio_api_url,
-        prometheus_enabled: localSettings.prometheus_enabled,
-        prometheus_token: localSettings.prometheus_token,
-        user_notifications_enabled: localSettings.user_notifications_enabled,
-        default_bed_levelling: localSettings.default_bed_levelling,
-        default_flow_cali: localSettings.default_flow_cali,
-        default_vibration_cali: localSettings.default_vibration_cali,
-        default_layer_inspect: localSettings.default_layer_inspect,
-        default_timelapse: localSettings.default_timelapse,
-        default_nozzle_offset_cali: localSettings.default_nozzle_offset_cali,
-        default_confirm_outcome: localSettings.default_confirm_outcome,
-        confirm_outcome_external_prints: localSettings.confirm_outcome_external_prints,
-        confirm_default_good_on_plate_clear: localSettings.confirm_default_good_on_plate_clear,
-        stagger_group_size: localSettings.stagger_group_size,
-        stagger_interval_minutes: localSettings.stagger_interval_minutes,
-        require_plate_clear: localSettings.require_plate_clear,
-        queue_max_concurrent_uploads: localSettings.queue_max_concurrent_uploads,
-        model_dispatch_order: localSettings.model_dispatch_order,
-        preheat_enabled: localSettings.preheat_enabled,
-        preheat_filament_targets: localSettings.preheat_filament_targets,
-        preheat_max_wait_seconds: localSettings.preheat_max_wait_seconds,
-        preheat_soak_seconds: localSettings.preheat_soak_seconds,
-        queue_keep_bed_warm: localSettings.queue_keep_bed_warm,
-        queue_keep_warm_bed_temp: localSettings.queue_keep_warm_bed_temp,
-        queue_keep_warm_max_minutes: localSettings.queue_keep_warm_max_minutes,
-        nozzle_temp_presets: localSettings.nozzle_temp_presets,
-        bed_temp_presets: localSettings.bed_temp_presets,
-        chamber_temp_presets: localSettings.chamber_temp_presets,
-        fan_speed_presets: localSettings.fan_speed_presets,
-        session_max_hours: localSettings.session_max_hours,
-        billing_enabled: localSettings.billing_enabled,
-        printer_kill_switch_enabled: localSettings.printer_kill_switch_enabled,
-        finance_budget_reset_day: localSettings.finance_budget_reset_day,
-        finance_budget_reset_timezone: localSettings.finance_budget_reset_timezone,
-      };
-      updateMutation.mutate(settingsToSave);
-    }, 500);
-
-    // Cleanup on unmount or when localSettings changes again
-    return () => {
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
-    };
-  }, [localSettings, settings, updateMutation, authEnabled, hasPermission, showToast, t]);
-
-  const updateSetting = useCallback(<K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
-    // Gate at the point of user interaction (not in the debounced-save effect —
-    // that runs on every render and would fire the toast repeatedly). One toast
-    // per attempt; no local state divergence for a read-only delegated user.
-    if (authEnabled && !hasPermission('settings:update')) {
-      showToast(t('settings.toast.noPermissionUpdate'), 'error');
-      return;
-    }
-    setLocalSettings(prev => prev ? { ...prev, [key]: value } : null);
-  }, [authEnabled, hasPermission, showToast, t]);
-
-
-
-
-
 
   if (isLoading || !localSettings) {
     return (
