@@ -3,6 +3,15 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.11.0 (24.12.2026) — Druckerfehler direkt entscheiden
+
+- **Fehlerfenster auf jeder Seite** ([`FaultWatcher.tsx`](frontend/src/components/FaultWatcher.tsx), [`HMSErrorModal.tsx`](frontend/src/components/HMSErrorModal.tsx)): Bei einer Störung öffnet sich das Fenster einmal von selbst, egal welche Seite gerade offen ist. Zur Wahl stehen „Ignorieren und weiterdrucken“, „Druck stoppen“ oder „Meldung schließen“. Ignorieren und Stoppen fragen vorher nach. Das Fenster erscheint nur für Benutzer, die Drucker steuern dürfen.
+  - Hat der Drucker den Druck bereits abgebrochen, lässt sich der Fehler nicht ignorieren. PrintLab weist darauf hin.
+  - Knöpfe ohne Wirkung werden nicht mehr angezeigt.
+- **Fehlende Fehlermeldungen** ([`status_report_mixin.py`](backend/app/services/mqtt/status_report_mixin.py)): Der Drucker meldet Störungen auf zwei Wegen, die sich bisher gegenseitig überschrieben. Jetzt erscheinen beide.
+- **Meldungen löschen** schließt auch das Fenster am Drucker.
+- Die Fehlerauswahl ist mit Tests und Beispieldaten geprüft, nicht an einem echten Drucker.
+
 ## v2.10.0 (24.12.2026) — Neue Zeitleiste
 
 - **Zeitleiste der Warteschlange** ([`queue_timeline.py`](backend/app/services/queue_timeline.py), [`QueueTimelineGantt.tsx`](frontend/src/components/QueueTimelineGantt.tsx)): Tage und Uhrzeiten, Name und Zeiten direkt im Balken, Zeitraum von 6 Stunden bis 7 Tagen, bis zu 30 Tage zurückblättern und eine Listenansicht. Ein Klick zeigt Dauer, Filament, Fehlergrund und den Link ins Archiv. Je Drucker steht dabei, wann er frei wird und wie stark er ausgelastet ist.
