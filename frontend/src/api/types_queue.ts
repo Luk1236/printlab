@@ -7,9 +7,22 @@ export interface QueueTimelineBar {
   start: string | null;
   end: string | null;
   duration_minutes: number | null;
-  kind: 'done' | 'failed' | 'active' | 'queued';
+  kind: 'done' | 'failed' | 'cancelled' | 'active' | 'queued';
   stopped_reason: string | null;
   item_id: number | null;
+  archive_id: number | null;
+  library_file_id: number | null;
+  has_thumbnail: boolean;
+  filament_type: string | null;
+  filament_grams: number | null;
+  progress: number | null;
+  private: boolean;
+}
+export interface QueueTimelineUnplanned {
+  label: string;
+  item_id: number;
+  reason: 'manual' | 'no_duration' | 'no_printer';
+  private: boolean;
 }
 export interface QueueTimelinePrinterRow {
   printer_id: number;
@@ -18,6 +31,7 @@ export interface QueueTimelinePrinterRow {
   bars: QueueTimelineBar[];
   queue_depth: number;
   blockers: string[];
+  unplanned: QueueTimelineUnplanned[];
 }
 export interface QueueTimelineResponse {
   now: string;

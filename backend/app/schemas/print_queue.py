@@ -558,9 +558,26 @@ class QueueTimelineEntry(BaseModel):
     start: str | None = None
     end: str | None = None
     duration_minutes: int | None = None
-    kind: Literal["done", "failed", "active", "queued"]
+    kind: Literal["done", "failed", "cancelled", "active", "queued"]
     stopped_reason: str | None = None
     item_id: int | None = None
+    archive_id: int | None = None
+    library_file_id: int | None = None
+    has_thumbnail: bool = False
+    filament_type: str | None = None
+    filament_grams: float | None = None
+    progress: float | None = None
+    # Druck eines anderen Benutzers, den der Aufrufer nicht einsehen darf: nur die Belegung, keine Angaben dazu.
+    private: bool = False
+
+
+class QueueTimelineUnplanned(BaseModel):
+    """Wartender Auftrag, der sich nicht von allein einplanen lässt."""
+
+    label: str
+    item_id: int
+    reason: Literal["manual", "no_duration", "no_printer"]
+    private: bool = False
 
 
 class QueueTimelinePrinterRow(BaseModel):
@@ -572,6 +589,7 @@ class QueueTimelinePrinterRow(BaseModel):
     bars: list[QueueTimelineEntry] = []
     queue_depth: int = 0
     blockers: list[str] = []
+    unplanned: list[QueueTimelineUnplanned] = []
 
 
 class QueueTimelineResponse(BaseModel):

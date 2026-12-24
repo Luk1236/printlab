@@ -598,7 +598,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
 
 @router.get("/timeline", response_model=QueueTimelineResponse)
 async def queue_timeline(
-    window_hours: int = Query(default=24, ge=1, le=168),
+    window_hours: int = Query(default=24, ge=1, le=720),
     db: AsyncSession = Depends(get_db),
     auth_result: tuple[User | None, bool] = Depends(
         require_ownership_permission(
@@ -611,7 +611,8 @@ async def queue_timeline(
     (ausgelagert, damit diese Route-Datei unter dem Groessenbudget haelt)."""
     from backend.app.services.queue_timeline import build_timeline
 
-    return await build_timeline(db, window_hours)
+    user, can_read_all = auth_result
+    return await build_timeline(db, window_hours, only_user_id=None if user is None or can_read_all else user.id)
 
 
 @router.get("/", response_model=list[PrintQueueItemResponse])
