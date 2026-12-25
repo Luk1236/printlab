@@ -9,8 +9,8 @@ import {
   Lightbulb,
   Loader2,
   Lock,
+  OctagonX,
   RefreshCw,
-  ShieldAlert,
   Unlock,
 } from 'lucide-react';
 import { request } from '../api/core';
@@ -41,7 +41,7 @@ interface KioskStatusResponse {
 }
 
 interface QuickActionResponse {
-  status: string;
+  success: boolean;
   printer_id: number;
   action: string;
   message: string;
@@ -261,8 +261,13 @@ export function KioskModePage() {
               <div className="bg-red-950/80 border-2 border-red-500 rounded-2xl p-4 flex flex-col gap-3">
                 <p className="text-sm font-bold text-red-200 text-center">
                   {isDe
-                    ? `NOT-HALT für ${active.name} wirklich auslösen?`
-                    : `Trigger E-STOP for ${active.name}?`}
+                    ? `Druck auf ${active.name} wirklich stoppen?`
+                    : `Really stop the print on ${active.name}?`}
+                </p>
+                <p className="text-xs text-red-200/80 text-center">
+                  {isDe
+                    ? 'Er lässt sich nicht fortsetzen. Das ist kein Not-Halt: Der Drucker bleibt eingeschaltet.'
+                    : 'It cannot be resumed. This is not an emergency stop: the printer stays powered on.'}
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
@@ -271,14 +276,14 @@ export function KioskModePage() {
                     onClick={() => actionMutation.mutate({ printerId: active.id, action: 'e_stop', confirmed: true })}
                     className="py-3 rounded-xl bg-red-600 hover:bg-red-500 font-black text-white disabled:opacity-50"
                   >
-                    {isDe ? 'JA, STOPPEN' : 'YES, STOP'}
+                    {isDe ? 'Ja, stoppen' : 'Yes, stop'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setEStopConfirm(false)}
                     className="py-3 rounded-xl bg-white/10 hover:bg-white/20 font-semibold text-gray-100"
                   >
-                    {isDe ? 'Abbrechen' : 'Cancel'}
+                    {isDe ? 'Zurück' : 'Back'}
                   </button>
                 </div>
               </div>
@@ -289,8 +294,8 @@ export function KioskModePage() {
                 onClick={() => setEStopConfirm(true)}
                 className="flex-1 min-h-[76px] rounded-2xl bg-red-600 hover:bg-red-500 active:scale-95 disabled:opacity-40 transition flex items-center justify-center gap-3 font-black text-xl tracking-wide shadow-lg shadow-red-900/30"
               >
-                <ShieldAlert className="w-7 h-7" />
-                {isDe ? 'NOT-HALT (E-STOP)' : 'EMERGENCY STOP'}
+                <OctagonX className="w-7 h-7" />
+                {isDe ? 'Druck stoppen' : 'Stop print'}
               </button>
             )}
 
@@ -312,7 +317,7 @@ export function KioskModePage() {
                 className="min-h-[64px] rounded-2xl bg-amber-600/80 hover:bg-amber-600 active:scale-95 disabled:opacity-40 transition flex flex-col items-center justify-center gap-1 font-bold text-sm"
               >
                 <Flame className="w-5 h-5" />
-                PLA 220/60
+                PLA 220/55
               </button>
               <button
                 type="button"
@@ -321,7 +326,7 @@ export function KioskModePage() {
                 className="min-h-[64px] rounded-2xl bg-orange-600/80 hover:bg-orange-600 active:scale-95 disabled:opacity-40 transition flex flex-col items-center justify-center gap-1 font-bold text-sm"
               >
                 <Flame className="w-5 h-5" />
-                PETG 250/80
+                PETG 250/70
               </button>
             </div>
 
@@ -342,7 +347,7 @@ export function KioskModePage() {
                 className="min-h-[64px] rounded-2xl bg-[#1f2430] hover:bg-[#2a3040] border border-white/10 active:scale-95 disabled:opacity-40 transition flex items-center justify-center gap-2 font-semibold text-sm"
               >
                 <RefreshCw className="w-5 h-5 text-sky-400" />
-                {isDe ? 'AMS Sync' : 'AMS Sync'}
+                {isDe ? 'AMS abrufen' : 'Refresh AMS'}
               </button>
             </div>
           </div>
