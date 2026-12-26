@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import io
 import json
+import math
+import re
+from pathlib import Path
 
+import numpy as np
 import pytest
 import trimesh
 
@@ -74,6 +78,75 @@ class TestGeometry:
         with pytest.raises(model_maker.ModelMakerError) as error:
             model_maker.build_parts(parts)
         assert error.value.code == code
+
+
+def ring(d: float, corners: int) -> np.ndarray:
+    """Ecken des regelmäßigen Vielecks auf dem Kreis ``d``, die erste auf der X-Achse."""
+    angle = 2 * math.pi * np.arange(corners) / corners
+    return np.column_stack((np.cos(angle), np.sin(angle))) * d / 2
+
+
+def radii(stl: bytes) -> np.ndarray:
+    return np.hypot(*mesh(stl).vertices[:, :2].T)
+
+
+class TestCorners:
+    """Eckpunkte statt Volumen: ``Manifold.cylinder`` setzte die Ecke bei 0° auf (r, r), das Volumen blieb richtig."""
+
+    @pytest.mark.parametrize(
+        ("shape", "args", "bottom", "top", "corners"),
+        [
+            ("_cylinder", (20, 5), 20, 20, 64),
+            ("_cylinder", (0.1, 0.1), 0.1, 0.1, 64),
+            ("_cylinder", (500, 500), 500, 500, 64),
+            ("_cylinder", (7, 20, 1.6), 7, 1.6, 64),
+            ("_cylinder", (5, 8, 12), 5, 12, 64),
+            ("_cylinder", (20, 5, 0), 20, 0, 64),
+            ("_hexagon", (10, 5), 20 / math.sqrt(3), 20 / math.sqrt(3), 6),
+        ],
+    )
+    def test_every_corner_is_on_its_circle(self, shape, args, bottom, top, corners):
+        points = np.asarray(getattr(model_maker, shape)(*args).to_mesh().vert_properties)[:, :3]
+        for z, d in ((0, bottom), (args[1], top)):
+            found = points[np.isclose(points[:, 2], z), :2]
+            expected = ring(d, corners) if d else np.zeros((1, 2))
+            assert len(found) == len(expected)
+            distance = np.linalg.norm(found[:, None] - expected[None], axis=2)
+            assert max(distance.min(axis=0).max(), distance.min(axis=1).max()) < 1e-4
+
+    @pytest.mark.parametrize("size", list(model_maker.METRIC))
+    def test_bolt_head_and_nut_are_regular_hexagons(self, size):
+        flats = model_maker.METRIC[size][1]
+        for generator in ("bolt", "nut"):
+            model = model_maker.build_generator(generator, {"size": size})
+            assert radii(model.stl).max() == pytest.approx(flats / math.sqrt(3), abs=1e-3)
+            assert np.ptp(mesh(model.stl).vertices[:, 1]) == pytest.approx(flats, abs=1e-3)
+
+    def test_spacer_has_no_spikes(self):
+        found = radii(model_maker.build_generator("spacer", {"outer": 12, "inner": 5, "height": 10}).stl)
+        assert np.minimum(abs(found - 6), abs(found - 2.5)).max() < 1e-3
+
+    def test_parts_list_with_holes_and_cones(self):
+        cuts = [
+            {"op": "cut", "shape": "cylinder", "d": 10, "h": 7, "pos": [-25, 0, -1]},
+            {"op": "cut", "shape": "hex", "s": 10, "h": 7, "pos": [0, 0, -1]},
+            {"op": "cut", "shape": "cone", "d": 6, "d_top": 12, "h": 5, "pos": [25, 0, 0]},
+        ]
+        model = model_maker.build_parts([{"op": "add", "shape": "box", "x": 80, "y": 30, "z": 5}, *cuts])
+        body = mesh(model.stl)
+        assert body.is_watertight
+        for x, allowed in ((-25, (5,)), (0, (10 / math.sqrt(3),)), (25, (3, 6))):
+            found = np.hypot(body.vertices[:, 0] - x, body.vertices[:, 1])
+            found = found[found < 10]
+            assert len(found) >= 12
+            assert np.min([abs(found - r) for r in allowed], axis=0).max() < 1e-3
+
+    def test_broken_manifold_calls_stay_out(self):
+        """Der Fehler zeigt sich nur mit x64-Python auf ARM-Windows, die Tests oben bleiben anderswo also grün."""
+        services = Path(model_maker.__file__).parent
+        broken = r"Manifold\.(cylinder|revolve)\(|CrossSection\.circle\(|\.(rotate|trim_by_plane|split_by_plane)\("
+        for name in ("model_maker.py", "calibration_models.py", "print_remainder.py"):
+            assert re.findall(broken, (services / name).read_text(encoding="utf-8")) == [], name
 
 
 class TestRules:

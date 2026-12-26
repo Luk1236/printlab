@@ -148,6 +148,19 @@ class TestCut:
         low = pr.outline_length(rest.triangles, 1)
         assert pr.outline_length(template.triangles, 1) == pytest.approx(low, rel=1e-2)
 
+    def test_pin_holes_are_round(self, files):
+        """Eckpunkte statt Volumen: ``Manifold.cylinder`` setzte je Ring eine Ecke auf (r, r)."""
+        triangles = self._triangles(files, _box())
+        result = pr.cut(triangles, 20, pins=True)
+        middle = (triangles.min(axis=(0, 1)) + triangles.max(axis=(0, 1)))[:2] / 2
+        for x, y in pr._pin_points(pr._solid(triangles), 20) - middle:
+            for part in (result.model, result.template):
+                points = _mesh(part.stl).vertices
+                found = np.hypot(points[:, 0] - x, points[:, 1] - y)
+                found = found[found < pr.PIN_HOLE_MM * 0.75]
+                assert len(found) >= 64
+                assert abs(found - pr.PIN_HOLE_MM / 2).max() < 2e-3
+
     def test_too_narrow_for_pins(self, files):
         result = pr.cut(self._triangles(files, _box(4, 4, 40)), 20, pins=True)
         assert (result.pins, result.template) == (0, None)
