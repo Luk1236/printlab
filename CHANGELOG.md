@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.12.1 (27.12.2026) — Rollenwechsel richtig abgerechnet und gemeldet
+
+- **Verbrauch bei Rollenwechsel** ([`tray_split.py`](backend/app/utils/tray_split.py), [`usage_tracker.py`](backend/app/services/usage_tracker.py)): Übernahm in einem mehrfarbigen Druck die Ersatzrolle, wurde der ganze Verbrauch dieser Farbe der ersten Rolle abgezogen. Jetzt bekommt jede Rolle ihren Anteil, auch wenn die Ersatzrolle eine andere Farbe hat. Das gilt für das eigene Lager und für Spoolman.
+  - Bei abgebrochenen Drucken mit Spoolman bleibt es bei der bisherigen Abrechnung ohne Aufteilung.
+- **Meldung beim Rollenwechsel** ([`spool_switch.py`](backend/app/services/spool_switch.py)): Übernimmt während des Drucks die Ersatzrolle, erscheint ein Hinweis mit leerem Fach, Ersatzfach und Restmenge. Über Telegram, E-Mail und die anderen Meldewege kommt er, wenn dort „Filament niedrig“ eingeschaltet ist.
+- **Kiosk-Tasten** ([`kiosk.py`](backend/app/api/routes/kiosk.py), [`KioskModePage.tsx`](frontend/src/pages/KioskModePage.tsx)): Der „Not-Halt“ meldete Erfolg, ohne dass das sicher war, und andere Tasten blieben ohne Wirkung. Die Tasten führen jetzt aus, was sie melden, sonst erscheint ein Fehler. Die rote Taste heißt „Druck stoppen“, weil sie genau das tut.
+- **Kiosk-Anzeige**: Zustand, Fortschritt, Temperaturen und Schichten stammen jetzt vom Drucker. Vorher standen dort feste Ersatzwerte.
+- **PETG-CF, PLA-CF und andere Fasermaterialien** ([`printerFilamentTypes.ts`](frontend/src/utils/printerFilamentTypes.ts)): Beim Einrichten eines AMS-Fachs wurden sie als PETG oder PLA eingetragen. **Betroffene Fächer bitte einmal neu einrichten.**
+- Geprüft mit Tests und nachgestellten Druckerdaten, nicht an einem echten P2S.
+
 ## v2.12.0 (27.12.2026) — Ersatzrolle und Fehler vorab ignorieren
 
 - **Ersatzrolle festlegen** ([`spool_backup.py`](backend/app/services/spool_backup.py), [`SpoolBackupSection.tsx`](frontend/src/components/SpoolBackupSection.tsx)): Im Fenster „AMS Filament Backup“ lässt sich für jedes Fach wählen, welche Rolle übernimmt, wenn es während des Drucks leer wird. Den Wechsel macht der Drucker selbst, ohne Pause.

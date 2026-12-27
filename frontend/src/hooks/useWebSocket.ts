@@ -24,6 +24,9 @@ interface WebSocketMessage {
   verified?: boolean;
   kprofile_applied?: boolean;
   saw_tray?: boolean;
+  // Ersatzrolle hat während des Drucks übernommen (slot = leeres Fach).
+  backup_slot?: string;
+  remaining_grams?: number | null;
   // Slicer Pipeline run events (#1425 PR C). ``run`` carries the full
   // PipelineRunResponse payload — typed loosely here so the WebSocket hook
   // doesn't pull the full client.ts types in.
@@ -368,6 +371,18 @@ export function useWebSocket() {
         const printer = message.printer_name || `Printer ${message.printer_id ?? '?'}`;
         const filename = message.filename || t('common.unknown');
         showToast(t('printers.toast.killSwitchTriggered', { printer, filename }), 'error');
+        break;
+      }
+
+      case 'spool_switched': {
+        const values = {
+          printer: message.printer_name,
+          slot: message.slot,
+          backup: message.backup_slot,
+          grams: message.remaining_grams,
+        };
+        const key = message.remaining_grams == null ? 'spoolSwitched' : 'spoolSwitchedGrams';
+        showToast(t(`printers.toast.${key}`, values), 'warning');
         break;
       }
 

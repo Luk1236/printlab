@@ -20,6 +20,7 @@ class EventType(StrEnum):
     PRINTER_OFFLINE = "printer_offline"
     PRINTER_ERROR = "printer_error"
     FILAMENT_LOW = "filament_low"
+    SPOOL_SWITCHED = "spool_switched"
     MAINTENANCE_DUE = "maintenance_due"
     AMS_HUMIDITY_HIGH = "ams_humidity_high"
     AMS_TEMPERATURE_HIGH = "ams_temperature_high"
@@ -80,6 +81,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
     "plate_not_empty": ["printer", "difference_percent", "timestamp", "app_name"],
     "plate_clear_required": ["printer", "timestamp", "app_name"],
     "filament_low": ["printer", "slot", "remaining_percent", "color", "timestamp", "app_name"],
+    "spool_switched": ["printer", "slot", "backup_slot", "remaining", "timestamp", "app_name"],
     "maintenance_due": ["printer", "items", "timestamp", "app_name"],
     "ams_humidity_high": ["printer", "ams_label", "humidity", "threshold", "timestamp", "app_name"],
     "ams_temperature_high": ["printer", "ams_label", "temperature", "threshold", "timestamp", "app_name"],
@@ -260,6 +262,14 @@ SAMPLE_DATA: dict[str, dict[str, str]] = {
         "slot": "1",
         "remaining_percent": "15",
         "color": "Black PLA",
+        "timestamp": "2024-01-15 14:30",
+        "app_name": "PrintLab",
+    },
+    "spool_switched": {
+        "printer": "Bambu X1C",
+        "slot": "A1",
+        "backup_slot": "A2",
+        "remaining": "640 g",
         "timestamp": "2024-01-15 14:30",
         "app_name": "PrintLab",
     },

@@ -73,6 +73,45 @@ async def test_kiosk_api_routes(async_client: AsyncClient, db_session):
 # Schnellaktionen: Geprüft wird, was wirklich an den Drucker ginge.
 # ----------------------------------------------------------------------------
 
+
+def _kiosk_item(payload: dict, printer_id: int) -> dict:
+    return next(item for item in payload["printers"] if item["id"] == printer_id)
+
+
+@pytest.mark.asyncio
+async def test_status_shows_the_running_print(async_client: AsyncClient, kiosk_printer):
+    printer, client = kiosk_printer
+    client.state.state = "RUNNING"
+    client.state.progress = 42.0
+    client.state.layer_num, client.state.total_layers = 30, 120
+    client.state.subtask_name = "Halter"
+    client.state.temperatures = {"nozzle": 219.6, "bed": 55.0}
+
+    data = (await async_client.get("/api/v1/kiosk/status")).json()
+
+    item = _kiosk_item(data, printer.id)
+    assert (item["state"], item["progress_percent"], item["current_job"]) == ("RUNNING", 42, "Halter")
+    assert (item["nozzle_temp"], item["bed_temp"]) == (219.6, 55.0)
+    assert (item["current_layer"], item["total_layers"]) == (30, 120)
+    assert (data["active_printing_count"], data["attention_needed_count"]) == (1, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("connected", "expected"), [(True, "PAUSE"), (False, "OFFLINE")])
+async def test_status_flags_what_needs_attention(async_client: AsyncClient, kiosk_printer, connected, expected):
+    printer, client = kiosk_printer
+    client.state.state = "PAUSE"
+    client.state.connected = connected
+    client.state.temperatures = {"nozzle": 200.0}
+
+    data = (await async_client.get("/api/v1/kiosk/status")).json()
+
+    item = _kiosk_item(data, printer.id)
+    assert item["state"] == expected
+    assert item["nozzle_temp"] == (200.0 if connected else None)
+    assert (data["active_printing_count"], data["attention_needed_count"]) == (0, 1)
+
+
 ALL_PRINTER_ACTIONS = [
     {"action": "e_stop", "confirmed": True},
     {"action": "toggle_light"},

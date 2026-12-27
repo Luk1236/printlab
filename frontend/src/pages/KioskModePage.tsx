@@ -22,8 +22,8 @@ interface KioskPrinterStatus {
   model: string | null;
   state: string;
   progress_percent: number;
-  nozzle_temp: number;
-  bed_temp: number;
+  nozzle_temp: number | null;
+  bed_temp: number | null;
   current_layer: number;
   total_layers: number;
   current_job: string | null;
@@ -46,6 +46,19 @@ interface QuickActionResponse {
   action: string;
   message: string;
 }
+
+const STATE_LABELS: Record<string, [string, string]> = {
+  IDLE: ['Bereit', 'Idle'],
+  PREPARE: ['Bereitet vor', 'Preparing'],
+  SLICING: ['Bereitet vor', 'Preparing'],
+  RUNNING: ['Druckt', 'Printing'],
+  PAUSE: ['Pausiert', 'Paused'],
+  FINISH: ['Fertig', 'Finished'],
+  FAILED: ['Abgebrochen', 'Failed'],
+  OFFLINE: ['Nicht verbunden', 'Offline'],
+};
+
+const degrees = (value: number | null) => (value == null ? '–' : `${Math.round(value)}°C`);
 
 export function KioskModePage() {
   const { i18n } = useTranslation();
@@ -106,11 +119,12 @@ export function KioskModePage() {
     }
   };
 
-  const stateBadgeClass = (state: string) => {
-    const s = state.toUpperCase();
-    if (s === 'RUNNING' || s === 'PRINTING') return 'bg-emerald-500/20 text-emerald-400';
-    if (s === 'PAUSED' || s === 'ERROR' || s === 'FAILED') return 'bg-rose-500/20 text-rose-400';
-    if (s === 'FINISHED' || s === 'FINISH') return 'bg-sky-500/20 text-sky-400';
+  const stateLabel = (state: string) => STATE_LABELS[state]?.[isDe ? 0 : 1] ?? state;
+
+  const stateBadgeClass = (s: string) => {
+    if (s === 'RUNNING') return 'bg-emerald-500/20 text-emerald-400';
+    if (s === 'PAUSE' || s === 'FAILED' || s === 'OFFLINE') return 'bg-rose-500/20 text-rose-400';
+    if (s === 'FINISH') return 'bg-sky-500/20 text-sky-400';
     return 'bg-white/10 text-gray-300';
   };
 
@@ -187,7 +201,7 @@ export function KioskModePage() {
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <span className="text-2xl md:text-3xl font-extrabold truncate">{active.name}</span>
                   <span className={`px-3 py-1 rounded-full text-xs font-bold ${stateBadgeClass(active.state)}`}>
-                    {active.state}
+                    {stateLabel(active.state)}
                   </span>
                 </div>
                 <p className="text-base md:text-lg text-gray-400 mt-1 truncate">
@@ -217,12 +231,12 @@ export function KioskModePage() {
               <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
                 <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Düse' : 'Nozzle'}</div>
                 <div className="text-2xl md:text-3xl font-bold mt-1 text-orange-400">
-                  {Math.round(active.nozzle_temp)}°C
+                  {degrees(active.nozzle_temp)}
                 </div>
               </div>
               <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
                 <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Heizbett' : 'Bed'}</div>
-                <div className="text-2xl md:text-3xl font-bold mt-1 text-sky-400">{Math.round(active.bed_temp)}°C</div>
+                <div className="text-2xl md:text-3xl font-bold mt-1 text-sky-400">{degrees(active.bed_temp)}</div>
               </div>
               <div className="bg-black/30 rounded-2xl p-4 border border-white/5 col-span-2 sm:col-span-1">
                 <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Modell' : 'Model'}</div>
@@ -247,7 +261,7 @@ export function KioskModePage() {
                   >
                     <div className="text-xs font-semibold truncate">{p.name}</div>
                     <div className="text-[11px] text-gray-400 mt-0.5 flex items-center justify-between">
-                      <span>{p.state}</span>
+                      <span>{stateLabel(p.state)}</span>
                       <span>{Math.round(p.progress_percent)}%</span>
                     </div>
                   </button>

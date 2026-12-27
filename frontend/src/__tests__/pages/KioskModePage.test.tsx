@@ -71,6 +71,36 @@ describe('KioskModePage quick actions', () => {
     await waitFor(() => expect(sent).toEqual([body]));
   });
 
+  it('shows the state in words and no temperature without a connection', async () => {
+    server.use(
+      http.get('/api/v1/kiosk/status', () =>
+        HttpResponse.json({
+          printers: [
+            {
+              id: 7,
+              name: 'Werkstatt P2S',
+              model: 'P2S',
+              state: 'OFFLINE',
+              progress_percent: 0,
+              nozzle_temp: null,
+              bed_temp: null,
+              current_layer: 0,
+              total_layers: 0,
+              current_job: '',
+            },
+          ],
+          total_printers: 1,
+          active_printing_count: 0,
+          attention_needed_count: 1,
+          sd_wear_guard: {},
+        }),
+      ),
+    );
+    render(<KioskModePage />);
+    expect(await screen.findByText('Offline')).toBeInTheDocument();
+    expect(screen.getAllByText('–')).toHaveLength(2);
+  });
+
   it('shows the error when the printer is not connected', async () => {
     server.use(
       http.post('/api/v1/kiosk/printers/7/quick-action', () =>

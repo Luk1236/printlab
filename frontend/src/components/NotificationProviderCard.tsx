@@ -469,7 +469,10 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <p className="text-sm text-white">{t('notifications.lowFilamentLabel')}</p>
+                  <div>
+                    <p className="text-sm text-white">{t('notifications.lowFilamentLabel')}</p>
+                    <p className="text-xs text-bambu-gray">{t('notifications.lowFilamentDescription')}</p>
+                  </div>
 <Toggle
                     checked={provider.on_filament_low}
                     onChange={(checked) => updateMutation.mutate({ on_filament_low: checked })}

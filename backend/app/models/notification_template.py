@@ -118,6 +118,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer}: Slot {slot} at {remaining_percent}%",
     },
     {
+        "event_type": "spool_switched",
+        "name": "Backup Spool Took Over",
+        "title_template": "Backup Spool Took Over",
+        "body_template": "{printer}: Slot {slot} is empty, slot {backup_slot} keeps printing.\nLeft on it: {remaining}",
+    },
+    {
         "event_type": "maintenance_due",
         "name": "Maintenance Due",
         "title_template": "Maintenance Due",

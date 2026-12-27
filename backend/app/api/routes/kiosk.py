@@ -79,28 +79,28 @@ async def get_kiosk_system_status(
     attention_needed = 0
 
     for p in printers:
-        client = printer_manager.get_client(p.id)
-        client_state = getattr(client, "state", None) if client else None
-        state = getattr(client_state, "print_status", None) or getattr(p, "state", "IDLE") or "IDLE"
-        if state in ("RUNNING", "PRINTING"):
+        status = printer_manager.get_status(p.id)
+        # Ohne Verbindung sind die letzten Werte veraltet; dann lieber keine zeigen.
+        live = status if status is not None and status.connected else None
+        state = live.state.upper() if live else "OFFLINE"
+        if printer_manager.is_print_active(p.id) and state != "PAUSE":
             active_printing += 1
-        elif state in ("ERROR", "OFFLINE", "FAILED"):
+        elif state in ("PAUSE", "FAILED", "OFFLINE"):
             attention_needed += 1
 
+        temperatures = live.temperatures if live else {}
         printer_items.append(
             {
                 "id": p.id,
                 "name": p.name,
                 "model": p.model,
                 "state": state,
-                "progress_percent": int(getattr(client_state, "mc_percent", 0) or getattr(p, "progress", 0) or 0),
-                "nozzle_temp": float(
-                    getattr(client_state, "nozzle_temper", 0.0) or getattr(p, "nozzle_temp", 0.0) or 0.0
-                ),
-                "bed_temp": float(getattr(client_state, "bed_temper", 0.0) or getattr(p, "bed_temp", 0.0) or 0.0),
-                "current_layer": int(getattr(client_state, "layer_num", 0) or getattr(p, "current_layer", 0) or 0),
-                "total_layers": int(getattr(client_state, "total_layer_num", 0) or getattr(p, "total_layers", 0) or 0),
-                "current_job": getattr(client_state, "subtask_name", "") or getattr(p, "current_print_file", "") or "",
+                "progress_percent": int(live.progress or 0) if live else 0,
+                "nozzle_temp": temperatures.get("nozzle"),
+                "bed_temp": temperatures.get("bed"),
+                "current_layer": int(live.layer_num or 0) if live else 0,
+                "total_layers": int(live.total_layers or 0) if live else 0,
+                "current_job": (live.subtask_name or live.gcode_file or "") if live else "",
             }
         )
 

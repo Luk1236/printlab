@@ -377,11 +377,12 @@ async def on_tray_change(printer_id: int, tray_global: int, layer_num: int):
     Keeping it only in memory meant a restart mid-print charged everything
     to the tray that finished the job.
     """
+    recorded = None
     try:
         from backend.app.services.usage_tracker import record_tray_change
 
         async with _rt().async_session() as db:
-            await record_tray_change(db, printer_id, tray_global, layer_num)
+            recorded = await record_tray_change(db, printer_id, tray_global, layer_num)
     except Exception as e:
         logger.warning(
             "Failed to persist tray change for printer %d (tray=%d, layer=%d): %s",
@@ -390,3 +391,12 @@ async def on_tray_change(printer_id: int, tray_global: int, layer_num: int):
             layer_num,
             e,
         )
+    if not recorded:
+        return
+    try:
+        from backend.app.services import spool_switch
+
+        async with _rt().async_session() as db:
+            await spool_switch.announce(db, printer_id, *recorded)
+    except Exception:
+        logger.exception("Spool switch notification failed for printer %d", printer_id)

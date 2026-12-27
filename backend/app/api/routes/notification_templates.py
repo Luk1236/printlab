@@ -38,6 +38,7 @@ EVENT_NAMES = {
     "plate_not_empty": "Plate Not Empty",
     "plate_clear_required": "Plate Clear Required",
     "filament_low": "Filament Low",
+    "spool_switched": "Backup Spool Took Over",
     "maintenance_due": "Maintenance Due",
     "first_layer_complete": "First Layer Complete",
     "test": "Test Notification",
