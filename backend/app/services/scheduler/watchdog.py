@@ -14,6 +14,12 @@ from datetime import timezone
 from sqlalchemy import update
 
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
+from backend.app.services.scheduler.start_refusal import (
+    FailedWatch,
+    fault_codes,
+    format_fault_code,
+    start_failure_message,
+)
 
 
 def _rt():
@@ -35,6 +41,7 @@ class WatchdogMixin:
         phase_b_timeout: float = 180.0,
         poll_interval: float = 3.0,
         created_by_id: int | None = None,
+        pre_fault_codes: frozenset[str] = frozenset(),
     ) -> None:
         """Revert a queue item if the printer never acknowledges the start command.
 
@@ -69,9 +76,14 @@ class WatchdogMixin:
         burns an upload slot the rest of the farm is queued behind — that path
         is for a printer that might still come good, which this one cannot
         (#2732). It fails the item on the spot with the actual reason instead.
+
+        Both phases also watch for the printer answering the start with
+        ``FAILED`` (#3886): the file itself was refused, so the item fails at
+        once with the printer's own fault text instead of being sent again.
         """
         rt = _rt()
         last_status = None
+        failed = FailedWatch(pre_state)
         landed_on_subtask = False
         # Latched, not level-tested: state.hms_errors is rebuilt from scratch on
         # every push carrying an `hms` key, so the fault can come and go between
@@ -120,6 +132,8 @@ class WatchdogMixin:
             if rt._mqtt_commands_rejected(status):
                 command_rejected = True
                 break
+            if failed.seen(status):
+                break
             if pre_subtask_id is not None and status.subtask_id is not None and status.subtask_id != pre_subtask_id:
                 # Phase A exit — printer accepted the file (subtask_id flipped
                 # to our submission id). Don't return yet: the printer may
@@ -155,6 +169,24 @@ class WatchdogMixin:
                 if rt._mqtt_commands_rejected(status):
                     command_rejected = True
                     break
+                if failed.seen(status):
+                    break
+
+        if failed.status is not None and not (fault_codes(failed.status) - pre_fault_codes):
+            # The fault can arrive in a later push than the FAILED state. Give it
+            # a few polls, so the job's error names the printer's reason.
+            for _ in range(3):
+                await rt.asyncio.sleep(poll_interval)
+                status = rt.printer_manager.get_status(printer_id)
+                if not status:
+                    continue
+                if status.state in rt._ACTIVE_PRINT_STATES:
+                    # It started after all: a running print wins, as above.
+                    rt.scheduler._release_dispatch_hold(printer_id)
+                    return
+                if status.state == "FAILED" and fault_codes(status) - pre_fault_codes:
+                    failed.status = status
+                    break
 
         # No active-state transition. Revert the item so the scheduler can retry.
         # Drop the in-memory hold so the retry isn't blocked by it.
@@ -171,7 +203,8 @@ class WatchdogMixin:
                 ", ".join(str(i) for i in drying_ams_ids),
             )
 
-        # Four outcomes from the revert attempt, each routed differently:
+        # The outcomes of the revert attempt, each routed differently:
+        #   "start_failed":      the printer answered with FAILED, failed at once (#3886)
         #   "reverted":          row flipped from printing -> pending, run recovery
         #   "gave_up":           same, but the retry budget is spent — row failed
         #                        rather than pending, so it stops going round again
@@ -227,6 +260,19 @@ class WatchdogMixin:
                 )
                 await db.commit()
                 return "command_rejected"
+            if failed.status is not None:
+                # No retry budget either: the printer looked at this file and refused it (#3886).
+                item.status = "failed"
+                item.error_message = start_failure_message(failed.status, pre_fault_codes)
+                item.completed_at = rt.datetime.now(timezone.utc)
+                await rt.release_budget_reservation(
+                    db,
+                    source_type="print_queue",
+                    source_id=item.id,
+                    status="released",
+                )
+                await db.commit()
+                return "start_failed"
             if item.dispatch_attempts >= rt.DISPATCH_MAX_ATTEMPTS:
                 item.status = "failed"
                 if drying_ams_ids:
@@ -303,6 +349,22 @@ class WatchdogMixin:
             # Same reasoning as the landed_on_subtask path below: the file is on
             # the printer and a forced reconnect would only add 0500_4003 to a
             # problem that has nothing to do with the MQTT session (#1150).
+            return
+        if revert_outcome == "start_failed":
+            rt.logger.error(
+                "Queue item %s: printer %d answered the print command with FAILED (%s) — failing the item "
+                "without retrying, the same file would be refused again (#3886)",
+                queue_item_id,
+                printer_id,
+                ", ".join(format_fault_code(code) for code in sorted(fault_codes(failed.status))) or "no fault code",
+            )
+            await rt.scheduler._notify_dispatch_gave_up(
+                queue_item_id,
+                printer_id,
+                created_by_id,
+                reason="Printer refused to start the print",
+            )
+            # The file landed and the printer has answered: a reconnect would only add 0500_4003 (#1150).
             return
         if revert_outcome == "gave_up":
             rt.logger.error(

@@ -510,6 +510,21 @@ def _clone_queue_item(source: PrintQueueItem, *, position: int, created_by_id: i
     return clone
 
 
+async def add_queue_item_clone(
+    db: AsyncSession, source: PrintQueueItem, *, position: int, created_by_id: int | None
+) -> PrintQueueItem:
+    """*source* samt seinen Varianten als neuen wartenden Auftrag anlegen (``source.variants`` muss geladen sein)."""
+    clone = _clone_queue_item(source, position=position, created_by_id=created_by_id)
+    db.add(clone)
+    await db.flush()
+    for variant in source.variants:
+        cloned_variant = PrintQueueVariant(queue_item_id=clone.id)
+        for column in CLONED_VARIANT_COLUMNS:
+            setattr(cloned_variant, column, getattr(variant, column))
+        db.add(cloned_variant)
+    return clone
+
+
 def _plate_label(plate: PlateProgress) -> str:
     """How a plate is named in an error the user reads.
 
@@ -584,15 +599,8 @@ async def dispatch_remaining(
         position = await next_queue_position(db)
 
         for _ in range(wanted):
-            clone = _clone_queue_item(source, position=position, created_by_id=created_by_id)
+            clone = await add_queue_item_clone(db, source, position=position, created_by_id=created_by_id)
             position += 1
-            db.add(clone)
-            await db.flush()
-            for variant in source.variants:
-                cloned_variant = PrintQueueVariant(queue_item_id=clone.id)
-                for column in CLONED_VARIANT_COLUMNS:
-                    setattr(cloned_variant, column, getattr(variant, column))
-                db.add(cloned_variant)
             created.append(clone)
 
     if not created and stranded:

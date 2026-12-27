@@ -3585,6 +3585,7 @@ class PrintScheduler(AvailabilityMixin, PreheatMixin, DryingMixin, WatchdogMixin
                         pre_subtask_id,
                         pre_gcode_file,
                         created_by_id=toast_uid,
+                        pre_fault_codes=plan.pre_fault_codes,
                     ),
                     name=f"watchdog-print-start-{item.id}",
                 )

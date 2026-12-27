@@ -64,6 +64,7 @@ from backend.app.api.routes import (
     printer_wled_route,
     printers,
     projects,
+    queue_extras,
     scheduled_dryings,
     settings as settings_routes,
     slice_jobs,
@@ -2009,6 +2010,7 @@ app.include_router(smart_plugs.router, prefix=app_settings.api_prefix)
 app.include_router(ha_sensors.router, prefix=app_settings.api_prefix)
 app.include_router(location_ha_sensors.router, prefix=app_settings.api_prefix)
 app.include_router(print_log.router, prefix=app_settings.api_prefix)
+app.include_router(queue_extras.router, prefix=app_settings.api_prefix)  # vor print_queue (Pfad /queue/todo)
 app.include_router(print_queue.router, prefix=app_settings.api_prefix)
 app.include_router(scheduled_dryings.router, prefix=app_settings.api_prefix)
 app.include_router(kprofiles.router, prefix=app_settings.api_prefix)

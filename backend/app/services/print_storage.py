@@ -224,6 +224,31 @@ def external_storage_present(state: object | None) -> bool:
     return not (getattr(state, "sdcard_reported", False) and not getattr(state, "sdcard", False))
 
 
+def reports_no_card(state: object | None, model: str | None) -> bool:
+    """Hat der Drucker gemeldet, dass sein Kartenfach leer ist? Dann kann kein Druck übertragen werden (#3993).
+
+    Ohne Karte lehnt der Drucker jede Übertragung ab. A1 und A1 mini haben kein Fach und zählen nie; ein Drucker,
+    der zum Fach noch nichts gesagt hat, gilt als bestückt.
+    """
+    from backend.app.utils.printer_models import has_external_storage
+
+    return state is not None and has_external_storage(model) and not external_storage_present(state)
+
+
+def no_card_upload_message(failure: object | None, state: object | None, model: str | None) -> str | None:
+    """Fehlertext für eine abgelehnte Übertragung, wenn die Karte fehlt; sonst ``None``.
+
+    Nur für abgelehnten Pfad oder abgelehnte Datei: eine Zeitüberschreitung hat nichts mit der Karte zu tun.
+    """
+    from backend.app.services.bambu_ftp import FtpFailureKind
+
+    if getattr(failure, "kind", None) not in (FtpFailureKind.NOT_FOUND, FtpFailureKind.STORAGE):
+        return None
+    if not reports_no_card(state, model):
+        return None
+    return "The printer reports no SD card. Check that the card is inserted and detected on the printer."
+
+
 def print_file_reachable_over_ftp(state: object | None) -> StorageVerdict:
     """Decide whether to run an FTPS sweep for the print *state* is running.
 

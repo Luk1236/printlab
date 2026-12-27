@@ -81,6 +81,9 @@ class NotificationProviderBase(BaseModel):
 
     # Event triggers - Build plate detection
     on_plate_not_empty: bool = Field(default=True, description="Notify when objects detected on plate before print")
+    on_print_paused: bool = Field(
+        default=False, description="Notify when a print pauses on purpose (pause in the file or by the user)"
+    )
     on_plate_clear_required: bool = Field(
         default=False, description="Notify when a finished print is waiting for plate-clear confirmation"
     )
@@ -206,6 +209,7 @@ class NotificationProviderUpdate(BaseModel):
 
     # Event triggers - Build plate detection
     on_plate_not_empty: bool | None = None
+    on_print_paused: bool | None = None
     on_plate_clear_required: bool | None = None
 
     # Event triggers - Post-print outcome confirmation (#1898)

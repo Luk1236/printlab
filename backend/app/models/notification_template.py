@@ -106,6 +106,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer}: Objects detected on build plate. Print has been paused. Clear plate and resume.",
     },
     {
+        "event_type": "print_paused",
+        "name": "Print Paused",
+        "title_template": "Print Paused",
+        "body_template": "{printer}: {filename}\n{reason}",
+    },
+    {
         "event_type": "plate_clear_required",
         "name": "Plate Clear Required",
         "title_template": "Plate Clear Required",
