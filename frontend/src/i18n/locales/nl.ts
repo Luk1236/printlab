@@ -1252,6 +1252,30 @@ export default {
       stateOff: 'Uitgeschakeld',
       stateUnknown: 'Niet ondersteund op deze printer',
     },
+    spoolBackup: {
+      title: 'Reservespoel instellen',
+      hintFree: 'Raakt een sleuf tijdens het printen leeg, dan gaat de printer verder met de reservespoel. Het materiaal moet gelijk zijn, de kleur mag afwijken.',
+      hintMatched: 'Je printer wisselt alleen tussen sleuven met hetzelfde profiel en dezelfde kleur. PrintLab zet daarom de gegevens van de eerste spoel in de reservesleuf tot je dit ongedaan maakt. Heeft de reservespoel een andere kleur, dan verandert die ook in de print.',
+      noCandidates: 'Geen twee sleuven bevatten hetzelfde materiaal.',
+      choose: 'Reservespoel voor {{slot}}',
+      none: 'Geen reservespoel',
+      chipOption: '{{slot}} (Bambu-chip, niet te wijzigen)',
+      automatic: '{{slots}} neemt het al automatisch over.',
+      inactive: 'Nu niet actief: de sleufgegevens zijn gewijzigd, een sleuf is leeg of back-up staat uit.',
+      saved: 'Reservespoel ingesteld',
+      removed: 'Reservespoel verwijderd',
+      errors: {
+        offline: 'De printer is niet verbonden.',
+        noAnswer: 'De printer antwoordde niet. Probeer het opnieuw.',
+        rejected: 'De printer weigerde de reservespoel.',
+        slotEmpty: 'Een van beide sleuven is leeg.',
+        material: 'Beide spoelen moeten van hetzelfde materiaal zijn.',
+        extruder: 'Beide sleuven moeten naar dezelfde nozzle leiden.',
+        chip: 'Bij spoelen met Bambu-chip bepaalt de chip de gegevens. Deze sleuf kan niet worden gewijzigd.',
+        inUse: 'Deze sleuf wordt nu gebruikt. Wijzig dit na de print.',
+        noProfile: 'De eerste sleuf heeft geen filamentprofiel.',
+      },
+    },
     activeJobSlot: {
       title: 'Deze sleuf is filament {{n}} in de actieve afdruk',
       ariaLabel: 'Actieve afdruksleuf {{n}}',
@@ -8391,6 +8415,38 @@ export default {
     firmwareSpaghetti: 'Spaghettidetectie van de printer',
     firmwareFirstLayer: 'Controle eerste laag van de printer',
     firmwareHint: 'Draait op de printer zelf en wordt daar ingesteld.',
+  },
+  faultAutoIgnore: {
+    title: 'Fouten vooraf negeren',
+    subtitle: 'Bij de ingeschakelde fouten print PrintLab zonder vragen verder, hooguit drie keer per fout en print. Daarna verschijnt het foutvenster zoals gewoonlijk.',
+    never: 'Fouten met verwarming, motoren, deur of nozzle en voorwerpen op het bed kunnen niet vooraf worden genegeerd. PrintLab vraagt het ook als er tegelijk een andere ernstige fout is.',
+    history: 'Onlangs genegeerd',
+    groups: {
+      plate_type: {
+        label: 'Verkeerde printplaat',
+        hint: 'De geplaatste plaat past niet bij het printbestand. Hechting en bedtemperatuur kunnen afwijken.',
+      },
+      plate_marker: {
+        label: 'Plaatmarkering niet herkend',
+        hint: 'Bijvoorbeeld bij platen zonder Bambu-markering of bij weinig licht.',
+      },
+      plate_missing: {
+        label: 'Geen printplaat herkend',
+        hint: 'Let op: ontbreekt de plaat echt, dan print de printer direct op het verwarmde bed.',
+      },
+      camera: {
+        label: 'Camera bedekt, vuil of defect',
+        hint: 'De print gaat door, maar de cameracontroles van de printer kunnen ontbreken.',
+      },
+      first_layer: {
+        label: 'Gebreken in de eerste laag',
+        hint: 'Let op: een slecht hechtende print gaat door en kan loslaten.',
+      },
+      spaghetti: {
+        label: 'Spaghetti of verschoven print',
+        hint: 'Let op: een echt mislukte print gaat door en kan de nozzle verstoppen.',
+      },
+    },
   },
   failureDetection: {
     title: 'AI-foutdetectie',

@@ -1247,6 +1247,30 @@ export default {
       stateOff: "Désactivé",
       stateUnknown: "Non pris en charge par cette imprimante",
     },
+    spoolBackup: {
+      title: 'Définir une bobine de secours',
+      hintFree: 'Si un emplacement se vide pendant l\'impression, l\'imprimante continue avec la bobine de secours. Le matériau doit être identique, la couleur peut différer.',
+      hintMatched: 'Votre imprimante ne change qu\'entre des emplacements ayant le même profil et la même couleur. PrintLab inscrit donc les données de la première bobine dans l\'emplacement de secours jusqu\'à ce que vous l\'annuliez. Si la bobine de secours a une autre couleur, l\'impression change aussi de couleur.',
+      noCandidates: 'Aucun emplacement ne contient le même matériau qu\'un autre.',
+      choose: 'Bobine de secours pour {{slot}}',
+      none: 'Aucune bobine de secours',
+      chipOption: '{{slot}} (puce Bambu, non modifiable)',
+      automatic: '{{slots}} prend déjà le relais automatiquement.',
+      inactive: 'Inactive pour le moment : les données ont changé, un emplacement est vide ou le secours est désactivé.',
+      saved: 'Bobine de secours définie',
+      removed: 'Bobine de secours supprimée',
+      errors: {
+        offline: 'L\'imprimante n\'est pas connectée.',
+        noAnswer: 'L\'imprimante n\'a pas répondu. Veuillez réessayer.',
+        rejected: 'L\'imprimante a refusé la bobine de secours.',
+        slotEmpty: 'L\'un des deux emplacements est vide.',
+        material: 'Les deux bobines doivent être du même matériau.',
+        extruder: 'Les deux emplacements doivent alimenter la même buse.',
+        chip: 'Pour les bobines à puce Bambu, la puce impose les données. Cet emplacement ne peut pas être modifié.',
+        inUse: 'Cet emplacement est en cours d\'utilisation. Modifiez-le après l\'impression.',
+        noProfile: 'Le premier emplacement n\'a pas de profil de filament.',
+      },
+    },
     activeJobSlot: {
       title: 'Cet emplacement est le filament {{n}} dans l\'impression active',
       ariaLabel: 'Emplacement d\'impression active {{n}}',
@@ -8327,6 +8351,38 @@ export default {
     firmwareSpaghetti: 'Détection de spaghettis de l\'imprimante',
     firmwareFirstLayer: 'Contrôle de première couche de l\'imprimante',
     firmwareHint: 'Fonctionne sur l\'imprimante et s\'y configure.',
+  },
+  faultAutoIgnore: {
+    title: 'Ignorer des erreurs à l\'avance',
+    subtitle: 'Pour les erreurs activées ici, PrintLab poursuit l\'impression sans demander, trois fois au maximum par erreur et par impression. Ensuite, la fenêtre d\'erreur apparaît comme d\'habitude.',
+    never: 'Les erreurs de chauffe, de moteurs, de porte ou de buse et les objets sur le plateau ne peuvent pas être ignorés à l\'avance. PrintLab demande aussi si une autre erreur grave est présente.',
+    history: 'Ignorées récemment',
+    groups: {
+      plate_type: {
+        label: 'Mauvais plateau',
+        hint: 'Le plateau en place ne correspond pas au fichier. L\'adhérence et la température du lit peuvent différer.',
+      },
+      plate_marker: {
+        label: 'Repère du plateau non détecté',
+        hint: 'Par exemple avec des plateaux sans repère Bambu ou par faible lumière.',
+      },
+      plate_missing: {
+        label: 'Aucun plateau détecté',
+        hint: 'Attention : si le plateau manque vraiment, l\'impression se fait directement sur le lit chauffant.',
+      },
+      camera: {
+        label: 'Caméra masquée, sale ou en panne',
+        hint: 'L\'impression continue, mais les contrôles caméra de l\'imprimante peuvent manquer.',
+      },
+      first_layer: {
+        label: 'Défauts de la première couche',
+        hint: 'Attention : une impression qui adhère mal continue et peut se décoller.',
+      },
+      spaghetti: {
+        label: 'Spaghetti ou impression décalée',
+        hint: 'Attention : une impression réellement ratée continue et peut encrasser la buse.',
+      },
+    },
   },
   failureDetection: {
     title: 'Détection d\'échec par IA',

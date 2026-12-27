@@ -200,9 +200,12 @@ class HMSErrorResponse(BaseModel):
     # text available", never as "no fault" — `full_code` is what identifies the
     # fault, and it is always present.
     description: str | None = None
+    # PrintLab is dismissing this fault itself because the user released it
+    # beforehand (services/fault_auto_ignore.py). A client need not prompt for it.
+    auto_ignored: bool = False
 
 
-def hms_error_responses(errors) -> list[HMSErrorResponse]:
+def hms_error_responses(errors, auto_ignored: set[str] | None = None) -> list[HMSErrorResponse]:
     """A printer's live HMS faults (``PrinterState.hms_errors``) as API rows.
 
     Shared by the printer status route and the webhook status route, so a
@@ -218,6 +221,7 @@ def hms_error_responses(errors) -> list[HMSErrorResponse]:
             job_id=e.job_id,
             full_code=e.full_code,
             description=e.description,
+            auto_ignored=(e.full_code or "").upper() in (auto_ignored or ()),
         )
         for e in (errors or [])
     ]

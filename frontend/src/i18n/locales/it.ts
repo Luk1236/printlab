@@ -1247,6 +1247,30 @@ export default {
       stateOff: 'Disabilitato',
       stateUnknown: 'Non supportato su questa stampante',
     },
+    spoolBackup: {
+      title: 'Imposta bobina di riserva',
+      hintFree: 'Se uno slot si esaurisce durante la stampa, la stampante continua con la bobina di riserva. Il materiale deve essere uguale, il colore può essere diverso.',
+      hintMatched: 'La tua stampante passa solo tra slot con lo stesso profilo e colore. PrintLab scrive quindi i dati della prima bobina nello slot di riserva finché non lo annulli. Se la bobina di riserva ha un altro colore, cambia anche nella stampa.',
+      noCandidates: 'Nessuno slot contiene lo stesso materiale di un altro.',
+      choose: 'Bobina di riserva per {{slot}}',
+      none: 'Nessuna bobina di riserva',
+      chipOption: '{{slot}} (chip Bambu, non modificabile)',
+      automatic: '{{slots}} subentra già automaticamente.',
+      inactive: 'Al momento non attiva: i dati dello slot sono cambiati, uno slot è vuoto o il backup è disattivato.',
+      saved: 'Bobina di riserva impostata',
+      removed: 'Bobina di riserva rimossa',
+      errors: {
+        offline: 'La stampante non è connessa.',
+        noAnswer: 'La stampante non ha risposto. Riprova.',
+        rejected: 'La stampante ha rifiutato la bobina di riserva.',
+        slotEmpty: 'Uno dei due slot è vuoto.',
+        material: 'Le due bobine devono essere dello stesso materiale.',
+        extruder: 'I due slot devono alimentare lo stesso ugello.',
+        chip: 'Per le bobine con chip Bambu i dati sono fissati dal chip. Questo slot non può essere modificato.',
+        inUse: 'Questo slot è in uso. Modificalo dopo la stampa.',
+        noProfile: 'Il primo slot non ha un profilo filamento.',
+      },
+    },
     activeJobSlot: {
       title: 'Questo slot è il filamento {{n}} nella stampa attiva',
       ariaLabel: 'Slot stampa attiva {{n}}',
@@ -8326,6 +8350,38 @@ export default {
     firmwareSpaghetti: 'Rilevamento spaghetti della stampante',
     firmwareFirstLayer: 'Controllo del primo strato della stampante',
     firmwareHint: 'Funziona sulla stampante stessa e si configura lì.',
+  },
+  faultAutoIgnore: {
+    title: 'Ignora errori in anticipo',
+    subtitle: 'Per gli errori attivati qui PrintLab continua a stampare senza chiedere, al massimo tre volte per errore e stampa. Poi appare la solita finestra di errore.',
+    never: 'Gli errori di riscaldamento, motori, porta o ugello e gli oggetti sul piano non possono essere ignorati in anticipo. PrintLab chiede anche se è presente un altro errore grave.',
+    history: 'Ignorati di recente',
+    groups: {
+      plate_type: {
+        label: 'Piatto sbagliato',
+        hint: 'Il piatto inserito non corrisponde al file. Adesione e temperatura del piano possono variare.',
+      },
+      plate_marker: {
+        label: 'Marcatore del piatto non rilevato',
+        hint: 'Ad esempio con piatti senza marcatore Bambu o con poca luce.',
+      },
+      plate_missing: {
+        label: 'Nessun piatto rilevato',
+        hint: 'Attenzione: se il piatto manca davvero, si stampa direttamente sul piano riscaldato.',
+      },
+      camera: {
+        label: 'Telecamera coperta, sporca o guasta',
+        hint: 'La stampa continua, ma i controlli della telecamera possono mancare.',
+      },
+      first_layer: {
+        label: 'Difetti nel primo strato',
+        hint: 'Attenzione: una stampa che aderisce male continua e può staccarsi.',
+      },
+      spaghetti: {
+        label: 'Spaghetti o stampa spostata',
+        hint: 'Attenzione: una stampa davvero fallita continua e può intasare l\'ugello.',
+      },
+    },
   },
   failureDetection: {
     title: 'Rilevamento guasti con IA',

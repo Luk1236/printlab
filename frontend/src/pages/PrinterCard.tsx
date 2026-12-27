@@ -4383,6 +4383,7 @@ export function PrinterCard({
       {amsBackupModalOpen && status && (
         <AmsBackupModal
           isOpen={amsBackupModalOpen}
+          printerId={printer.id}
           state={status.ams_filament_backup}
           amsUnits={status.ams}
           amsExtruderMap={status.ams_extruder_map}

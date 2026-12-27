@@ -17,6 +17,7 @@ import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { SpoolBackupSection } from './SpoolBackupSection';
 import { Toggle } from './Toggle';
 import {
   computeBackupGroups,
@@ -27,6 +28,7 @@ import {
 
 interface AmsBackupModalProps {
   isOpen: boolean;
+  printerId: number;
   state: boolean | null;
   amsUnits: AmsUnitLike[] | undefined;
   amsExtruderMap: Record<string, number> | undefined;
@@ -177,6 +179,7 @@ function BackupRing({
 
 export function AmsBackupModal({
   isOpen,
+  printerId,
   state,
   amsUnits,
   amsExtruderMap,
@@ -327,6 +330,7 @@ export function AmsBackupModal({
               ))}
             </div>
           )}
+          <SpoolBackupSection printerId={printerId} canEdit={canToggle} />
         </div>
       </div>
     </div>

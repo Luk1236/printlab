@@ -1247,6 +1247,30 @@ export default {
       stateOff: 'Deaktiviert',
       stateUnknown: 'Auf diesem Drucker nicht unterstützt',
     },
+    spoolBackup: {
+      title: 'Ersatzrolle festlegen',
+      hintFree: 'Wird ein Fach während des Drucks leer, druckt der Drucker mit der Ersatzrolle weiter. Das Material muss gleich sein, die Farbe darf abweichen.',
+      hintMatched: 'Dein Drucker wechselt nur zwischen Fächern mit gleichem Profil und gleicher Farbe. PrintLab trägt deshalb beim Ersatzfach die Angaben der ersten Rolle ein, bis du das aufhebst. Hat die Ersatzrolle eine andere Farbe, wechselt sie auch im Druck.',
+      noCandidates: 'Keine zwei Fächer enthalten dasselbe Material.',
+      choose: 'Ersatzrolle für {{slot}}',
+      none: 'Keine Ersatzrolle',
+      chipOption: '{{slot}} (Bambu-Chip, nicht änderbar)',
+      automatic: '{{slots}} übernimmt schon automatisch.',
+      inactive: 'Zurzeit nicht aktiv: Die Fachdaten haben sich geändert, ein Fach ist leer oder das Backup ist ausgeschaltet.',
+      saved: 'Ersatzrolle festgelegt',
+      removed: 'Ersatzrolle aufgehoben',
+      errors: {
+        offline: 'Der Drucker ist nicht verbunden.',
+        noAnswer: 'Der Drucker hat nicht geantwortet. Bitte noch einmal versuchen.',
+        rejected: 'Der Drucker hat die Ersatzrolle abgelehnt.',
+        slotEmpty: 'Eines der beiden Fächer ist leer.',
+        material: 'Beide Rollen müssen aus demselben Material sein.',
+        extruder: 'Beide Fächer müssen zur selben Düse führen.',
+        chip: 'Bei Rollen mit Bambu-Chip gibt der Chip die Angaben vor. Dieses Fach lässt sich nicht angleichen.',
+        inUse: 'Aus diesem Fach wird gerade gedruckt. Bitte nach dem Druck ändern.',
+        noProfile: 'Im ersten Fach ist kein Filamentprofil eingestellt.',
+      },
+    },
     activeJobSlot: {
       title: 'Dieser Slot ist Filament {{n}} im aktiven Druck',
       ariaLabel: 'Aktiver Druck-Slot {{n}}',
@@ -8340,6 +8364,38 @@ export default {
     firmwareSpaghetti: 'Spaghetti-Erkennung des Druckers',
     firmwareFirstLayer: 'Erste-Schicht-Prüfung des Druckers',
     firmwareHint: 'Läuft auf dem Drucker selbst und wird dort eingestellt.',
+  },
+  faultAutoIgnore: {
+    title: 'Fehler vorab ignorieren',
+    subtitle: 'Bei den eingeschalteten Fehlern druckt PrintLab ohne Nachfrage weiter, höchstens dreimal je Fehler und Druck. Danach erscheint das Fehlerfenster wie gewohnt.',
+    never: 'Fehler an Heizung, Motoren, Tür oder Düse und Gegenstände auf dem Druckbett lassen sich nicht vorab ignorieren. Liegt gleichzeitig ein anderer schwerer Fehler an, fragt PrintLab ebenfalls nach.',
+    history: 'Zuletzt ignoriert',
+    groups: {
+      plate_type: {
+        label: 'Falsche Druckplatte',
+        hint: 'Die eingelegte Platte passt nicht zur Druckdatei. Haftung und Betttemperatur können abweichen.',
+      },
+      plate_marker: {
+        label: 'Plattenmarkierung nicht erkannt',
+        hint: 'Zum Beispiel bei Platten ohne Bambu-Markierung oder bei schlechtem Licht.',
+      },
+      plate_missing: {
+        label: 'Keine Druckplatte erkannt',
+        hint: 'Vorsicht: Fehlt die Platte wirklich, druckt der Drucker direkt auf das Heizbett.',
+      },
+      camera: {
+        label: 'Kamera verdeckt, verschmutzt oder ausgefallen',
+        hint: 'Der Druck läuft weiter, aber die Kameraprüfungen des Druckers können fehlen.',
+      },
+      first_layer: {
+        label: 'Mängel in der ersten Schicht',
+        hint: 'Vorsicht: Ein schlecht haftender Druck läuft weiter und kann sich lösen.',
+      },
+      spaghetti: {
+        label: 'Spaghetti oder verrutschter Druck',
+        hint: 'Vorsicht: Ein echter Fehldruck läuft weiter und kann die Düse verkleben.',
+      },
+    },
   },
   failureDetection: {
     title: 'KI-Fehlererkennung',

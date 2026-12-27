@@ -200,6 +200,8 @@ export interface HMSError {
   // Null when Bambu publishes no text for the code. The frontend has no table of
   // its own: this field decides both the text and whether the fault counts.
   description?: string | null;
+  // Vorab freigegeben: PrintLab übergeht die Störung gerade selbst.
+  auto_ignored?: boolean;
 }
 export interface HMSActionBody {
   print_error: string;  // HMS error code (e.g. "05000070")

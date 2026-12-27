@@ -36,7 +36,7 @@ export function faultNeedsAttention(error: HMSError, state: string | null | unde
  */
 export function faultsToPrompt(errors: HMSError[], state: string | null | undefined): HMSError[] {
   return errors.filter((error) => {
-    if (!faultNeedsAttention(error, state)) return false;
+    if (error.auto_ignored || !faultNeedsAttention(error, state)) return false;
     if (error.full_code?.length === 8) return true;
     return error.severity === 1 || (error.severity === 2 && (state === 'PAUSE' || state === 'FAILED'));
   });

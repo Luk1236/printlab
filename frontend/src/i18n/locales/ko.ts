@@ -1209,6 +1209,30 @@ export default {
       stateOff: '비활성화됨',
       stateUnknown: '이 프린터에서 지원되지 않음'
     },
+    spoolBackup: {
+      title: '예비 스풀 지정',
+      hintFree: '출력 중 슬롯이 비면 프린터가 예비 스풀로 계속 출력합니다. 재료는 같아야 하지만 색상은 달라도 됩니다.',
+      hintMatched: '이 프린터는 프로필과 색상이 같은 슬롯끼리만 전환합니다. 그래서 PrintLab은 해제할 때까지 예비 슬롯에 첫 번째 스풀의 정보를 기록합니다. 예비 스풀의 색상이 다르면 출력물 색상도 바뀝니다.',
+      noCandidates: '같은 재료가 든 슬롯이 두 개 없습니다.',
+      choose: '{{slot}}의 예비 스풀',
+      none: '예비 스풀 없음',
+      chipOption: '{{slot}} (Bambu 칩, 변경 불가)',
+      automatic: '{{slots}}이(가) 이미 자동으로 이어받습니다.',
+      inactive: '현재 비활성: 슬롯 정보가 바뀌었거나, 슬롯이 비었거나, 백업이 꺼져 있습니다.',
+      saved: '예비 스풀을 지정했습니다',
+      removed: '예비 스풀을 해제했습니다',
+      errors: {
+        offline: '프린터가 연결되어 있지 않습니다.',
+        noAnswer: '프린터가 응답하지 않았습니다. 다시 시도하세요.',
+        rejected: '프린터가 예비 스풀을 거부했습니다.',
+        slotEmpty: '두 슬롯 중 하나가 비어 있습니다.',
+        material: '두 스풀은 같은 재료여야 합니다.',
+        extruder: '두 슬롯은 같은 노즐에 연결되어야 합니다.',
+        chip: 'Bambu 칩이 있는 스풀은 칩이 정보를 정합니다. 이 슬롯은 변경할 수 없습니다.',
+        inUse: '지금 이 슬롯으로 출력 중입니다. 출력 후 변경하세요.',
+        noProfile: '첫 번째 슬롯에 필라멘트 프로필이 없습니다.',
+      },
+    },
     activeJobSlot: {
       title: '이 슬롯은 활성 인쇄의 필라멘트 {{n}}입니다',
       ariaLabel: '활성 인쇄 슬롯 {{n}}'
@@ -7782,6 +7806,38 @@ export default {
     firmwareSpaghetti: '프린터의 스파게티 감지',
     firmwareFirstLayer: '프린터의 첫 레이어 점검',
     firmwareHint: '프린터 자체에서 실행되며 프린터에서 설정합니다.',
+  },
+  faultAutoIgnore: {
+    title: '오류 미리 무시',
+    subtitle: '여기서 켠 오류는 PrintLab이 묻지 않고 계속 출력합니다. 출력마다 오류별로 최대 세 번입니다. 그 후에는 평소처럼 오류 창이 나타납니다.',
+    never: '가열, 모터, 도어, 노즐 오류와 베드 위 물체는 미리 무시할 수 없습니다. 다른 심각한 오류가 함께 있을 때도 PrintLab이 묻습니다.',
+    history: '최근 무시한 오류',
+    groups: {
+      plate_type: {
+        label: '잘못된 빌드 플레이트',
+        hint: '장착된 플레이트가 출력 파일과 맞지 않습니다. 접착력과 베드 온도가 달라질 수 있습니다.',
+      },
+      plate_marker: {
+        label: '플레이트 마커 미감지',
+        hint: '예: Bambu 마커가 없는 플레이트이거나 조명이 어두운 경우.',
+      },
+      plate_missing: {
+        label: '빌드 플레이트 미감지',
+        hint: '주의: 플레이트가 정말 없으면 히트베드에 직접 출력합니다.',
+      },
+      camera: {
+        label: '카메라 가림, 오염 또는 고장',
+        hint: '출력은 계속되지만 프린터의 카메라 검사가 빠질 수 있습니다.',
+      },
+      first_layer: {
+        label: '첫 레이어 결함',
+        hint: '주의: 접착이 나쁜 출력이 계속되어 떨어질 수 있습니다.',
+      },
+      spaghetti: {
+        label: '스파게티 또는 출력물 밀림',
+        hint: '주의: 실제로 실패한 출력이 계속되어 노즐이 막힐 수 있습니다.',
+      },
+    },
   },
   failureDetection: {
     title: 'AI 실패 감지',

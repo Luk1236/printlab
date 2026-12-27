@@ -1247,6 +1247,30 @@ export default {
       stateOff: '已禁用',
       stateUnknown: '此打印机不支持',
     },
+    spoolBackup: {
+      title: '设置备用料盘',
+      hintFree: '打印过程中料槽用尽时，打印机会用备用料盘继续打印。材料必须相同，颜色可以不同。',
+      hintMatched: '您的打印机只在配置和颜色都相同的料槽之间切换。因此 PrintLab 会把第一卷的信息写入备用料槽，直到您取消。如果备用料盘颜色不同，打印件的颜色也会改变。',
+      noCandidates: '没有两个料槽装有相同材料。',
+      choose: '{{slot}} 的备用料盘',
+      none: '无备用料盘',
+      chipOption: '{{slot}}（Bambu 芯片，无法更改）',
+      automatic: '{{slots}} 已会自动接替。',
+      inactive: '当前未生效：料槽信息已更改、料槽为空或备份已关闭。',
+      saved: '已设置备用料盘',
+      removed: '已取消备用料盘',
+      errors: {
+        offline: '打印机未连接。',
+        noAnswer: '打印机没有响应，请重试。',
+        rejected: '打印机拒绝了备用料盘。',
+        slotEmpty: '两个料槽中有一个为空。',
+        material: '两卷耗材必须是相同材料。',
+        extruder: '两个料槽必须通向同一个喷嘴。',
+        chip: '带 Bambu 芯片的料盘信息由芯片决定，此料槽无法更改。',
+        inUse: '此料槽正在打印，请在打印后更改。',
+        noProfile: '第一个料槽未设置耗材配置。',
+      },
+    },
     activeJobSlot: {
       title: '此料槽在当前打印中是耗材 {{n}}',
       ariaLabel: '当前打印料槽 {{n}}',
@@ -8324,6 +8348,38 @@ export default {
     firmwareSpaghetti: '打印机的炒面检测',
     firmwareFirstLayer: '打印机的首层检查',
     firmwareHint: '在打印机本身运行，并在打印机上设置。',
+  },
+  faultAutoIgnore: {
+    title: '提前忽略错误',
+    subtitle: '对于此处开启的错误，PrintLab 会不经询问继续打印，每次打印每种错误最多三次。之后照常显示错误窗口。',
+    never: '加热、电机、门或喷嘴的错误以及热床上的异物无法提前忽略。如果同时存在其他严重错误，PrintLab 也会询问。',
+    history: '最近忽略',
+    groups: {
+      plate_type: {
+        label: '打印板类型不符',
+        hint: '装入的打印板与打印文件不匹配，附着力和热床温度可能不同。',
+      },
+      plate_marker: {
+        label: '未识别到打印板标记',
+        hint: '例如使用没有 Bambu 标记的打印板或光线较差时。',
+      },
+      plate_missing: {
+        label: '未检测到打印板',
+        hint: '注意：如果确实没有打印板，打印机会直接打印在热床上。',
+      },
+      camera: {
+        label: '摄像头被遮挡、脏污或故障',
+        hint: '打印会继续，但打印机的摄像头检查可能缺失。',
+      },
+      first_layer: {
+        label: '首层缺陷',
+        hint: '注意：附着不良的打印会继续，可能脱落。',
+      },
+      spaghetti: {
+        label: '炒面或打印件移位',
+        hint: '注意：真正失败的打印会继续，可能堵塞喷嘴。',
+      },
+    },
   },
   failureDetection: {
     title: 'AI 故障检测',

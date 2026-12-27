@@ -213,6 +213,7 @@ class TestWebhookPrinterStatusFields:
                 "job_id": "512345678",
                 "full_code": "0700800000020008",
                 "description": "Filament has run out.",
+                "auto_ignored": False,
             }
         ]
 

@@ -1252,6 +1252,30 @@ export default {
       stateOff: 'Inaktiverad',
       stateUnknown: 'Stöds inte på denna skrivare',
     },
+    spoolBackup: {
+      title: 'Välj reservrulle',
+      hintFree: 'Om ett fack tar slut under utskriften fortsätter skrivaren med reservrullen. Materialet måste vara samma, färgen får skilja sig.',
+      hintMatched: 'Din skrivare växlar bara mellan fack med samma profil och färg. PrintLab skriver därför in den första rullens uppgifter i reservfacket tills du ångrar det. Har reservrullen en annan färg ändras den även i utskriften.',
+      noCandidates: 'Inga två fack innehåller samma material.',
+      choose: 'Reservrulle för {{slot}}',
+      none: 'Ingen reservrulle',
+      chipOption: '{{slot}} (Bambu-chip, kan inte ändras)',
+      automatic: '{{slots}} tar redan över automatiskt.',
+      inactive: 'Inte aktiv just nu: fackets uppgifter har ändrats, ett fack är tomt eller backup är avstängd.',
+      saved: 'Reservrulle vald',
+      removed: 'Reservrulle borttagen',
+      errors: {
+        offline: 'Skrivaren är inte ansluten.',
+        noAnswer: 'Skrivaren svarade inte. Försök igen.',
+        rejected: 'Skrivaren avvisade reservrullen.',
+        slotEmpty: 'Ett av de två facken är tomt.',
+        material: 'Båda rullarna måste vara av samma material.',
+        extruder: 'Båda facken måste leda till samma munstycke.',
+        chip: 'För rullar med Bambu-chip bestämmer chippet uppgifterna. Facket kan inte ändras.',
+        inUse: 'Facket används just nu. Ändra det efter utskriften.',
+        noProfile: 'Det första facket saknar filamentprofil.',
+      },
+    },
     activeJobSlot: {
       title: 'Detta fack är filament {{n}} i den aktiva utskriften',
       ariaLabel: 'Aktivt fack {{n}}',
@@ -8422,6 +8446,38 @@ errors: {
     firmwareSpaghetti: 'Skrivarens spaghettidetektering',
     firmwareFirstLayer: 'Skrivarens kontroll av första lagret',
     firmwareHint: 'Körs på själva skrivaren och ställs in där.',
+  },
+  faultAutoIgnore: {
+    title: 'Ignorera fel i förväg',
+    subtitle: 'För de fel som är på här fortsätter PrintLab utan att fråga, högst tre gånger per fel och utskrift. Därefter visas felfönstret som vanligt.',
+    never: 'Fel på värme, motorer, dörr eller munstycke och föremål på bädden kan inte ignoreras i förväg. PrintLab frågar också om ett annat allvarligt fel finns samtidigt.',
+    history: 'Nyligen ignorerade',
+    groups: {
+      plate_type: {
+        label: 'Fel byggplatta',
+        hint: 'Plattan i skrivaren passar inte utskriftsfilen. Vidhäftning och bäddtemperatur kan avvika.',
+      },
+      plate_marker: {
+        label: 'Plattans markering hittades inte',
+        hint: 'Till exempel med plattor utan Bambu-markering eller i dåligt ljus.',
+      },
+      plate_missing: {
+        label: 'Ingen byggplatta hittades',
+        hint: 'Varning: saknas plattan på riktigt skrivs det direkt på värmebädden.',
+      },
+      camera: {
+        label: 'Kameran är täckt, smutsig eller trasig',
+        hint: 'Utskriften fortsätter, men skrivarens kamerakontroller kan utebli.',
+      },
+      first_layer: {
+        label: 'Brister i första lagret',
+        hint: 'Varning: en utskrift som fäster dåligt fortsätter och kan lossna.',
+      },
+      spaghetti: {
+        label: 'Spagetti eller förskjuten utskrift',
+        hint: 'Varning: en verkligt misslyckad utskrift fortsätter och kan sätta igen munstycket.',
+      },
+    },
   },
   failureDetection: {
     title: 'AI-feldetektering',

@@ -1247,6 +1247,30 @@ export default {
       stateOff: 'Desativado',
       stateUnknown: 'Não suportado nesta impressora',
     },
+    spoolBackup: {
+      title: 'Definir bobina reserva',
+      hintFree: 'Se um slot acabar durante a impressão, a impressora continua com a bobina reserva. O material deve ser igual, a cor pode ser diferente.',
+      hintMatched: 'Sua impressora só alterna entre slots com o mesmo perfil e cor. Por isso o PrintLab grava os dados da primeira bobina no slot reserva até você desfazer. Se a bobina reserva tiver outra cor, a impressão também muda de cor.',
+      noCandidates: 'Não há dois slots com o mesmo material.',
+      choose: 'Bobina reserva para {{slot}}',
+      none: 'Sem bobina reserva',
+      chipOption: '{{slot}} (chip Bambu, não alterável)',
+      automatic: '{{slots}} já assume automaticamente.',
+      inactive: 'Inativa no momento: os dados do slot mudaram, um slot está vazio ou o backup está desligado.',
+      saved: 'Bobina reserva definida',
+      removed: 'Bobina reserva removida',
+      errors: {
+        offline: 'A impressora não está conectada.',
+        noAnswer: 'A impressora não respondeu. Tente novamente.',
+        rejected: 'A impressora recusou a bobina reserva.',
+        slotEmpty: 'Um dos dois slots está vazio.',
+        material: 'As duas bobinas devem ser do mesmo material.',
+        extruder: 'Os dois slots devem alimentar o mesmo bico.',
+        chip: 'Em bobinas com chip Bambu, o chip define os dados. Este slot não pode ser alterado.',
+        inUse: 'Este slot está em uso agora. Altere após a impressão.',
+        noProfile: 'O primeiro slot não tem perfil de filamento.',
+      },
+    },
     activeJobSlot: {
       title: 'Este slot é o filamento {{n}} na impressão ativa',
       ariaLabel: 'Slot de impressão ativa {{n}}',
@@ -8326,6 +8350,38 @@ export default {
     firmwareSpaghetti: 'Detecção de espaguete da impressora',
     firmwareFirstLayer: 'Verificação da primeira camada da impressora',
     firmwareHint: 'Funciona na própria impressora e é configurada nela.',
+  },
+  faultAutoIgnore: {
+    title: 'Ignorar erros com antecedência',
+    subtitle: 'Para os erros ativados aqui, o PrintLab continua imprimindo sem perguntar, no máximo três vezes por erro e impressão. Depois a janela de erro aparece normalmente.',
+    never: 'Erros de aquecimento, motores, porta ou bico e objetos na mesa não podem ser ignorados com antecedência. O PrintLab também pergunta se houver outro erro grave ao mesmo tempo.',
+    history: 'Ignorados recentemente',
+    groups: {
+      plate_type: {
+        label: 'Placa errada',
+        hint: 'A placa instalada não corresponde ao arquivo. Aderência e temperatura da mesa podem variar.',
+      },
+      plate_marker: {
+        label: 'Marcador da placa não detectado',
+        hint: 'Por exemplo, com placas sem marcador Bambu ou com pouca luz.',
+      },
+      plate_missing: {
+        label: 'Nenhuma placa detectada',
+        hint: 'Cuidado: se a placa realmente faltar, a impressão é feita direto na mesa aquecida.',
+      },
+      camera: {
+        label: 'Câmera coberta, suja ou com falha',
+        hint: 'A impressão continua, mas as verificações por câmera da impressora podem faltar.',
+      },
+      first_layer: {
+        label: 'Defeitos na primeira camada',
+        hint: 'Cuidado: uma impressão com má aderência continua e pode se soltar.',
+      },
+      spaghetti: {
+        label: 'Espaguete ou impressão deslocada',
+        hint: 'Cuidado: uma impressão que falhou de verdade continua e pode entupir o bico.',
+      },
+    },
   },
   failureDetection: {
     title: 'Detecção de Falhas por IA',

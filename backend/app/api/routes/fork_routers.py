@@ -25,6 +25,7 @@ from backend.app.api.routes import (
     external_printers_route,
     failure_images,
     farm_mesh_route,
+    fault_auto_ignore_route,
     finished_goods_route,
     first_layer_inspector,
     fleet,
@@ -57,6 +58,7 @@ from backend.app.api.routes import (
     selftest,
     slice_calibration_route,
     spool_auto_fallback,
+    spool_backup_route,
     timelapse_export,
     webhooks_outbound,
 )
@@ -71,6 +73,10 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     app.include_router(layer_inspection.router, prefix=prefix)
     app.include_router(hardware.router, prefix=prefix)
     app.include_router(spool_auto_fallback.router, prefix=prefix)
+    # Störungen, die ein Drucker von selbst übergehen darf.
+    app.include_router(fault_auto_ignore_route.router, prefix=prefix)
+    # Ersatzrolle: welches Fach übernimmt, wenn eine Rolle leer wird.
+    app.include_router(spool_backup_route.router, prefix=prefix)
     app.include_router(plate_tuning.router, prefix=prefix)
     # Falsche Druckplatte: eingelegte Platte merken, Auftrag passend neu slicen.
     app.include_router(plate_type_route.router, prefix=prefix)

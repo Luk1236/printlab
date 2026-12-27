@@ -1252,6 +1252,30 @@ export default {
       stateOff: 'Disabled',
       stateUnknown: 'Unsupported on this printer',
     },
+    spoolBackup: {
+      title: 'Set a backup spool',
+      hintFree: 'When a slot runs out during a print, the printer continues with the backup spool. The material must match, the color may differ.',
+      hintMatched: 'Your printer only switches between slots with the same profile and color. PrintLab therefore writes the first spool\'s details to the backup slot until you undo it. If the backup spool has a different color, the print changes color too.',
+      noCandidates: 'No two slots hold the same material.',
+      choose: 'Backup spool for {{slot}}',
+      none: 'No backup spool',
+      chipOption: '{{slot}} (Bambu chip, cannot be changed)',
+      automatic: '{{slots}} already takes over automatically.',
+      inactive: 'Currently not active: the slot details changed, a slot is empty, or backup is switched off.',
+      saved: 'Backup spool set',
+      removed: 'Backup spool removed',
+      errors: {
+        offline: 'The printer is not connected.',
+        noAnswer: 'The printer did not answer. Please try again.',
+        rejected: 'The printer rejected the backup spool.',
+        slotEmpty: 'One of the two slots is empty.',
+        material: 'Both spools must be the same material.',
+        extruder: 'Both slots must feed the same nozzle.',
+        chip: 'Spools with a Bambu chip take their details from the chip. This slot cannot be changed.',
+        inUse: 'This slot is printing right now. Please change it after the print.',
+        noProfile: 'The first slot has no filament profile set.',
+      },
+    },
     activeJobSlot: {
       title: 'This slot is filament {{n}} in the active print',
       ariaLabel: 'Active print slot {{n}}',
@@ -8391,6 +8415,38 @@ export default {
     firmwareSpaghetti: 'Spaghetti detection of the printer',
     firmwareFirstLayer: 'First layer check of the printer',
     firmwareHint: 'Runs on the printer itself and is set up there.',
+  },
+  faultAutoIgnore: {
+    title: 'Ignore errors in advance',
+    subtitle: 'For the errors switched on here, PrintLab keeps printing without asking, at most three times per error and print. After that the error window appears as usual.',
+    never: 'Errors with heating, motors, door or nozzle and objects on the bed cannot be ignored in advance. PrintLab also asks if another serious error is present at the same time.',
+    history: 'Recently ignored',
+    groups: {
+      plate_type: {
+        label: 'Wrong build plate',
+        hint: 'The plate in the printer does not match the print file. Adhesion and bed temperature may differ.',
+      },
+      plate_marker: {
+        label: 'Plate marker not detected',
+        hint: 'For example with plates without a Bambu marker or in poor light.',
+      },
+      plate_missing: {
+        label: 'No build plate detected',
+        hint: 'Caution: if the plate really is missing, the printer prints straight onto the heatbed.',
+      },
+      camera: {
+        label: 'Camera covered, dirty or failed',
+        hint: 'The print continues, but the printer\'s camera checks may be missing.',
+      },
+      first_layer: {
+        label: 'First layer defects',
+        hint: 'Caution: a print with poor adhesion continues and may come loose.',
+      },
+      spaghetti: {
+        label: 'Spaghetti or shifted print',
+        hint: 'Caution: a real failed print continues and may clog up the nozzle.',
+      },
+    },
   },
   failureDetection: {
     title: 'AI Failure Detection',

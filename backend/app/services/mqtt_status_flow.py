@@ -24,6 +24,7 @@ from sqlalchemy import delete, select, text  # noqa: F401 — select bleibt in d
 
 from backend.app.services import kprofile_drift, slot_unlink_grace
 from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.fault_auto_ignore import fault_auto_ignore
 from backend.app.services.fault_notification import fault_texts
 from backend.app.services.hms_errors import hms_fault_counts as _hms_fault_counts
 from backend.app.services.slot_nozzle import (
@@ -611,6 +612,8 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
             )
         ),
     )
+    fault_auto_ignore.note_status(printer_id, state)
+    auto_ignored = fault_auto_ignore.suppressed(printer_id, state)
     status_key = (
         f"{state.connected}:{state.state}:{state.progress}:{state.layer_num}:"
         f"{nozzle_temp}:{bed_temp}:{nozzle_2_temp}:{chamber_temp}:"
@@ -620,7 +623,8 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         f"{ams_dry_key}:{ams_tray_key}:{state.door_open}:{state.ams_filament_backup}:{fts_key}:"
         # Störungen gehören dazu: an einem kalten, ruhenden Drucker ändert sich sonst kein Wert,
         # und eine neue Störung käme weder in der Anzeige noch als Meldung an.
-        f"{sorted(_hms_notify_key(e) for e in (getattr(state, 'hms_errors', None) or []))}"
+        f"{sorted(_hms_notify_key(e) for e in (getattr(state, 'hms_errors', None) or []))}:"
+        f"{sorted(auto_ignored)}"
     )
 
     is_active_print = state.state in _ACTIVE_PRINT_STATES
@@ -783,7 +787,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     }
 
     # Check for new HMS errors and send notifications
-    current_hms_errors = getattr(state, "hms_errors", []) or []
+    current_hms_errors = [e for e in getattr(state, "hms_errors", []) or [] if _hms_notify_key(e) not in auto_ignored]
     if current_hms_errors:
         new_errors = await _take_new_hms_faults_and_save(printer_id, current_hms_errors)
 
