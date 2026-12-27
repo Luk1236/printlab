@@ -2214,6 +2214,21 @@ export default {
       noEditItems: 'Kuyruk öğelerini düzenleme izniniz yok',
       noCancelItems: 'Kuyruk öğelerini iptal etme izniniz yok',
     },
+    todo: {
+      title: 'Yapılacaklar',
+      plate_clear: 'Tablayı boşalt',
+      no_sd_card: 'SD kartı tak',
+      sensor: 'Sensör engelliyor:',
+      load_filament: 'Filament yükle:',
+      spool_short: 'Filament yetersiz: makarayı değiştir veya yine de başlat',
+      start: 'İşi serbest bırak',
+      plateDone: 'Tabla boş',
+      startNow: 'Başlat',
+    },
+    loadedFirst: {
+      label: 'Önce yüklü olan',
+      tooltip: 'Filamenti zaten yüklü olan işleri önce yazdırır. Malzeme veya renk eksikse iş bekler ve sıradakine yol verir.',
+    },
   },
 
 

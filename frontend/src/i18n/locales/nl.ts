@@ -2231,6 +2231,21 @@ export default {
       noEditItems: 'Je hebt geen toestemming om wachtrij-items te bewerken',
       noCancelItems: 'Je hebt geen toestemming om wachtrij-items te annuleren',
     },
+    todo: {
+      title: 'Te doen',
+      plate_clear: 'Plaat leegmaken',
+      no_sd_card: 'SD-kaart plaatsen',
+      sensor: 'Sensor blokkeert:',
+      load_filament: 'Filament laden:',
+      spool_short: 'Te weinig filament: wissel de spoel of start toch',
+      start: 'Taak vrijgeven',
+      plateDone: 'Plaat is leeg',
+      startNow: 'Starten',
+    },
+    loadedFirst: {
+      label: 'Geladen eerst',
+      tooltip: 'Print eerst taken waarvan het filament al geladen is. Ontbreekt materiaal of kleur, dan wacht de taak en gaat de volgende voor.',
+    },
   },
 
   // Statistics page

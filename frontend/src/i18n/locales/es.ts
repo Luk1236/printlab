@@ -2214,6 +2214,21 @@ export default {
       noEditItems: 'No tiene permiso para editar elementos de la cola',
       noCancelItems: 'No tiene permiso para cancelar elementos de la cola',
     },
+    todo: {
+      title: 'Tareas pendientes',
+      plate_clear: 'Vaciar la placa',
+      no_sd_card: 'Insertar la tarjeta SD',
+      sensor: 'Sensor bloquea:',
+      load_filament: 'Cargar filamento:',
+      spool_short: 'Filamento insuficiente: cambia la bobina o inicia igualmente',
+      start: 'Liberar el trabajo',
+      plateDone: 'La placa está vacía',
+      startNow: 'Iniciar',
+    },
+    loadedFirst: {
+      label: 'Cargado primero',
+      tooltip: 'Imprime primero los trabajos cuyo filamento ya está cargado. Si falta el material o el color, el trabajo espera y deja pasar al siguiente.',
+    },
   },
 
   // Statistics page

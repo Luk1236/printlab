@@ -2214,6 +2214,21 @@ export default {
       noEditItems: '您没有编辑队列项目的权限',
       noCancelItems: '您没有取消队列项目的权限',
     },
+    todo: {
+      title: '待办',
+      plate_clear: '清空打印板',
+      no_sd_card: '插入 SD 卡',
+      sensor: '传感器阻止：',
+      load_filament: '装入耗材：',
+      spool_short: '耗材不足：更换料盘或仍然开始',
+      start: '放行任务',
+      plateDone: '打印板已清空',
+      startNow: '开始',
+    },
+    loadedFirst: {
+      label: '已装耗材优先',
+      tooltip: '优先打印耗材已装好的任务。缺少材料或颜色时，该任务等待并让下一个先行。',
+    },
   },
 
   // Statistics page

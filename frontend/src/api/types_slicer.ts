@@ -213,6 +213,8 @@ export interface AppSettings {
   require_plate_clear: boolean;
   // Shortest job first scheduling
   queue_shortest_first: boolean;
+  /** Aufträge, deren Filament fehlt, lassen den nächsten vor. */
+  queue_loaded_filament_first?: boolean;
   // Welchen Drucker ein Any-model-Auftrag nimmt, wenn mehrere passen (#2915).
   model_dispatch_order: ModelDispatchOrder;
   // How many printers the queue may upload to at once (#2555). 1 restores the

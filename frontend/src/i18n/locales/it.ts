@@ -2214,6 +2214,21 @@ export default {
       noEditItems: 'Non hai il permesso di modificare elementi coda',
       noCancelItems: 'Non hai il permesso di annullare elementi coda',
     },
+    todo: {
+      title: 'Da fare',
+      plate_clear: 'Libera il piatto',
+      no_sd_card: 'Inserisci la scheda SD',
+      sensor: 'Sensore blocca:',
+      load_filament: 'Carica il filamento:',
+      spool_short: 'Filamento insufficiente: cambia la bobina o avvia comunque',
+      start: 'Avvia il lavoro in attesa',
+      plateDone: 'Il piatto è libero',
+      startNow: 'Avvia',
+    },
+    loadedFirst: {
+      label: 'Prima il caricato',
+      tooltip: 'Stampa prima i lavori il cui filamento è già caricato. Se manca il materiale o il colore, il lavoro attende e lascia passare il successivo.',
+    },
   },
 
   // Statistics page

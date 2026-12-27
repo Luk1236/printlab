@@ -2231,6 +2231,21 @@ export default {
       noEditItems: 'Du har inte behörighet att redigera köposter',
       noCancelItems: 'Du har inte behörighet att avbryta köposter',
     },
+    todo: {
+      title: 'Att göra',
+      plate_clear: 'Töm plattan',
+      no_sd_card: 'Sätt i SD-kortet',
+      sensor: 'Sensor spärrar:',
+      load_filament: 'Ladda filament:',
+      spool_short: 'För lite filament: byt spole eller starta ändå',
+      start: 'Släpp jobbet',
+      plateDone: 'Plattan är tom',
+      startNow: 'Starta',
+    },
+    loadedFirst: {
+      label: 'Laddat först',
+      tooltip: 'Skriv först ut jobb vars filament redan är laddat. Saknas material eller färg väntar jobbet och släpper fram nästa.',
+    },
   },
 
   // Statistics page

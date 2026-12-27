@@ -680,6 +680,16 @@ export interface ReorderProposal {
   reason: string;
 }
 
+/** Ein Eintrag der To-do-Liste der Warteschlange (GET /queue/todo). */
+export interface QueueTodoEntry {
+  kind: 'plate_clear' | 'no_sd_card' | 'sensor' | 'load_filament' | 'spool_short' | 'start';
+  printer_id: number | null;
+  printer_name: string | null;
+  detail: string | null;
+  filaments: { type: string; color: string }[];
+  jobs: { id: number; name: string }[];
+}
+
 export interface AutoRequeueConfig {
   enabled: boolean;
   max_retries: number;
@@ -1067,6 +1077,7 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
   saveTimelapseExportConfig: (update: Record<string, unknown>) =>
     request('/archives/timelapse-export/config', { method: 'PUT', body: JSON.stringify(update) }),
   // Automatische Umverteilung gescheiterter Aufträge.
+  getQueueTodo: () => request<QueueTodoEntry[]>('/queue/todo'),
   getAutoRequeue: () => request<AutoRequeueConfig>('/auto-requeue/config'),
   saveAutoRequeue: (update: Partial<AutoRequeueConfig>) =>
     request<AutoRequeueConfig>('/auto-requeue/config', { method: 'PUT', body: JSON.stringify(update) }),

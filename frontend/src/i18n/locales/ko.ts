@@ -2150,6 +2150,21 @@ export default {
       rowBadge: '이 프린터용으로 저장된 AMS 슬롯',
       rowTooltip: '이 아카이브에는 슬라이서가 선택한 정확한 AMS 슬롯이 이 항목의 대상 프린터용으로 저장되어 있습니다. 해당 프린터에서 재인쇄하면 유형과 색상으로 다시 맞추는 대신 그 트레이를 재사용할 수 있습니다.',
     },
+    todo: {
+      title: '할 일',
+      plate_clear: '플레이트 비우기',
+      no_sd_card: 'SD 카드 넣기',
+      sensor: '센서 차단:',
+      load_filament: '필라멘트 넣기:',
+      spool_short: '필라멘트 부족: 스풀을 바꾸거나 그대로 시작',
+      start: '작업 시작 승인',
+      plateDone: '플레이트 비움',
+      startNow: '시작',
+    },
+    loadedFirst: {
+      label: '장착된 것 먼저',
+      tooltip: '필라멘트가 이미 장착된 작업을 먼저 인쇄합니다. 재질이나 색상이 없으면 작업은 대기하고 다음 작업이 먼저 진행됩니다.',
+    },
   },
   stats: {
     title: '대시보드',

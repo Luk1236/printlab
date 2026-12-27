@@ -80,6 +80,8 @@ import { QueueItemFlags, QueuePriorityFilter } from '../components/QueuePriority
 import { QueueForecastPanel } from '../components/QueueForecastPanel';
 import QueueTimelineGantt from '../components/QueueTimelineGantt';
 import { EcommerceFulfillmentPanel } from '../components/EcommerceFulfillmentPanel';
+import { QueueLoadedFirstToggle } from '../components/QueueLoadedFirstToggle';
+import { QueueTodoList } from '../components/QueueTodoList';
 import { QueueMaterialPrecheckBanner } from '../components/QueueMaterialPrecheckBanner';
 import { QueueStaggerButton } from '../components/QueueStaggerButton';
 import { BulkEditModal } from '../components/QueueBulkEditModal';
@@ -2162,9 +2164,11 @@ export function QueuePage() {
             <span className="hidden sm:inline">{t('queue.sjf.label', 'SJF')}</span>
             <span className={`w-1.5 h-1.5 rounded-full ${settings?.queue_shortest_first ? 'bg-bambu-green' : 'bg-bambu-gray'}`} />
           </button>
+          <QueueLoadedFirstToggle enabled={settings?.queue_loaded_filament_first ?? false} />
         </div>
       )}
 
+      {activeTab === 'queue' && <QueueTodoList onStart={(id) => startMutation.mutate({ id })} startBusy={startMutation.isPending} />}
       {activeTab === 'queue' && <QueueMaterialPrecheckBanner />}
       {activeTab === 'queue' && <QueueForecastPanel items={queue ?? []} printers={printers ?? []} statuses={printerStatusMap} sjfEnabled={settings?.queue_shortest_first ?? false} />}
       {activeTab === 'queue' && <QueueTimelineGantt timeFormat={timeFormat} />}

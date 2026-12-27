@@ -2213,6 +2213,21 @@ export default {
       noEditItems: 'キューアイテムを編集する権限がありません',
       noCancelItems: 'キューアイテムをキャンセルする権限がありません',
     },
+    todo: {
+      title: 'やること',
+      plate_clear: 'プレートを空にする',
+      no_sd_card: 'SDカードを挿入する',
+      sensor: 'センサーによる停止:',
+      load_filament: 'フィラメントを装填:',
+      spool_short: 'フィラメント不足: スプールを交換するか、そのまま開始',
+      start: 'ジョブを開始許可する',
+      plateDone: 'プレートは空です',
+      startNow: '開始',
+    },
+    loadedFirst: {
+      label: '装填済みを優先',
+      tooltip: 'フィラメントが装填済みのジョブを先に印刷します。素材や色がない場合、そのジョブは待機し、次のジョブを先に進めます。',
+    },
   },
 
   // Statistics page

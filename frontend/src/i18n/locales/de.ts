@@ -2214,6 +2214,21 @@ export default {
       noEditItems: 'Sie haben keine Berechtigung, Warteschlangenelemente zu bearbeiten',
       noCancelItems: 'Sie haben keine Berechtigung, Warteschlangenelemente abzubrechen',
     },
+    todo: {
+      title: 'Zu tun',
+      plate_clear: 'Platte räumen',
+      no_sd_card: 'SD-Karte einsetzen',
+      sensor: 'Sensor sperrt:',
+      load_filament: 'Filament einlegen:',
+      spool_short: 'Rolle reicht nicht: Filament wechseln oder trotzdem starten',
+      start: 'Auftrag freigeben',
+      plateDone: 'Platte ist frei',
+      startNow: 'Starten',
+    },
+    loadedFirst: {
+      label: 'Eingelegtes zuerst',
+      tooltip: 'Aufträge zuerst drucken, deren Filament schon eingelegt ist. Fehlt Material oder Farbe, wartet der Auftrag und lässt den nächsten vor.',
+    },
   },
 
   // Statistics page

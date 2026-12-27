@@ -2214,6 +2214,21 @@ export default {
       noEditItems: '您沒有編輯佇列項目的權限',
       noCancelItems: '您沒有取消佇列項目的權限',
     },
+    todo: {
+      title: '待辦',
+      plate_clear: '清空列印板',
+      no_sd_card: '插入 SD 卡',
+      sensor: '感測器阻擋：',
+      load_filament: '裝入線材：',
+      spool_short: '線材不足：更換料盤或仍然開始',
+      start: '放行工作',
+      plateDone: '列印板已清空',
+      startNow: '開始',
+    },
+    loadedFirst: {
+      label: '已裝線材優先',
+      tooltip: '優先列印線材已裝好的工作。缺少材料或顏色時，該工作等待並讓下一個先行。',
+    },
   },
 
   // Statistics page

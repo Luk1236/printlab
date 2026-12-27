@@ -2214,6 +2214,21 @@ export default {
       noEditItems: 'Você não tem permissão para editar itens da fila',
       noCancelItems: 'Você não tem permissão para cancelar itens da fila',
     },
+    todo: {
+      title: 'A fazer',
+      plate_clear: 'Esvaziar a mesa',
+      no_sd_card: 'Inserir o cartão SD',
+      sensor: 'Sensor bloqueia:',
+      load_filament: 'Carregar filamento:',
+      spool_short: 'Filamento insuficiente: troque o carretel ou inicie mesmo assim',
+      start: 'Liberar o trabalho',
+      plateDone: 'A mesa está vazia',
+      startNow: 'Iniciar',
+    },
+    loadedFirst: {
+      label: 'Carregado primeiro',
+      tooltip: 'Imprime primeiro os trabalhos cujo filamento já está carregado. Se faltar material ou cor, o trabalho espera e deixa o próximo passar.',
+    },
   },
 
   // Statistics page

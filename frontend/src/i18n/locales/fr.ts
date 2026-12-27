@@ -2214,6 +2214,21 @@ export default {
       noEditItems: 'Pas d\'autorisation modification groupée',
       noCancelItems: 'Pas d\'autorisation annulation groupée',
     },
+    todo: {
+      title: 'À faire',
+      plate_clear: 'Vider le plateau',
+      no_sd_card: 'Insérer la carte SD',
+      sensor: 'Capteur bloquant :',
+      load_filament: 'Charger le filament :',
+      spool_short: 'Filament insuffisant : changer la bobine ou démarrer quand même',
+      start: 'Lancer la tâche',
+      plateDone: 'Le plateau est vide',
+      startNow: 'Démarrer',
+    },
+    loadedFirst: {
+      label: 'Chargé d\'abord',
+      tooltip: 'Imprime d\'abord les tâches dont le filament est déjà chargé. S\'il manque la matière ou la couleur, la tâche attend et laisse passer la suivante.',
+    },
   },
 
   // Statistics page

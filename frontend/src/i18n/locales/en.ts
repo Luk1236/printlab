@@ -2231,6 +2231,21 @@ export default {
       noEditItems: 'You do not have permission to edit queue items',
       noCancelItems: 'You do not have permission to cancel queue items',
     },
+    todo: {
+      title: 'To do',
+      plate_clear: 'Clear the plate',
+      no_sd_card: 'Insert the SD card',
+      sensor: 'Sensor blocks:',
+      load_filament: 'Load filament:',
+      spool_short: 'Not enough filament: change the spool or start anyway',
+      start: 'Release the job',
+      plateDone: 'Plate is clear',
+      startNow: 'Start',
+    },
+    loadedFirst: {
+      label: 'Loaded first',
+      tooltip: 'Print jobs whose filament is already loaded first. If material or color is missing, the job waits and lets the next one go ahead.',
+    },
   },
 
   // Statistics page
