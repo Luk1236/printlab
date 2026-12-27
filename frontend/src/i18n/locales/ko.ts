@@ -2297,7 +2297,7 @@ export default {
     },
     allUsers: '모든 사용자',
     noUser: '사용자 없음 (시스템)',
-    filterByUser: '사용자별 필터'
+    filterByUser: '사용자별 필터',
     waste: {
       title: '색상 교체 폐기량',
       empty: '이 기간에는 다색 출력이 아직 없습니다.',
