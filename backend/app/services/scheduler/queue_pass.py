@@ -26,6 +26,7 @@ from sqlalchemy.orm import selectinload
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.services import energy_tariff
+from backend.app.services.scheduler.loaded_first import hold_for_missing_filament
 from backend.app.services.scheduler.reservations import release_orphaned_reservations
 from backend.app.services.scheduler.selection import SelectionMixin
 
@@ -47,6 +48,8 @@ class QueuePass(SelectionMixin):
 
     def __init__(self, scheduler: "PrintScheduler") -> None:
         self._s = scheduler
+        self.loaded_first = False
+        self.filament_lacking: set[int] = set()  # Drucker ohne das Filament des laufenden Auftrags
 
     async def run(self) -> bool:
         """Die Runde ausführen; True, wenn etwas abgesetzt wurde oder noch läuft."""
@@ -67,6 +70,8 @@ class QueuePass(SelectionMixin):
         """
         # Check if shortest-job-first scheduling is enabled
         self.sjf_enabled = await self._s._get_bool_setting(self.db, "queue_shortest_first")
+        # Aufträge, deren Filament fehlt, lassen den nächsten vor (loaded_first.py)
+        self.loaded_first = await self._s._get_bool_setting(self.db, "queue_loaded_filament_first")
 
         # Get all pending items in the one order the queue page shows them
         # in (#3200). The first eligible item takes a printer, so this order
@@ -436,6 +441,8 @@ class QueuePass(SelectionMixin):
                 f"Stromtarif/PV: {energy_win.get('reason', 'Warte auf günstiges Zeitfenster')}",
             )
             self.skip_reasons["energy_tariff_wait"] = self.skip_reasons.get("energy_tariff_wait", 0) + 1
+            return
+        if self.loaded_first and await hold_for_missing_filament(self, item):
             return
         if item.printer_id:
             await self._select_pinned(item)

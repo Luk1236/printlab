@@ -22,6 +22,8 @@ export interface NotificationProvider {
   on_printer_error: boolean;
   on_ai_failure_detection: boolean;
   on_filament_low: boolean;
+  /** Gewollte Pause in der Datei oder am Drucker, statt einer Fehlermeldung (#2986). */
+  on_print_paused?: boolean;
   on_maintenance_due: boolean;
   // AMS environmental alarms (regular AMS)
   on_ams_humidity_high: boolean;
@@ -92,6 +94,7 @@ export interface NotificationProviderCreate {
   on_printer_error?: boolean;
   on_ai_failure_detection?: boolean;
   on_filament_low?: boolean;
+  on_print_paused?: boolean;
   on_maintenance_due?: boolean;
   // AMS environmental alarms (regular AMS)
   on_ams_humidity_high?: boolean;
@@ -155,6 +158,7 @@ export interface NotificationProviderUpdate {
   on_printer_error?: boolean;
   on_ai_failure_detection?: boolean;
   on_filament_low?: boolean;
+  on_print_paused?: boolean;
   on_maintenance_due?: boolean;
   // AMS environmental alarms (regular AMS)
   on_ams_humidity_high?: boolean;

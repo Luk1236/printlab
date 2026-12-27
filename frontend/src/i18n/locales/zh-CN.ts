@@ -2162,6 +2162,8 @@ export default {
       batchUngroupFailed: '取消批次分组失败',
       resumedAfterFailure: '已恢复队列 — {{restored}} 个任务已恢复为待处理',
       resumeAfterFailureFailed: '恢复队列失败',
+      requeued: '已按原始设置重新加入队列',
+      requeueFailed: '无法重新加入此任务：文件已不存在或您无权将其加入队列',
     },
     resumeAfterFailure: {
       banner: '{{printer}} 因之前的打印失败而被阻塞 — 已跳过 {{count}} 个任务',
@@ -7457,6 +7459,9 @@ export default {
       saveSuccess: '通知偏好设置已保存。',
       saveError: '保存通知偏好设置失败。',
     },
+    printPausedLabel: '打印已暂停',
+    printPausedDescription: '打印文件中的暂停或暂停按钮使打印停止时（代替打印机错误）',
+    printPausedBadge: '已暂停',
   },
 
   // Rich Text Editor

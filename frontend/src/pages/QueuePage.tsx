@@ -1209,6 +1209,17 @@ export function QueuePage() {
     onError: () => showToast(t('queue.toast.cancelFailed'), 'error'),
   });
 
+  // „Erneut einreihen“ im Verlauf: Kopie mit allen Einstellungen, ohne Dialog (#4018).
+  const requeueMutation = useMutation({
+    mutationFn: (item: PrintQueueItem) => api.requeueItem(item.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['queue'] });
+      queryClient.invalidateQueries({ queryKey: ['batches'] });
+      showToast(t('queue.toast.requeued'));
+    },
+    onError: () => showToast(t('queue.toast.requeueFailed'), 'error'),
+  });
+
   const removeMutation = useMutation({
     mutationFn: (id: number) => api.removeFromQueue(id),
     onSuccess: (result) => {
@@ -2202,7 +2213,8 @@ export function QueuePage() {
           onSortByChange={setHistorySortBy}
           onSortAscToggle={() => setHistorySortAsc(!historySortAsc)}
           onRemove={(item) => setConfirmAction({ type: 'remove', item })}
-          onRequeue={setRequeueItem}
+          onRequeue={requeueMutation.mutate}
+          requeueBusy={requeueMutation.isPending}
           timeFormat={timeFormat}
           batchCollapsed={batchCollapsed}
           toggleBatchCollapsed={toggleBatchCollapsed}

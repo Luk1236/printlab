@@ -2162,6 +2162,8 @@ export default {
       batchUngroupFailed: 'Échec du dégroupement du lot',
       resumedAfterFailure: 'File reprise — {{restored}} tâche(s) restaurée(s) en attente',
       resumeAfterFailureFailed: 'Échec de la reprise de la file',
+      requeued: 'Remis en file avec ses réglages d\'origine',
+      requeueFailed: 'Cette tâche ne peut pas être remise en file : son fichier a disparu ou vous ne pouvez pas la mettre en file',
     },
     resumeAfterFailure: {
       banner: '{{printer}} est bloquée par un échec d\'impression précédent — {{count}} tâche(s) ignorée(s)',
@@ -7460,6 +7462,9 @@ export default {
       saveSuccess: 'Préférences de notification sauvegardées.',
       saveError: 'Impossible de sauvegarder les préférences de notification.',
     },
+    printPausedLabel: 'Impression en pause',
+    printPausedDescription: 'Quand une pause dans le fichier d\'impression ou le bouton Pause arrête l\'impression, au lieu d\'une erreur d\'imprimante',
+    printPausedBadge: 'En pause',
   },
 
   // Rich Text Editor

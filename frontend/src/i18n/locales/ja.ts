@@ -2161,6 +2161,8 @@ export default {
       batchUngroupFailed: 'バッチのグループ解除に失敗しました',
       resumedAfterFailure: 'キューを再開しました — {{restored}}件のジョブを保留状態に戻しました',
       resumeAfterFailureFailed: 'キューの再開に失敗しました',
+      requeued: '元の設定で再キューしました',
+      requeueFailed: 'このジョブは再キューできません。ファイルが削除されたか、キューに追加する権限がありません',
     },
     resumeAfterFailure: {
       banner: '{{printer}} は前回の印刷失敗によりブロックされています — {{count}}件のジョブをスキップしました',
@@ -7473,6 +7475,9 @@ export default {
       saveSuccess: '通知設定を保存しました。',
       saveError: '通知設定の保存に失敗しました。',
     },
+    printPausedLabel: '印刷一時停止',
+    printPausedDescription: '印刷ファイル内の一時停止または一時停止ボタンで印刷が止まったとき（プリンターエラーの代わりに）',
+    printPausedBadge: '停止中',
   },
 
   // Rich Text Editor

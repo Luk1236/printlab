@@ -2177,6 +2177,8 @@ export default {
       batchUngroupFailed: "Не вдалося розгрупувати партію",
       resumedAfterFailure: "Відновлено чергу — {{restored}} завдання відновлено до стану очікування",
       resumeAfterFailureFailed: "Не вдалося відновити чергу",
+      requeued: 'Знову додано до черги з початковими налаштуваннями',
+      requeueFailed: 'Це завдання не можна знову додати до черги: файл видалено або у вас немає прав',
     },
     resumeAfterFailure: {
       banner: "{{printer}} заблоковано через помилку попереднього друку — завдання {{count}} пропущено",
@@ -7514,6 +7516,9 @@ export default {
       saveSuccess: "Параметри сповіщень збережено.",
       saveError: "Не вдалося зберегти налаштування сповіщень.",
     },
+    printPausedLabel: 'Друк призупинено',
+    printPausedDescription: 'Коли друк зупиняє пауза у файлі друку або кнопка «Пауза», замість помилки принтера',
+    printPausedBadge: 'Призупинено',
   },
 
   // Rich Text Editor

@@ -1954,6 +1954,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ items }),
     }),
+  /** Auftrag aus dem Verlauf mit allen Einstellungen erneut einreihen (#4018). */
+  requeueItem: (id: number) =>
+    request<PrintQueueItem>(`/queue/${id}/requeue`, { method: 'POST' }),
   cancelQueueItem: (id: number) =>
     request<{ message: string }>(`/queue/${id}/cancel`, { method: 'POST' }),
   stopQueueItem: (id: number) =>

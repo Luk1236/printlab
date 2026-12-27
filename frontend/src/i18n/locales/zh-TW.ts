@@ -2162,6 +2162,8 @@ export default {
       batchUngroupFailed: '取消批次分組失敗',
       resumedAfterFailure: '已恢復佇列 — {{restored}} 個工作已恢復為待處理',
       resumeAfterFailureFailed: '恢復佇列失敗',
+      requeued: '已依原始設定重新加入佇列',
+      requeueFailed: '無法重新加入此工作：檔案已不存在或您無權將其加入佇列',
     },
     resumeAfterFailure: {
       banner: '{{printer}} 因先前的列印失敗而被阻擋 — 已跳過 {{count}} 個工作',
@@ -7457,6 +7459,9 @@ export default {
       saveSuccess: '通知偏好設定已儲存。',
       saveError: '儲存通知偏好設定失敗。',
     },
+    printPausedLabel: '列印已暫停',
+    printPausedDescription: '列印檔案中的暫停或暫停按鈕使列印停止時（取代印表機錯誤）',
+    printPausedBadge: '已暫停',
   },
 
   // Rich Text Editor

@@ -2162,6 +2162,8 @@ export default {
       batchUngroupFailed: 'Error al desagrupar el lote',
       resumedAfterFailure: 'Cola reanudada — {{restored}} trabajo(s) restaurado(s) a pendientes',
       resumeAfterFailureFailed: 'Error al reanudar la cola',
+      requeued: 'Vuelto a poner en cola con su configuración original',
+      requeueFailed: 'Este trabajo no se puede volver a poner en cola: falta su archivo o no puedes ponerlo en cola',
     },
     resumeAfterFailure: {
       banner: '{{printer}} está bloqueado por un fallo de impresión previo — {{count}} trabajo(s) omitido(s)',
@@ -7481,6 +7483,9 @@ export default {
       saveSuccess: 'Preferencias de notificación guardadas.',
       saveError: 'Error al guardar las preferencias de notificación.',
     },
+    printPausedLabel: 'Impresión en pausa',
+    printPausedDescription: 'Cuando una pausa en el archivo de impresión o el botón Pausa detiene la impresión, en lugar de un error de impresora',
+    printPausedBadge: 'En pausa',
   },
 
   // Rich Text Editor

@@ -2162,6 +2162,8 @@ export default {
       batchUngroupFailed: 'Stapel konnte nicht aufgelöst werden',
       resumedAfterFailure: 'Warteschlange fortgesetzt — {{restored}} Auftrag/Aufträge wieder eingereiht',
       resumeAfterFailureFailed: 'Warteschlange konnte nicht fortgesetzt werden',
+      requeued: 'Mit den ursprünglichen Einstellungen erneut eingereiht',
+      requeueFailed: 'Dieser Auftrag kann nicht erneut eingereiht werden: Die Datei fehlt oder du darfst sie nicht einreihen',
     },
     resumeAfterFailure: {
       banner: '{{printer}} ist durch einen vorherigen Druckfehler blockiert — {{count}} Auftrag/Aufträge übersprungen',
@@ -7473,6 +7475,9 @@ export default {
       saveSuccess: 'Benachrichtigungseinstellungen gespeichert.',
       saveError: 'Benachrichtigungseinstellungen konnten nicht gespeichert werden.',
     },
+    printPausedLabel: 'Druck pausiert',
+    printPausedDescription: 'Wenn eine Pause in der Druckdatei oder die Pause-Taste den Druck anhält, statt eines Druckerfehlers',
+    printPausedBadge: 'Pausiert',
   },
 
   // Rich Text Editor

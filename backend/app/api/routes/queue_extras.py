@@ -7,9 +7,11 @@ liest dessen ``/queue/{item_id}`` den Pfad ``/queue/todo`` als Auftragsnummer.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from pydantic import BaseModel
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,7 +21,7 @@ from backend.app.api.routes.print_queue import (
     _enrich_response,
     _trusted_item_estimated_cost,
 )
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import RequirePermissionIfAuthEnabled, require_ownership_permission
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.models.archive import PrintArchive
@@ -29,11 +31,36 @@ from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.user import User
 from backend.app.schemas.print_queue import PrintQueueItemResponse
 from backend.app.services.finance_budget import validate_print_budget
+from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.print_batch import add_queue_item_clone, load_progress
+from backend.app.services.print_scheduler import scheduler
 from backend.app.services.queue_position import next_queue_position
+from backend.app.services.queue_todo import collect_todo
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/queue", tags=["queue"])
+
+TODO_JOB_LIMIT = 100  # Aufträge, die eine Abfrage ansieht: jeder braucht einen Blick in seine Druckdatei
+
+
+class TodoJob(BaseModel):
+    id: int
+    name: str
+
+
+class TodoFilament(BaseModel):
+    type: str
+    color: str = ""
+
+
+class TodoEntry(BaseModel):
+    kind: str
+    printer_id: int | None
+    printer_name: str | None
+    detail: str | None = None
+    filaments: list[TodoFilament] = []
+    jobs: list[TodoJob]
+
 
 HISTORY_STATUSES = ("completed", "failed", "cancelled", "skipped", "aborted")
 
@@ -63,6 +90,37 @@ async def _still_owed_by_its_order(db: AsyncSession, item: PrintQueueItem) -> bo
         return False
     progress = await load_progress(db, batch)
     return any(plate.plate_id == item.plate_id and plate.remaining > 0 for plate in progress.plates)
+
+
+@router.get("/todo", response_model=list[TodoEntry])
+async def queue_todo(
+    db: AsyncSession = Depends(get_db),
+    auth_result: tuple[User | None, bool] = Depends(
+        require_ownership_permission(Permission.QUEUE_READ_ALL, Permission.QUEUE_READ_OWN)
+    ),
+):
+    """Was zu tun ist, damit die wartenden Aufträge starten: Platte räumen, Filament einlegen, freigeben …"""
+    user, can_read_all = auth_result
+    now = datetime.now(timezone.utc)
+    query = (
+        select(PrintQueueItem)
+        .where(PrintQueueItem.status == "pending")
+        .where(or_(PrintQueueItem.scheduled_time.is_(None), PrintQueueItem.scheduled_time <= now))
+        .options(selectinload(PrintQueueItem.variants))
+        .order_by(PrintQueueItem.priority.desc(), PrintQueueItem.position, PrintQueueItem.id)
+        .limit(TODO_JOB_LIMIT)
+    )
+    if user is not None and not can_read_all:
+        query = query.where(PrintQueueItem.created_by_id == user.id)
+    items = list((await db.execute(query)).scalars().all())
+    if not items:
+        return []
+    try:
+        sensor = await ha_sensor_manager.blocked_printers(db)
+    except Exception as e:  # wie im Planer: eine kaputte Abfrage ist keine Sperre
+        logger.warning("Home Assistant interlock check failed: %s", e)
+        sensor = {}
+    return await collect_todo(db, items, scheduler, sensor)
 
 
 @router.post("/{item_id}/requeue", response_model=PrintQueueItemResponse)

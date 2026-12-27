@@ -162,6 +162,9 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
             {provider.on_location_ha_sensor_alert && (
               <span className="px-2 py-0.5 bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-xs rounded">{t('notifications.locationHaSensorAlert')}</span>
             )}
+            {provider.on_print_paused && (
+              <span className="px-2 py-0.5 bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 text-xs rounded">{t('notifications.printPausedBadge')}</span>
+            )}
             {provider.on_filament_low && (
               <span className="px-2 py-0.5 bg-cyan-100 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-400 text-xs rounded">{t('notifications.lowFilament')}</span>
             )}
@@ -465,6 +468,17 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                   <Toggle
                     checked={provider.on_location_ha_sensor_alert ?? false}
                     onChange={(checked) => updateMutation.mutate({ on_location_ha_sensor_alert: checked })}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-white">{t('notifications.printPausedLabel')}</p>
+                    <p className="text-xs text-bambu-gray">{t('notifications.printPausedDescription')}</p>
+                  </div>
+                  <Toggle
+                    checked={provider.on_print_paused ?? false}
+                    onChange={(checked) => updateMutation.mutate({ on_print_paused: checked })}
                   />
                 </div>
 

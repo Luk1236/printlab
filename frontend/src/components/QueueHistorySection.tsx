@@ -34,6 +34,8 @@ export interface HistorySectionProps {
   onSortAscToggle: () => void;
   onRemove: (item: PrintQueueItem) => void;
   onRequeue: (item: PrintQueueItem) => void;
+  /** Eine Kopie wird gerade angelegt: ein Doppelklick reiht sonst zweimal ein. */
+  requeueBusy?: boolean;
   timeFormat: TimeFormat;
   batchCollapsed: Record<number, boolean>;
   toggleBatchCollapsed: (id: number) => void;
@@ -54,6 +56,7 @@ export function HistorySection({
   onSortAscToggle,
   onRemove,
   onRequeue,
+  requeueBusy = false,
   timeFormat,
   batchCollapsed,
   toggleBatchCollapsed,
@@ -131,6 +134,7 @@ export function HistorySection({
                 item={row.item}
                 onRemove={() => onRemove(row.item)}
                 onRequeue={() => onRequeue(row.item)}
+                requeueBusy={requeueBusy}
                 timeFormat={timeFormat}
                 hasPermission={hasPermission}
                 canModify={canModify}
@@ -212,6 +216,7 @@ export function HistorySection({
                       item={child}
                       onRemove={() => onRemove(child)}
                       onRequeue={() => onRequeue(child)}
+                      requeueBusy={requeueBusy}
                       timeFormat={timeFormat}
                       hasPermission={hasPermission}
                       canModify={canModify}

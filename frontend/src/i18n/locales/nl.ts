@@ -2178,6 +2178,8 @@ export default {
       batchUngroupFailed: 'Batchgroepering opheffen mislukt',
       resumedAfterFailure: 'Wachtrij hervat — {{restored}} taak/taken teruggezet naar in afwachting',
       resumeAfterFailureFailed: 'Wachtrij hervatten mislukt',
+      requeued: 'Opnieuw in de wachtrij gezet met de oorspronkelijke instellingen',
+      requeueFailed: 'Deze taak kan niet opnieuw in de wachtrij: het bestand is weg of je mag het niet in de wachtrij zetten',
     },
     resumeAfterFailure: {
       banner: '{{printer}} is geblokkeerd door een eerdere afdrukfout — {{count}} taak/taken overgeslagen',
@@ -7524,6 +7526,9 @@ export default {
       saveSuccess: 'Meldingsvoorkeuren opgeslagen.',
       saveError: 'Meldingsvoorkeuren opslaan mislukt.',
     },
+    printPausedLabel: 'Print gepauzeerd',
+    printPausedDescription: 'Wanneer een pauze in het printbestand of de Pauzeknop de print stopt, in plaats van een printerfout',
+    printPausedBadge: 'Gepauzeerd',
   },
 
   // Rich Text Editor

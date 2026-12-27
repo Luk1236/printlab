@@ -2162,6 +2162,8 @@ export default {
       batchUngroupFailed: 'Yığını gruptan çıkarma başarısız',
       resumedAfterFailure: 'Kuyruk devam ettirildi — {{restored}} iş bekleyene geri alındı',
       resumeAfterFailureFailed: 'Kuyruk devam ettirilemedi',
+      requeued: 'Orijinal ayarlarıyla yeniden kuyruğa alındı',
+      requeueFailed: 'Bu iş yeniden kuyruğa alınamıyor: dosyası yok veya kuyruğa alma izniniz yok',
     },
     resumeAfterFailure: {
       banner: '{{printer}} önceki bir baskı hatası nedeniyle engellendi — {{count}} iş atlandı',
@@ -7415,6 +7417,9 @@ export default {
       saveSuccess: 'Bildirim tercihleri kaydedildi.',
       saveError: 'Bildirim tercihleri kaydedilemedi.',
     },
+    printPausedLabel: 'Baskı duraklatıldı',
+    printPausedDescription: 'Baskı dosyasındaki bir duraklatma veya Duraklat düğmesi baskıyı durdurduğunda, yazıcı hatası yerine',
+    printPausedBadge: 'Duraklatıldı',
   },
 
   // Zengin Metin Düzenleyici

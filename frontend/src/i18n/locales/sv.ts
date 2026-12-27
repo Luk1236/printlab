@@ -2178,6 +2178,8 @@ export default {
       batchUngroupFailed: 'Kunde inte avgruppera batch',
       resumedAfterFailure: 'Återupptog kö — {{restored}} jobb återställda till väntande',
       resumeAfterFailureFailed: 'Kunde inte återuppta kö',
+      requeued: 'Köades igen med sina ursprungliga inställningar',
+      requeueFailed: 'Jobbet kan inte köas igen: filen finns inte längre eller du får inte köa den',
     },
     resumeAfterFailure: {
       banner: '{{printer}} är blockerad av ett tidigare utskriftsfel — {{count}} jobb hoppades över',
@@ -7555,6 +7557,9 @@ errors: {
       saveSuccess: 'Notisinställningar sparade.',
       saveError: 'Kunde inte spara notisinställningar.',
     },
+    printPausedLabel: 'Utskrift pausad',
+    printPausedDescription: 'När en paus i utskriftsfilen eller Paus-knappen stoppar utskriften, i stället för ett skrivarfel',
+    printPausedBadge: 'Pausad',
   },
 
   // Rich Text Editor

@@ -2162,6 +2162,8 @@ export default {
       batchUngroupFailed: 'Falha ao desagrupar o lote',
       resumedAfterFailure: 'Fila retomada — {{restored}} trabalho(s) restaurado(s) para pendente',
       resumeAfterFailureFailed: 'Falha ao retomar a fila',
+      requeued: 'Recolocado na fila com as configurações originais',
+      requeueFailed: 'Este trabalho não pode ser recolocado na fila: o arquivo não existe mais ou você não pode colocá-lo na fila',
     },
     resumeAfterFailure: {
       banner: '{{printer}} está bloqueada por uma falha de impressão anterior — {{count}} trabalho(s) ignorado(s)',
@@ -7459,6 +7461,9 @@ export default {
       saveSuccess: 'Preferências de notificação salvas.',
       saveError: 'Falha ao salvar preferências de notificação.',
     },
+    printPausedLabel: 'Impressão pausada',
+    printPausedDescription: 'Quando uma pausa no arquivo de impressão ou o botão Pausar interrompe a impressão, em vez de um erro da impressora',
+    printPausedBadge: 'Pausada',
   },
 
   // Rich Text Editor

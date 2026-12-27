@@ -2087,6 +2087,8 @@ export default {
       batchUngroupFailed: '배치 그룹 해제에 실패했습니다',
       resumedAfterFailure: '큐를 재개했습니다 — {{restored}}개 작업을 대기 상태로 복원했습니다',
       resumeAfterFailureFailed: '큐 재개에 실패했습니다',
+      requeued: '원래 설정으로 다시 대기열에 추가했습니다',
+      requeueFailed: '이 작업은 다시 대기열에 추가할 수 없습니다. 파일이 없거나 대기열에 추가할 권한이 없습니다',
     },
     resumeAfterFailure: {
       banner: '{{printer}}이(가) 이전 인쇄 실패로 인해 차단되었습니다 — {{count}}개 작업이 건너뛰어졌습니다',
@@ -7176,7 +7178,10 @@ export default {
       printJobStopsDesc: '인쇄 작업이 취소되거나 중지될 때 알림 받기.',
       saveSuccess: '알림 환경 설정이 저장되었습니다.',
       saveError: '알림 환경 설정 저장 실패.'
-    }
+    },
+    printPausedLabel: '인쇄 일시정지됨',
+    printPausedDescription: '인쇄 파일의 일시정지나 일시정지 버튼으로 인쇄가 멈췄을 때 (프린터 오류 대신)',
+    printPausedBadge: '일시정지됨',
   },
   richTextEditor: {
     bold: '굵게',

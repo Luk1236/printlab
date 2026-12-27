@@ -2162,6 +2162,8 @@ export default {
       batchUngroupFailed: 'Separazione del lotto non riuscita',
       resumedAfterFailure: 'Coda ripresa — {{restored}} processo/i ripristinato/i come in attesa',
       resumeAfterFailureFailed: 'Ripresa della coda non riuscita',
+      requeued: 'Rimesso in coda con le impostazioni originali',
+      requeueFailed: 'Questo lavoro non può essere rimesso in coda: il file non c\'è più o non puoi metterlo in coda',
     },
     resumeAfterFailure: {
       banner: '{{printer}} è bloccata da un errore di stampa precedente — {{count}} processo/i saltato/i',
@@ -7459,6 +7461,9 @@ export default {
       saveSuccess: 'Preferenze di notifica salvate.',
       saveError: 'Impossibile salvare le preferenze di notifica.',
     },
+    printPausedLabel: 'Stampa in pausa',
+    printPausedDescription: 'Quando una pausa nel file di stampa o il pulsante Pausa ferma la stampa, invece di un errore della stampante',
+    printPausedBadge: 'In pausa',
   },
 
   // Rich Text Editor

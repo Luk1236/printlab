@@ -2178,6 +2178,8 @@ export default {
       batchUngroupFailed: 'Failed to ungroup batch',
       resumedAfterFailure: 'Resumed queue — {{restored}} job(s) restored to pending',
       resumeAfterFailureFailed: 'Failed to resume queue',
+      requeued: 'Re-queued with its original settings',
+      requeueFailed: 'This job can\'t be re-queued: its file is gone or you may not queue it',
     },
     resumeAfterFailure: {
       banner: '{{printer}} is blocked by a previous-print failure — {{count}} job(s) skipped',
@@ -7524,6 +7526,9 @@ export default {
       saveSuccess: 'Notification preferences saved.',
       saveError: 'Failed to save notification preferences.',
     },
+    printPausedLabel: 'Print Paused',
+    printPausedDescription: 'When a pause in the print file or the Pause button stops the print, instead of a printer error',
+    printPausedBadge: 'Paused',
   },
 
   // Rich Text Editor
