@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
-## Unveröffentlicht
+## v2.12.0 (27.12.2026) — Ersatzrolle und Fehler vorab ignorieren
 
 - **Ersatzrolle festlegen** ([`spool_backup.py`](backend/app/services/spool_backup.py), [`SpoolBackupSection.tsx`](frontend/src/components/SpoolBackupSection.tsx)): Im Fenster „AMS Filament Backup“ lässt sich für jedes Fach wählen, welche Rolle übernimmt, wenn es während des Drucks leer wird. Den Wechsel macht der Drucker selbst, ohne Pause.
   - Das Material muss gleich sein, Farbe und Marke dürfen abweichen.
