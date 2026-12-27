@@ -2388,6 +2388,21 @@ export default {
     allUsers: 'Alle gebruikers',
     noUser: 'Geen gebruiker (systeem)',
     filterByUser: 'Filteren op gebruiker',
+    waste: {
+      title: 'Afval bij kleurwissels',
+      empty: 'Nog geen meerkleurige print in deze periode.',
+      loadFailed: 'De afvalcijfers konden niet worden geladen.',
+      measuring: 'Oudere prints worden nog gemeten, de cijfers lopen nog op.',
+      total: 'Afval',
+      cost: 'Kosten',
+      share: 'Aandeel van het verbruik',
+      perMonth: 'Afval per maand',
+      top: 'Prints met het meeste afval',
+      changes: 'Wissels',
+      worst: 'Duurste wissel',
+      orderHint: '“{{name}}”: met een betere kleurvolgorde per laag scheelt het ongeveer {{grams}}. Slice opnieuw voor de volgende print en laat de filamentvolgorde op “Automatisch”.',
+      copiesHint: 'Print meerdere stuks tegelijk: het afval per laag blijft gelijk en wordt over meer onderdelen verdeeld.',
+    },
   },
 
   // Maintenance page

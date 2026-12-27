@@ -2369,6 +2369,21 @@ export default {
     allUsers: 'Tous les utilisateurs',
     noUser: 'Aucun utilisateur (Système)',
     filterByUser: 'Filtrer par utilisateur',
+    waste: {
+      title: 'Déchets des changements de couleur',
+      empty: 'Aucune impression multicolore sur cette période.',
+      loadFailed: 'Impossible de charger le bilan des déchets.',
+      measuring: 'D’anciennes impressions sont encore en cours de mesure, les chiffres vont augmenter.',
+      total: 'Déchets',
+      cost: 'Coût',
+      share: 'Part du filament utilisé',
+      perMonth: 'Déchets par mois',
+      top: 'Impressions avec le plus de déchets',
+      changes: 'Changements',
+      worst: 'Changement le plus coûteux',
+      orderHint: '« {{name}} » : un meilleur ordre des couleurs par couche économiserait environ {{grams}}. Retranchez avant la prochaine impression et laissez l’ordre des filaments sur « Automatique ».',
+      copiesHint: 'Imprimez plusieurs exemplaires à la fois : les déchets par couche restent identiques et se répartissent sur plus de pièces.',
+    },
   },
 
   // Maintenance page

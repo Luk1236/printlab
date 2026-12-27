@@ -2370,6 +2370,21 @@ export default {
     allUsers: 'Alle Benutzer',
     noUser: 'Kein Benutzer (System)',
     filterByUser: 'Nach Benutzer filtern',
+    waste: {
+      title: 'Abfallbilanz Farbwechsel',
+      empty: 'Noch kein Mehrfarbdruck in diesem Zeitraum.',
+      loadFailed: 'Die Abfallbilanz konnte nicht geladen werden.',
+      measuring: 'Ältere Drucke werden noch nachgemessen, die Zahlen steigen noch.',
+      total: 'Abfall',
+      cost: 'Kosten',
+      share: 'Anteil am Verbrauch',
+      perMonth: 'Abfall je Monat',
+      top: 'Drucke mit dem meisten Abfall',
+      changes: 'Wechsel',
+      worst: 'Teuerster Wechsel',
+      orderHint: '„{{name}}“: Mit günstigerer Farbreihenfolge je Schicht wären es etwa {{grams}} weniger. Vor dem nächsten Druck neu slicen und die Filamentreihenfolge auf „Automatisch“ lassen.',
+      copiesHint: 'Mehrere Stück auf einmal drucken: Der Abfall je Schicht bleibt gleich und verteilt sich auf mehr Teile.',
+    },
   },
 
   // Maintenance page

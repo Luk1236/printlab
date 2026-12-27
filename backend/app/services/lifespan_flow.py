@@ -215,6 +215,9 @@ async def start_background_services() -> None:
     from backend.app.services import queue_due_watch
 
     rt.spawn_background_task(queue_due_watch.run(rt.async_session), name="queue-due-watch")
+    from backend.app.services import filament_waste
+
+    rt.spawn_background_task(filament_waste.run(rt.async_session), name="filament-waste")
     from backend.app.services import invoice_reminder
 
     rt.spawn_background_task(invoice_reminder.run(rt.async_session), name="invoice-reminder")

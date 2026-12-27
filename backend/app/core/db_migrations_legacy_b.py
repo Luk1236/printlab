@@ -1820,10 +1820,3 @@ async def run_migrations_part2(conn) -> None:
     # card can tell when something else re-configured the slot (#3216).
     # Nullable: existing rows have none and keep being shown as before.
     await _safe_execute(conn, "ALTER TABLE slot_preset_mappings ADD COLUMN tray_info_idx VARCHAR(32)")
-
-    # Migration: eigene Meldung für eine gewollte Pause (#2986). Bis 2.12 kam sie als Druckerfehler; wer
-    # Druckerfehler abonniert hat, bekommt sie deshalb weiter, nur richtig benannt.
-    await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_print_paused BOOLEAN")
-    await conn.execute(
-        text("UPDATE notification_providers SET on_print_paused = on_printer_error WHERE on_print_paused IS NULL")
-    )

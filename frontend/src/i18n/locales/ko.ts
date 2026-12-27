@@ -2298,6 +2298,21 @@ export default {
     allUsers: '모든 사용자',
     noUser: '사용자 없음 (시스템)',
     filterByUser: '사용자별 필터'
+    waste: {
+      title: '색상 교체 폐기량',
+      empty: '이 기간에는 다색 출력이 아직 없습니다.',
+      loadFailed: '폐기량을 불러오지 못했습니다.',
+      measuring: '이전 출력을 아직 측정 중이므로 수치가 더 늘어납니다.',
+      total: '폐기량',
+      cost: '비용',
+      share: '사용량 대비 비율',
+      perMonth: '월별 폐기량',
+      top: '폐기량이 가장 많은 출력',
+      changes: '교체 횟수',
+      worst: '가장 큰 교체',
+      orderHint: '“{{name}}”: 레이어별 색상 순서를 개선하면 약 {{grams}} 줄일 수 있습니다. 다음 출력 전에 다시 슬라이스하고 필라멘트 순서를 “자동”으로 두세요.',
+      copiesHint: '여러 개를 한 번에 출력하세요. 레이어당 폐기량은 그대로이고 더 많은 부품에 나뉩니다.',
+    },
   },
   maintenance: {
     title: '유지보수',

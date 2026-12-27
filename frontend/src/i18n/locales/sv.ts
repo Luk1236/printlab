@@ -2387,6 +2387,21 @@ export default {
     allUsers: 'Alla användare',
     noUser: 'Ingen användare (System)',
     filterByUser: 'Filtrera efter användare',
+    waste: {
+      title: 'Spill vid färgbyten',
+      empty: 'Ingen flerfärgsutskrift under perioden ännu.',
+      loadFailed: 'Spillsiffrorna kunde inte läsas in.',
+      measuring: 'Äldre utskrifter mäts fortfarande, siffrorna stiger än.',
+      total: 'Spill',
+      cost: 'Kostnad',
+      share: 'Andel av förbrukningen',
+      perMonth: 'Spill per månad',
+      top: 'Utskrifter med mest spill',
+      changes: 'Byten',
+      worst: 'Dyraste bytet',
+      orderHint: '”{{name}}”: bättre färgordning per lager skulle spara cirka {{grams}}. Slica om före nästa utskrift och låt filamentordningen stå på ”Auto”.',
+      copiesHint: 'Skriv ut flera exemplar samtidigt: spillet per lager är detsamma och fördelas på fler delar.',
+    },
   },
 
   // Maintenance page

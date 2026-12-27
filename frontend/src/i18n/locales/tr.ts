@@ -2371,6 +2371,21 @@ export default {
     allUsers: 'Tüm Kullanıcılar',
     noUser: 'Kullanıcı Yok (Sistem)',
     filterByUser: 'Kullanıcıya Göre Filtrele',
+    waste: {
+      title: 'Renk değişimi atığı',
+      empty: 'Bu dönemde henüz çok renkli baskı yok.',
+      loadFailed: 'Atık verileri yüklenemedi.',
+      measuring: 'Eski baskılar hâlâ ölçülüyor, rakamlar artacak.',
+      total: 'Atık',
+      cost: 'Maliyet',
+      share: 'Kullanılan filamentteki payı',
+      perMonth: 'Aylık atık',
+      top: 'En çok atık üreten baskılar',
+      changes: 'Değişim',
+      worst: 'En pahalı değişim',
+      orderHint: '“{{name}}”: katman başına daha iyi renk sırası yaklaşık {{grams}} kazandırır. Sonraki baskıdan önce yeniden dilimleyin ve filament sırasını “Otomatik” bırakın.',
+      copiesHint: 'Birden çok kopyayı aynı anda basın: katman başına atık aynı kalır ve daha fazla parçaya bölünür.',
+    },
   },
 
   // Bakım sayfası

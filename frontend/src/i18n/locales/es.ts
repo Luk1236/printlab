@@ -2371,6 +2371,21 @@ export default {
     allUsers: 'Todos los usuarios',
     noUser: 'Sin usuario (sistema)',
     filterByUser: 'Filtrar por usuario',
+    waste: {
+      title: 'Desperdicio por cambios de color',
+      empty: 'Aún no hay impresiones multicolor en este periodo.',
+      loadFailed: 'No se pudieron cargar los datos de desperdicio.',
+      measuring: 'Aún se están midiendo impresiones antiguas; las cifras seguirán subiendo.',
+      total: 'Desperdicio',
+      cost: 'Coste',
+      share: 'Parte del filamento usado',
+      perMonth: 'Desperdicio por mes',
+      top: 'Impresiones con más desperdicio',
+      changes: 'Cambios',
+      worst: 'Cambio más caro',
+      orderHint: '«{{name}}»: con un mejor orden de colores por capa se ahorrarían unos {{grams}}. Vuelve a laminar antes de la próxima impresión y deja el orden de filamentos en «Automático».',
+      copiesHint: 'Imprime varias copias a la vez: el desperdicio por capa es el mismo y se reparte entre más piezas.',
+    },
   },
 
   // Maintenance page

@@ -2369,6 +2369,21 @@ export default {
     allUsers: 'Tutti gli utenti',
     noUser: 'Nessun utente (Sistema)',
     filterByUser: 'Filtra per utente',
+    waste: {
+      title: 'Scarto dei cambi colore',
+      empty: 'Nessuna stampa multicolore in questo periodo.',
+      loadFailed: 'Impossibile caricare i dati sullo scarto.',
+      measuring: 'Le stampe più vecchie sono ancora in misurazione, i valori aumenteranno.',
+      total: 'Scarto',
+      cost: 'Costo',
+      share: 'Quota del filamento usato',
+      perMonth: 'Scarto al mese',
+      top: 'Stampe con più scarto',
+      changes: 'Cambi',
+      worst: 'Cambio più costoso',
+      orderHint: '«{{name}}»: con un ordine dei colori migliore per strato si risparmierebbero circa {{grams}}. Riesegui lo slicing prima della prossima stampa e lascia l’ordine dei filamenti su «Automatico».',
+      copiesHint: 'Stampa più copie insieme: lo scarto per strato resta uguale e si divide su più pezzi.',
+    },
   },
 
   // Maintenance page

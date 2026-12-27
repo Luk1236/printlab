@@ -2388,6 +2388,21 @@ export default {
     allUsers: 'All Users',
     noUser: 'No User (System)',
     filterByUser: 'Filter by User',
+    waste: {
+      title: 'Colour-change waste',
+      empty: 'No multi-colour print in this period yet.',
+      loadFailed: 'The waste figures could not be loaded.',
+      measuring: 'Older prints are still being measured, so the figures will still rise.',
+      total: 'Waste',
+      cost: 'Cost',
+      share: 'Share of filament used',
+      perMonth: 'Waste per month',
+      top: 'Prints with the most waste',
+      changes: 'Changes',
+      worst: 'Costliest change',
+      orderHint: '“{{name}}”: a better colour order per layer would save about {{grams}}. Slice again before the next print and leave the filament order on “Auto”.',
+      copiesHint: 'Print several copies at once: the waste per layer stays the same and is spread over more parts.',
+    },
   },
 
   // Maintenance page

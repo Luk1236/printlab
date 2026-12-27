@@ -2369,6 +2369,21 @@ export default {
     allUsers: '全ユーザー',
     noUser: 'ユーザーなし（システム）',
     filterByUser: 'ユーザーでフィルター',
+    waste: {
+      title: '色替えの廃棄量',
+      empty: 'この期間に多色プリントはまだありません。',
+      loadFailed: '廃棄量を読み込めませんでした。',
+      measuring: '過去のプリントを計測中のため、数値はまだ増えます。',
+      total: '廃棄量',
+      cost: '費用',
+      share: '使用量に占める割合',
+      perMonth: '月ごとの廃棄量',
+      top: '廃棄量の多いプリント',
+      changes: '切替回数',
+      worst: '最も多い切替',
+      orderHint: '「{{name}}」：層ごとの色順を最適化すると約{{grams}}減らせます。次の印刷前に再スライスし、フィラメント順を「自動」にしてください。',
+      copiesHint: '複数個を同時に印刷すると、層ごとの廃棄量は同じまま、より多くの部品に分散されます。',
+    },
   },
 
   // Maintenance page

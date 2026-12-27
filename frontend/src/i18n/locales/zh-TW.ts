@@ -2369,6 +2369,21 @@ export default {
     allUsers: '所有使用者',
     noUser: '無使用者（系統）',
     filterByUser: '按使用者篩選',
+    waste: {
+      title: '換色廢料',
+      empty: '此期間尚無多色列印。',
+      loadFailed: '無法載入廢料資料。',
+      measuring: '仍在測量較早的列印，數值還會增加。',
+      total: '廢料',
+      cost: '成本',
+      share: '占用量比例',
+      perMonth: '每月廢料',
+      top: '廢料最多的列印',
+      changes: '換色次數',
+      worst: '最費料的換色',
+      orderHint: '「{{name}}」：最佳化每層顏色順序可減少約 {{grams}}。下次列印前請重新切片，並將線材順序保持為「自動」。',
+      copiesHint: '一次列印多件：每層廢料不變，由更多零件分攤。',
+    },
   },
 
   // Maintenance page

@@ -2369,6 +2369,21 @@ export default {
     allUsers: 'Todos os Usuários',
     noUser: 'Sem Usuário (Sistema)',
     filterByUser: 'Filtrar por Usuário',
+    waste: {
+      title: 'Desperdício das trocas de cor',
+      empty: 'Ainda não há impressão multicolorida neste período.',
+      loadFailed: 'Não foi possível carregar os dados de desperdício.',
+      measuring: 'Impressões antigas ainda estão sendo medidas; os números ainda vão subir.',
+      total: 'Desperdício',
+      cost: 'Custo',
+      share: 'Parcela do filamento usado',
+      perMonth: 'Desperdício por mês',
+      top: 'Impressões com mais desperdício',
+      changes: 'Trocas',
+      worst: 'Troca mais cara',
+      orderHint: '“{{name}}”: uma ordem de cores melhor por camada economizaria cerca de {{grams}}. Fatie de novo antes da próxima impressão e deixe a ordem dos filamentos em “Automático”.',
+      copiesHint: 'Imprima várias cópias de uma vez: o desperdício por camada é o mesmo e se divide entre mais peças.',
+    },
   },
 
   // Maintenance page

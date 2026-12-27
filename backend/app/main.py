@@ -80,6 +80,7 @@ from backend.app.api.routes import (
     user_notifications,
     users,
     virtual_printers,
+    waste_stats,
     webauthn,
     webhook,
     websocket,
@@ -1997,6 +1998,7 @@ app.include_router(users.router, prefix=app_settings.api_prefix)
 app.include_router(groups.router, prefix=app_settings.api_prefix)
 app.include_router(printers.router, prefix=app_settings.api_prefix)
 app.include_router(printer_wled_route.router, prefix=app_settings.api_prefix)
+app.include_router(waste_stats.router, prefix=app_settings.api_prefix)  # vor archives: /archives/{id}
 app.include_router(archives.router, prefix=app_settings.api_prefix)
 app.include_router(filaments.router, prefix=app_settings.api_prefix)
 app.include_router(finance.router, prefix=app_settings.api_prefix)

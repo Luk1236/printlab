@@ -680,6 +680,28 @@ export interface ReorderProposal {
   reason: string;
 }
 
+/** Spülabfall der Mehrfarbdrucke (GET /archives/stats/waste). */
+export interface WasteBalance {
+  total_grams: number;
+  total_cost: number;
+  share_percent: number;
+  prints: number;
+  measuring: boolean;
+  months: { month: string; grams: number; cost: number; prints: number }[];
+  top: {
+    archive_id: number;
+    name: string;
+    date: string;
+    changes: number;
+    grams: number;
+    cost: number;
+    share_percent: number | null;
+    order_saving_grams: number;
+    worst_change: string | null;
+    worst_change_grams: number;
+  }[];
+}
+
 /** Ein Eintrag der To-do-Liste der Warteschlange (GET /queue/todo). */
 export interface QueueTodoEntry {
   kind: 'plate_clear' | 'no_sd_card' | 'sensor' | 'load_filament' | 'spool_short' | 'start';
@@ -1077,6 +1099,14 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
   saveTimelapseExportConfig: (update: Record<string, unknown>) =>
     request('/archives/timelapse-export/config', { method: 'PUT', body: JSON.stringify(update) }),
   // Automatische Umverteilung gescheiterter Aufträge.
+  getWasteBalance: (options: { dateFrom?: string; dateTo?: string; createdById?: number }) => {
+    const params = new URLSearchParams();
+    if (options.dateFrom) params.set('date_from', options.dateFrom);
+    if (options.dateTo) params.set('date_to', options.dateTo);
+    if (options.createdById !== undefined) params.set('created_by_id', String(options.createdById));
+    const qs = params.toString();
+    return request<WasteBalance>(`/archives/stats/waste${qs ? `?${qs}` : ''}`);
+  },
   getQueueTodo: () => request<QueueTodoEntry[]>('/queue/todo'),
   getAutoRequeue: () => request<AutoRequeueConfig>('/auto-requeue/config'),
   saveAutoRequeue: (update: Partial<AutoRequeueConfig>) =>
