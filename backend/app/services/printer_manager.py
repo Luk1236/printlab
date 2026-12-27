@@ -1563,6 +1563,9 @@ def printer_state_to_dict(
             k: v for k, v in temperatures.items() if k not in ("chamber", "chamber_target", "chamber_heating")
         }
 
+    from backend.app.services.fault_auto_ignore import fault_auto_ignore
+
+    auto_ignored = fault_auto_ignore.suppressed(printer_id, state)
     result = {
         "connected": state.connected,
         "state": state.state,
@@ -1587,6 +1590,7 @@ def printer_state_to_dict(
                 # watching the stream should not have to poll REST to find out
                 # what a fault means.
                 "description": e.description,
+                "auto_ignored": (e.full_code or "").upper() in auto_ignored,
             }
             for e in (state.hms_errors or [])
         ],

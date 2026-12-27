@@ -33,6 +33,7 @@ describe('AmsBackupModal', () => {
     const { container } = render(
       <AmsBackupModal
         isOpen={false}
+        printerId={1}
         state={true}
         amsUnits={makeAmsUnits()}
         amsExtruderMap={undefined}
@@ -50,6 +51,7 @@ describe('AmsBackupModal', () => {
     render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={true}
         amsUnits={makeAmsUnits()}
         amsExtruderMap={undefined}
@@ -72,6 +74,7 @@ describe('AmsBackupModal', () => {
     render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={true}
         amsUnits={makeAmsUnits()}
         amsExtruderMap={undefined}
@@ -91,6 +94,7 @@ describe('AmsBackupModal', () => {
     const { rerender } = render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={true}
         amsUnits={makeAmsUnits()}
         amsExtruderMap={undefined}
@@ -104,6 +108,7 @@ describe('AmsBackupModal', () => {
     rerender(
       <AmsBackupModal
         isOpen={false}
+        printerId={1}
         state={true}
         amsUnits={makeAmsUnits()}
         amsExtruderMap={undefined}
@@ -123,6 +128,7 @@ describe('AmsBackupModal', () => {
     render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={true}
         amsUnits={makeAmsUnits()}
         amsExtruderMap={undefined}
@@ -144,6 +150,7 @@ describe('AmsBackupModal', () => {
     render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={null}
         amsUnits={[]}
         amsExtruderMap={undefined}
@@ -163,6 +170,7 @@ describe('AmsBackupModal', () => {
     render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={true}
         amsUnits={makeAmsUnits()}
         amsExtruderMap={undefined}
@@ -181,6 +189,7 @@ describe('AmsBackupModal', () => {
     render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={true}
         // Just one slot, can't form any pair.
         amsUnits={[
@@ -201,6 +210,7 @@ describe('AmsBackupModal', () => {
     render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={true}
         amsUnits={[
           { id: 0, tray: [{ id: 0, tray_type: 'PLA', tray_sub_brands: 'PLA Basic', tray_color: '#000', tray_info_idx: 'GFA00' }] },
@@ -230,6 +240,7 @@ describe('AmsBackupModal', () => {
     render(
       <AmsBackupModal
         isOpen
+        printerId={1}
         state={true}
         amsUnits={makeAmsUnits()}
         amsExtruderMap={{ '0': 0, '1': 0 }}

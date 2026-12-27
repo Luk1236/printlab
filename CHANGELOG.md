@@ -3,6 +3,18 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
+## v2.12.0 (27.12.2026) — Ersatzrolle und Fehler vorab ignorieren
+
+- **Ersatzrolle festlegen** ([`spool_backup.py`](backend/app/services/spool_backup.py), [`SpoolBackupSection.tsx`](frontend/src/components/SpoolBackupSection.tsx)): Im Fenster „AMS Filament Backup“ lässt sich für jedes Fach wählen, welche Rolle übernimmt, wenn es während des Drucks leer wird. Den Wechsel macht der Drucker selbst, ohne Pause.
+  - Das Material muss gleich sein, Farbe und Marke dürfen abweichen.
+  - Erlaubt die Drucker-Firmware eine freie Wahl, trägt PrintLab die Ersatzrolle dort ein. Sonst übernimmt das Ersatzfach die Angaben der ersten Rolle, bis die Ersatzrolle aufgehoben wird. Rollen mit Bambu-Chip gehen auf diesem zweiten Weg nicht.
+  - Der Rest der Ersatzrolle zählt mit, wenn PrintLab vor dem Druck prüft, ob das Filament reicht.
+- **Fehler vorab ignorieren** ([`fault_auto_ignore.py`](backend/app/services/fault_auto_ignore.py), [`FaultAutoIgnoreCard.tsx`](frontend/src/components/FaultAutoIgnoreCard.tsx)): Unter Einstellungen → Fehlererkennung lässt sich je Drucker einschalten, bei welchen Fehlern PrintLab ohne Nachfrage weiterdruckt: falsche Platte, Plattenmarkierung, keine Platte erkannt, Kamera, erste Schicht, Spaghetti. Ab Werk ist alles aus.
+  - Höchstens dreimal je Fehler und Druck, danach erscheint das Fehlerfenster wie gewohnt. Die letzten ignorierten Fehler stehen darunter.
+  - Fehler an Heizung, Motoren, Tür oder Düse und Gegenstände auf dem Druckbett sind ausgenommen.
+- **Verzogene Ecke an runden und sechseckigen Teilen** ([`model_maker.py`](backend/app/services/model_maker.py)): Auf ARM-Windows mit x64-Python waren Zylinder, Kegel und Sechskante aus der Modell-Werkstatt verformt. **Dort erzeugte Teile bitte neu erzeugen.**
+- Ersatzrolle und vorab ignorierte Fehler sind mit Tests und einem nachgestellten Drucker geprüft, nicht an einem echten P2S.
+
 ## v2.11.1 (25.12.2026) — Richtige Druckplatte beim Slicen
 
 - **Falsche Druckplatte beim Slicen** ([`slicer_cli.py`](backend/app/services/slicer_cli.py)): „Smooth PEI Plate“ und „Cool Plate SuperTack“ kamen beim Slicer als „Cool Plate“ an. PETG brach mit „Filaments are not compatible with the plate type“ ab, PLA wurde ohne Hinweis mit zu kaltem Bett geslict. **Damit geslicte Dateien bitte neu slicen.**

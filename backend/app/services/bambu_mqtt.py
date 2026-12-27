@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 
+from backend.app.services import ams_refill
 from backend.app.services.bambu_hms_dispatch import dispatch_hms_action
 from backend.app.services.hms_actions import get_actions_for_error_code
 from backend.app.services.hms_errors import alert_level_from_print_error, describe_fault
@@ -1257,6 +1258,8 @@ class BambuMQTTClient(
                     )
                     self.state.ams_filament_backup = new_backup
                     self._xcam_hold_start.pop("print_option_auto_switch_filament", None)
+
+            ams_refill.note_report(self.state, print_data)
 
             # Detect dual-nozzle BEFORE processing AMS data (tray_now disambiguation needs it)
             # device.extruder.info with >= 2 entries only exists on dual-nozzle printers (H2D, H2D Pro)

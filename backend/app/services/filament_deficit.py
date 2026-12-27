@@ -587,7 +587,11 @@ async def build_slot_materials(db: AsyncSession, printer_id: int) -> list[SlotMa
     """
     spoolman_mode = await spoolman_owns_assignments(db)
     assignments = await _load_slot_assignments(db, printer_id, spoolman_mode)
-    return await _build_materials(db, printer_id, assignments, spoolman_mode)
+    materials = await _build_materials(db, printer_id, assignments, spoolman_mode)
+    # Eine von Hand festgelegte Ersatzrolle übernimmt beim Leerwerden, ihr Rest zählt also mit.
+    from backend.app.services.spool_backup import pool_linked_slots
+
+    return pool_linked_slots(printer_id, materials)
 
 
 async def compute_deficit_for_queue_item(

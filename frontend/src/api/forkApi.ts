@@ -61,6 +61,40 @@ export interface CrashReport {
 }
 
 /** Woraus sich ein Auftrag für eine andere Druckplatte neu slicen lässt (services/plate_type.py). */
+export interface SpoolSlotRef {
+  ams_id: number;
+  tray_id: number;
+}
+
+export interface SpoolBackupSlot extends SpoolSlotRef {
+  material: string;
+  preset: string | null;
+  name: string;
+  color: string | null;
+  has_chip: boolean;
+}
+
+export interface SpoolBackupLink {
+  primary: SpoolSlotRef;
+  backup: SpoolSlotRef;
+  /** `printer`: der Drucker verwaltet sie selbst. `matched`: PrintLab hat die Fachdaten angeglichen. */
+  kind: 'printer' | 'matched';
+  active: boolean;
+  /** Angaben des Ersatzfachs vor dem Angleichen. */
+  original?: { name: string; color: string | null };
+}
+
+export interface SpoolBackupOverview {
+  free_choice: boolean;
+  links: SpoolBackupLink[];
+  slots: SpoolBackupSlot[];
+}
+
+export interface FaultAutoIgnoreStatus {
+  groups: { key: string; enabled: boolean; risky: boolean }[];
+  history: { at: string; code: string; description: string | null }[];
+}
+
 export interface PlateReslice {
   name: string | null;
   sliced_for: string | null;
@@ -1115,6 +1149,25 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
     request<{ loaded_bed_type: string | null }>(`/printers/${printerId}/loaded-plate`, {
       method: 'PUT',
       body: JSON.stringify({ bed_type: bedType }),
+    }),
+  getSpoolBackup: (printerId: number) => request<SpoolBackupOverview>(`/printers/${printerId}/spool-backup`),
+  setSpoolBackup: (printerId: number, primary: SpoolSlotRef, backup: SpoolSlotRef) => {
+    const ref = ({ ams_id, tray_id }: SpoolSlotRef) => ({ ams_id, tray_id });
+    return request<SpoolBackupOverview>(`/printers/${printerId}/spool-backup`, {
+      method: 'PUT',
+      body: JSON.stringify({ primary: ref(primary), backup: ref(backup) }),
+    });
+  },
+  removeSpoolBackup: (printerId: number, backup: SpoolSlotRef) =>
+    request<SpoolBackupOverview>(`/printers/${printerId}/spool-backup/${backup.ams_id}/${backup.tray_id}`, {
+      method: 'DELETE',
+    }),
+  getFaultAutoIgnore: (printerId: number) =>
+    request<FaultAutoIgnoreStatus>(`/printers/${printerId}/fault-auto-ignore`),
+  setFaultAutoIgnore: (printerId: number, groups: string[]) =>
+    request<FaultAutoIgnoreStatus>(`/printers/${printerId}/fault-auto-ignore`, {
+      method: 'PUT',
+      body: JSON.stringify({ groups }),
     }),
   getPrintSteps: (printerId: number) => request<PrintStepHistory>(`/printers/${printerId}/steps`),
   getFaultTexts: (printerId: number, lang: string, codes: string[]) =>

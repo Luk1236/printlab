@@ -107,6 +107,7 @@ from backend.app.schemas.printer import (
     hms_error_responses,
 )
 from backend.app.services import drying_preflight, print_steps
+from backend.app.services.fault_auto_ignore import fault_auto_ignore
 from backend.app.services.printer_diagnostic import run_connection_diagnostic
 from backend.app.services.printer_manager import (
     display_temperatures,
@@ -562,7 +563,7 @@ async def get_printer_status(
     if state.state in ("RUNNING", "PAUSE") and state.gcode_file:
         cover_url = f"/api/v1/printers/{printer_id}/cover"
 
-    hms_errors = hms_error_responses(state.hms_errors)
+    hms_errors = hms_error_responses(state.hms_errors, fault_auto_ignore.suppressed(printer_id, state))
 
     # Parse AMS data from raw_data
     ams_units = []

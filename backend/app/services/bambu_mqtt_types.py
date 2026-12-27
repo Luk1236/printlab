@@ -209,6 +209,11 @@ class PrinterState:
     firmware_version: str | None = None
     developer_mode: bool | None = None
     ams_filament_backup: bool | None = None
+    # Ersatzrollen am Drucker (services/ams_refill.py): von Hand änderbar, Ketten, bestätigte Gruppen, Antworten.
+    refill_manual: bool = False
+    refill_chains: list = field(default_factory=list)
+    refill_groups: list | None = None
+    refill_replies: dict = field(default_factory=dict)
 
 
 STAGE_NAMES = {

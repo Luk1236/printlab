@@ -1247,6 +1247,30 @@ export default {
       stateOff: 'Devre dışı',
       stateUnknown: 'Bu yazıcıda desteklenmiyor',
     },
+    spoolBackup: {
+      title: 'Yedek makara belirle',
+      hintFree: 'Baskı sırasında bir slot biterse yazıcı yedek makarayla devam eder. Malzeme aynı olmalıdır, renk farklı olabilir.',
+      hintMatched: 'Yazıcınız yalnızca aynı profil ve renkteki slotlar arasında geçiş yapar. Bu yüzden PrintLab, siz geri alana kadar yedek slota ilk makaranın bilgilerini yazar. Yedek makaranın rengi farklıysa baskının rengi de değişir.',
+      noCandidates: 'Aynı malzemeyi içeren iki slot yok.',
+      choose: '{{slot}} için yedek makara',
+      none: 'Yedek makara yok',
+      chipOption: '{{slot}} (Bambu çipi, değiştirilemez)',
+      automatic: '{{slots}} zaten otomatik devralıyor.',
+      inactive: 'Şu anda etkin değil: slot bilgileri değişti, bir slot boş veya yedekleme kapalı.',
+      saved: 'Yedek makara belirlendi',
+      removed: 'Yedek makara kaldırıldı',
+      errors: {
+        offline: 'Yazıcı bağlı değil.',
+        noAnswer: 'Yazıcı yanıt vermedi. Lütfen tekrar deneyin.',
+        rejected: 'Yazıcı yedek makarayı reddetti.',
+        slotEmpty: 'İki slottan biri boş.',
+        material: 'Her iki makara da aynı malzemeden olmalı.',
+        extruder: 'Her iki slot da aynı nozülü beslemeli.',
+        chip: 'Bambu çipli makaralarda bilgileri çip belirler. Bu slot değiştirilemez.',
+        inUse: 'Bu slottan şu anda baskı yapılıyor. Baskıdan sonra değiştirin.',
+        noProfile: 'İlk slotta filament profili ayarlı değil.',
+      },
+    },
     activeJobSlot: {
       title: 'Bu slot, aktif baskıdaki {{n}} numaralı filament',
       ariaLabel: 'Aktif baskı slotu {{n}}',
@@ -8277,6 +8301,38 @@ export default {
     firmwareSpaghetti: 'Yazıcının spagetti algılaması',
     firmwareFirstLayer: 'Yazıcının ilk katman denetimi',
     firmwareHint: 'Yazıcının kendisinde çalışır ve orada ayarlanır.',
+  },
+  faultAutoIgnore: {
+    title: 'Hataları önceden yok say',
+    subtitle: 'Burada açık olan hatalarda PrintLab sormadan baskıya devam eder, baskı başına her hata için en fazla üç kez. Sonra hata penceresi her zamanki gibi açılır.',
+    never: 'Isıtma, motor, kapı veya nozül hataları ile tabladaki nesneler önceden yok sayılamaz. Aynı anda başka ciddi bir hata varsa PrintLab yine sorar.',
+    history: 'Son yok sayılanlar',
+    groups: {
+      plate_type: {
+        label: 'Yanlış baskı plakası',
+        hint: 'Takılı plaka baskı dosyasına uymuyor. Yapışma ve tabla sıcaklığı farklı olabilir.',
+      },
+      plate_marker: {
+        label: 'Plaka işareti algılanmadı',
+        hint: 'Örneğin Bambu işareti olmayan plakalarda veya zayıf ışıkta.',
+      },
+      plate_missing: {
+        label: 'Baskı plakası algılanmadı',
+        hint: 'Dikkat: Plaka gerçekten yoksa doğrudan ısıtmalı tablaya basılır.',
+      },
+      camera: {
+        label: 'Kamera kapalı, kirli veya arızalı',
+        hint: 'Baskı sürer, ancak yazıcının kamera kontrolleri çalışmayabilir.',
+      },
+      first_layer: {
+        label: 'İlk katman kusurları',
+        hint: 'Dikkat: Kötü yapışan bir baskı sürer ve yerinden çıkabilir.',
+      },
+      spaghetti: {
+        label: 'Spagetti veya kaymış baskı',
+        hint: 'Dikkat: Gerçekten başarısız bir baskı sürer ve nozülü tıkayabilir.',
+      },
+    },
   },
   failureDetection: {
     title: 'AI Başarısızlık Algılama',

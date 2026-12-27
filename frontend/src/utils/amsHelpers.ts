@@ -732,7 +732,7 @@ export interface BackupGroup {
  * `_normalize_color_for_id`. Strips the leading `#`, uppercases, and drops
  * the alpha channel when 8 chars long so `1A1A1AFF` matches `1A1A1A`.
  */
-function normalizeColorForId(raw: string | null | undefined): string {
+export function normalizeColorForId(raw: string | null | undefined): string {
   let s = (raw || '').trim().replace(/^#/, '').toUpperCase();
   if (s.length === 8) s = s.slice(0, 6);
   return s;

@@ -19,6 +19,7 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
 from backend.app.schemas.printer import HMSErrorResponse, hms_error_responses
+from backend.app.services.fault_auto_ignore import fault_auto_ignore
 from backend.app.services.print_confirmation import confirm_outcome_for_new_queue_item
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.queue_position import next_queue_position
@@ -524,7 +525,7 @@ async def webhook_get_printer_status(
         layer_num=status.layer_num,
         total_layers=status.total_layers,
         subtask_id=_job_id(status.subtask_id),
-        hms_errors=hms_error_responses(status.hms_errors),
+        hms_errors=hms_error_responses(status.hms_errors, fault_auto_ignore.suppressed(printer_id, status)),
     )
 
 
