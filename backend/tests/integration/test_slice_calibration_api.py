@@ -7,10 +7,11 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree
 
+import numpy as np
 import pytest
 
 from backend.app.models.library import LibraryFile
-from backend.app.services import calibration_models, slice_calibration as cal
+from backend.app.services import calibration_models, model_maker, slice_calibration as cal
 
 pytestmark = pytest.mark.integration
 
@@ -151,6 +152,18 @@ class TestBuiltInModels:
         assert all(len(part.body.decompose()) == 1 and part.body.volume() > 0 for part in parts)
         assert min(box[2] for box in boxes) == pytest.approx(0)
         assert max(b[3] for b in boxes) - min(b[0] for b in boxes) <= 120
+
+    def test_holes_and_cones_of_the_block_are_round(self):
+        """Eckpunkte statt Volumen: ``Manifold.cylinder`` setzte je Ring eine Ecke auf (r, r)."""
+        points, _ = model_maker.mesh_arrays(calibration_models.build("block")[0].body)
+        holes = [(15 + i * 18.5, 43, 0, d) for i, d in enumerate(calibration_models.HOLES_MM)]
+        tips = [(12 + i * 16, 58, 21.4, 1.6) for i in range(6)]
+        for x, y, z, d in holes + tips:
+            level = points[np.isclose(points[:, 2], z)]
+            found = np.hypot(level[:, 0] - x, level[:, 1] - y)
+            found = found[found < d * 0.75]
+            assert len(found) >= 32
+            assert abs(found - d / 2).max() < 1e-3
 
     def test_each_field_is_its_own_object_with_its_own_value(self):
         for test, key, values in (

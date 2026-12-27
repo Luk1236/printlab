@@ -177,13 +177,26 @@ def _place(body, rot: tuple[float, ...] | list[float], pos: tuple[float, ...] | 
     return body.transform(np.column_stack((matrix, pos)))
 
 
+def _circle(radius: float, corners: int = _SEGMENTS):
+    """Regelmäßiges Vieleck mit der ersten Ecke auf der X-Achse.
+
+    Mit eigenen Punkten statt ``Manifold.cylinder`` und ``CrossSection.circle``: manifold3d 3.5 rechnet den Sinus von
+    0° mit x64-Python auf ARM-Windows falsch (``remquo`` setzt dort den Quotienten nicht). ``Manifold.cylinder`` legte
+    die erste Ecke dadurch auf (r, r). Das Volumen blieb richtig.
+    """
+    angle = 2 * math.pi * np.arange(corners) / corners
+    m = _m3d()
+    return m.CrossSection([radius * np.column_stack((np.cos(angle), np.sin(angle)))], m.FillRule.NonZero)
+
+
 def _cylinder(d: float, h: float, d_top: float | None = None):
-    return _m3d().Manifold.cylinder(h, d / 2, (d if d_top is None else d_top) / 2, _SEGMENTS)
+    scale = 1.0 if d_top is None else d_top / d
+    return _circle(d / 2).extrude(h, scale_top=(scale, scale))
 
 
 def _hexagon(across_flats: float, h: float):
     # Sechseck über Eck: der Umkreis ist um 1/cos(30°) größer als die halbe Schlüsselweite.
-    return _m3d().Manifold.cylinder(h, across_flats / 2 / math.cos(math.pi / 6), -1.0, 6)
+    return _circle(across_flats / 2 / math.cos(math.pi / 6), 6).extrude(h)
 
 
 def _rounded_plate(w: float, d: float, h: float, radius: float):
@@ -192,9 +205,7 @@ def _rounded_plate(w: float, d: float, h: float, radius: float):
     if radius <= 0.05:
         return m.Manifold.cube((w, d, h)).translate((-w / 2, -d / 2, 0))
     corners = [
-        m.CrossSection.circle(radius, _SEGMENTS).translate((x * (w / 2 - radius), y * (d / 2 - radius)))
-        for x in (-1, 1)
-        for y in (-1, 1)
+        _circle(radius).translate((x * (w / 2 - radius), y * (d / 2 - radius))) for x in (-1, 1) for y in (-1, 1)
     ]
     return m.CrossSection.batch_hull(corners).extrude(h)
 
