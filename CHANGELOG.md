@@ -20,7 +20,7 @@ Die vorbereitete v2.12.1 ist nie erschienen, ihr Inhalt steckt hier mit drin.
 - **Objekte drehen, verschieben und kopieren** ([`SliceOrientationSection.tsx`](frontend/src/components/SliceOrientationSection.tsx)): Vor dem Slicen lassen sich einzelne Objekte drehen und verschieben. Bei 3MF-Dateien geht auch die Anzahl der Kopien und eine eigene Datei je Platte. Eine einzelne STL lässt sich drehen, aber nicht verschieben.
 - **To-do-Liste der Warteschlange** ([`queue_todo.py`](backend/app/services/queue_todo.py)): zeigt auf einen Blick, worauf der Drucker wartet, etwa Platte räumen, Rolle einlegen oder Auftrag freigeben.
 - **Eingelegtes zuerst** ([`loaded_first.py`](backend/app/services/scheduler/loaded_first.py)): Auf Wunsch druckt die Warteschlange zuerst, wofür das Filament schon eingelegt ist. Ab Werk aus.
-- **Abfallbilanz** ([`print_waste.py`](backend/app/services/print_waste.py)): Die Statistik zeigt, wie viel Filament Farbwechsel und Spülturm gekostet haben, gemessen am G-Code. Ältere Drucke kommen nach dem Update nach und nach dazu.
+- **Abfallbilanz** ([`filament_waste.py`](backend/app/services/filament_waste.py)): Die Statistik zeigt, wie viel Filament Farbwechsel und Spülturm gekostet haben, gemessen am G-Code. Ältere Drucke kommen nach dem Update nach und nach dazu.
 - **Meldung „Druck pausiert“**: Neue Meldewege haben sie ab Werk aus, bestehende übernehmen die Einstellung von „Druckerfehler“.
 
 ### Behoben
