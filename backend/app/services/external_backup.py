@@ -88,7 +88,7 @@ def choose(data_dir: Path | str, drive: str | None) -> None:
     known = next((entry["path"] for entry in drives(data_dir) if entry["path"] == drive), None)
     if known is None:
         raise BackupTargetError("Dieser Datenträger ist nicht eingehängt oder nicht beschreibbar.")
-    folder = Path(known) / FOLDER
+    folder = Path(known) / FOLDER  # SEC-PATH-OK: "known" stammt aus drives(), FOLDER ist fest
     try:
         folder.mkdir(exist_ok=True)
     except OSError as exc:
