@@ -1,0 +1,1 @@
+import{CalibrationCard as e}from"./CalibrationCard-C7hiGP_P.js";import{Yt as t}from"./index-CbLUqAmx.js";import{t as n}from"./jsx-runtime-CldxteV5.js";var r=n();function i(){let{hasPermission:n}=t();return(0,r.jsx)(`div`,{className:`p-4 md:p-6 max-w-4xl mx-auto`,"data-testid":`calibration-page`,children:(0,r.jsx)(e,{canUpdate:n(`settings:update`)})})}export{i as CalibrationPage};
