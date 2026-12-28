@@ -520,6 +520,19 @@ export interface SliceRequest {
   // values, so they apply on the embedded-settings path too.
   auto_orient?: boolean;
   auto_arrange?: boolean;
+  /** Drehung (Grad) und Verschiebung (mm) je Objekt, nach seiner Stelle in der <build>-Liste der 3MF. */
+  object_rotations?: {
+    instance_index: number;
+    x: number;
+    y: number;
+    z: number;
+    translate_x_mm?: number;
+    translate_y_mm?: number;
+  }[];
+  /** Nur 3MF: so oft die Platte auf ein Druckbett; der Slicer ordnet die Kopien an. */
+  copies?: number;
+  /** Mit plate 0: je Platte eine eigene Datei. */
+  one_file_per_plate?: boolean;
 }
 export type SlicerCloudStatus = 'ok' | 'not_authenticated' | 'expired' | 'unreachable';
 export interface UnifiedPreset {
@@ -698,6 +711,8 @@ export interface SliceResponse {
    * slice. Surfaced to the user — a file filed somewhere they aren't looking
    * with no signal is what made #2810 invisible from the UI. */
   external_write_fallback?: string | null;
+  /** Alle entstandenen Dateien, wenn je Platte eine entstand; oben steht die erste davon. */
+  library_file_ids?: number[] | null;
 }
 /** Ergebnis eines Auto-Slice-Auftrags (POST /auto-slice): die geslicte Datei und der Eintrag in der Warteschlange, der
  * auf „Start per Klick“ wartet. */
@@ -728,6 +743,8 @@ export interface SliceArchiveResponse {
   prime_tower?: { kind: 'low' | 'slim' | 'normal'; reason: string } | null;
   /** Platte, für die der Slicer wirklich gerechnet hat; null, wenn sie nicht in der Datei steht. */
   bed_type?: string | null;
+  /** Wie library_file_ids: jedes entstandene Archiv. */
+  archive_ids?: number[] | null;
 }
 export type SliceJobStatus = 'pending' | 'running' | 'completed' | 'failed';
 export interface SliceJobEnqueueResponse {

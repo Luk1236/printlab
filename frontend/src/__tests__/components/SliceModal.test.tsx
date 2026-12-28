@@ -910,6 +910,95 @@ describe('SliceModal', () => {
     });
   });
 
+  describe('one file per plate (#2818)', () => {
+    async function openSliceAll() {
+      mockApi.getLibraryFilePlates.mockResolvedValue(makeMultiPlateLibraryResponse());
+      mockApi.sliceLibraryFile.mockResolvedValue({
+        job_id: 42,
+        status: 'pending',
+        status_url: '/api/v1/slice-jobs/42',
+      });
+      renderWithTracker({
+        source: { kind: 'libraryFile', id: 100, filename: 'Multi.3mf' },
+        onClose: vi.fn(),
+      });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: /Plate 1.*Cube/ }));
+      await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+      return user;
+    }
+
+    it('is only offered once "Slice all plates" is ticked', async () => {
+      const user = await openSliceAll();
+
+      expect(screen.queryByRole('checkbox', { name: /One file per plate/i })).toBeNull();
+      await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
+
+      expect(screen.getByRole('checkbox', { name: /One file per plate/i })).toBeDefined();
+    });
+
+    it('sends plate=0 with one_file_per_plate when ticked', async () => {
+      const user = await openSliceAll();
+
+      await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
+      await user.click(screen.getByRole('checkbox', { name: /One file per plate/i }));
+      await user.click(screen.getByRole('button', { name: /Slice 2 plates as separate files/i }));
+
+      await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+      const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
+      expect(body).toEqual(expect.objectContaining({ plate: 0, one_file_per_plate: true }));
+    });
+
+    it('leaves the field out when not ticked', async () => {
+      const user = await openSliceAll();
+
+      await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
+      await user.click(screen.getByRole('button', { name: /Slice all 2 plates/i }));
+
+      await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+      const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
+      expect((body as { plate?: number }).plate).toBe(0);
+      expect(body).not.toHaveProperty('one_file_per_plate');
+    });
+
+    it('is not sent for a single plate, whatever was ticked before', async () => {
+      const user = await openSliceAll();
+
+      await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
+      await user.click(screen.getByRole('checkbox', { name: /One file per plate/i }));
+      await user.click(screen.getByRole('checkbox', { name: /Slice all 2 plates/i }));
+      await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+      await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+      const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
+      expect(body).not.toHaveProperty('one_file_per_plate');
+    });
+  });
+
+  it('sends copies of a 3MF plate and shows arrange as on', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42, status: 'pending', status_url: '/api/v1/slice-jobs/42' });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.3mf' }, onClose: vi.fn() });
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+
+    const user = userEvent.setup();
+    const copies = screen.getByRole('spinbutton', { name: /Copies of the plate/ });
+    await user.clear(copies);
+    await user.type(copies, '4');
+    expect(screen.getByRole('checkbox', { name: /Auto-arrange/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Auto-arrange/ })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+    expect(mockApi.sliceLibraryFile.mock.calls[0][1]).toHaveProperty('copies', 4);
+  });
+
+  it('offers no copies for an STL', async () => {
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' }, onClose: vi.fn() });
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+    expect(screen.queryByRole('spinbutton', { name: /Copies of the plate/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Orientation/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('starts with auto-arrange ticked for a freshly combined file', async () => {
     mockApi.sliceLibraryFile.mockResolvedValue({
       job_id: 42,

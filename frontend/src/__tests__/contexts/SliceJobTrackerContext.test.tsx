@@ -817,4 +817,47 @@ describe('SliceJobTrackerProvider — one completion per job', () => {
 
     expect(counter.n / 2).toBe(2);
   });
+
+  it.each([
+    ['library_file', { library_file_id: 7, library_file_ids: [7, 8, 9] }],
+    ['archive', { archive_id: 7, archive_ids: [7, 8, 9] }],
+  ] as const)('nennt die Zahl der Dateien und bietet kein „Jetzt drucken“ an (%s)', async (kind, ids) => {
+    mockApi.getSliceJob.mockResolvedValue({
+      job_id: 31,
+      status: 'completed',
+      kind,
+      source_id: 102,
+      source_name: 'Multi.3mf',
+      created_at: new Date().toISOString(),
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      result: {
+        ...ids,
+        name: 'Multi - Platte 1.gcode.3mf',
+        print_time_seconds: 600,
+        filament_used_g: 5,
+        filament_used_mm: 1600,
+        used_embedded_settings: false,
+      },
+    });
+    render(
+      <Wrapper>
+        <TrackTrigger id={31} name="Multi.3mf" />
+      </Wrapper>,
+    );
+    act(() => {
+      screen.getByText('track-31').click();
+    });
+    for (let i = 0; i < 1; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1500);
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(screen.getByText(/Sliced Multi\.3mf into 3 files/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Print now' })).toBeNull();
+  });
 });

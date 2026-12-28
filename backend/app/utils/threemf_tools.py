@@ -1930,3 +1930,46 @@ def sanitize_project_settings_sentinels(zip_bytes: bytes) -> bytes:
             return dst.getvalue()
     except (zipfile.BadZipFile, OSError):
         return zip_bytes
+
+
+# One ``<metadata key=".." value=".."/>`` line of a model_settings.config, its
+# value taken greedily up to the line's closing ``"/>``. Bambu Studio writes
+# each on a line of its own.
+_METADATA_VALUE_LINE = re.compile(rb'^(\s*<metadata key="[^"]*" value=")(.*)("\s*/>\s*)$')
+
+
+def repair_model_settings_xml(data: bytes) -> bytes:
+    """A ``model_settings.config`` with the quotes inside its values escaped (#3898).
+
+    Bambu Studio's command-line slicer, given settings files, copies the
+    process settings onto every object and writes a list value with its own
+    quotes unescaped: ``value=""Bambu Lab H3C 0.4 nozzle""`` (upstream
+    BambuStudio#9699). The XML then does not parse: Bambu Studio and its
+    slicer refuse the file, and PrintLab's own readers lose the plate and
+    object names. Each such value gets its inner ``"`` written as ``&quot;``,
+    which is what the value means.
+
+    Returns ``data`` unchanged when it parses already, or when the repair
+    would not make it parse.
+    """
+    try:
+        ET.fromstring(data)
+        return data
+    except ET.ParseError:
+        pass
+    lines = data.split(b"\n")
+    repaired_lines = 0
+    for index, line in enumerate(lines):
+        match = _METADATA_VALUE_LINE.match(line)
+        if match and b'"' in match.group(2):
+            lines[index] = match.group(1) + match.group(2).replace(b'"', b"&quot;") + match.group(3)
+            repaired_lines += 1
+    if not repaired_lines:
+        return data
+    repaired = b"\n".join(lines)
+    try:
+        ET.fromstring(repaired)
+    except ET.ParseError:
+        return data
+    logger.info("model_settings.config: escaped the quotes in %d value(s) the slicer wrote unescaped", repaired_lines)
+    return repaired
