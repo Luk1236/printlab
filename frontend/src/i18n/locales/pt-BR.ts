@@ -9417,4 +9417,18 @@ export default {
     saturated: 'O perfil não detecta mais nada: aqui as imagens normais já parecem tão caóticas quanto espaguete. Ajuste a área de inspeção ou redefina o perfil.',
     actionLearning: 'Aprendizado',
   },
+  buildPlates: {
+    title: 'Minhas placas de impressão',
+    subtitle: 'Adicione aqui também placas de outras marcas. Escolha a placa ao fatiar. O PrintLab só ignora os erros dela enquanto constar como colocada; isso acontece automaticamente quando começa uma impressão fatiada para ela.',
+    add: 'Adicionar placa',
+    name: 'Nome',
+    base: 'Equivale à placa Bambu',
+    bedTemp: 'Temperatura da mesa em °C (vazio: a do filamento)',
+    materials: 'Materiais adequados (nenhum: todos)',
+    ignore: 'Ignorar sem perguntar com esta placa',
+    loaded: 'colocada',
+    loadedIn: 'Colocada em {{printer}}',
+    confirmDelete: 'Excluir a placa “{{name}}”?',
+    unsuitable: '{{plate}} não é indicada para {{materials}}.',
+  },
 };

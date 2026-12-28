@@ -9515,4 +9515,18 @@ errors: {
     saturated: 'Profilen upptäcker inget längre: normala bilder ser redan lika röriga ut som spaghetti. Justera inspektionsområdet eller återställ profilen.',
     actionLearning: 'Inlärning',
   },
+  buildPlates: {
+    title: 'Mina byggplattor',
+    subtitle: 'Lägg även till plattor från andra märken här. Välj plattan när du slicar. PrintLab ignorerar dess fel bara så länge den räknas som ilagd, vilket sker automatiskt när en utskrift slicad för den startar.',
+    add: 'Lägg till platta',
+    name: 'Namn',
+    base: 'Motsvarar Bambu-platta',
+    bedTemp: 'Bäddtemperatur i °C (tomt: som i filamentet)',
+    materials: 'Lämpliga material (inget valt: alla)',
+    ignore: 'Ignorera utan att fråga för den här plattan',
+    loaded: 'ilagd',
+    loadedIn: 'Ilagd i {{printer}}',
+    confirmDelete: 'Ta bort plattan ”{{name}}”?',
+    unsuitable: '{{plate}} är inte avsedd för {{materials}}.',
+  },
 };

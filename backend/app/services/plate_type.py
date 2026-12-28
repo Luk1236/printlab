@@ -152,6 +152,8 @@ def _saved_request(metadata: dict) -> dict | None:
     saved = metadata.get(SLICE_REQUEST_KEY)
     if not isinstance(saved, dict) or saved.get("use_embedded_settings") or metadata.get("used_embedded_settings"):
         return None
+    # Eine eigene Platte bringt ihren Grundtyp mit und würde die neue Wahl überstimmen.
+    saved = {key: value for key, value in saved.items() if key != "build_plate_id"}
     # Die Platte kann auch als einzelne Profiländerung drinstehen und würde die neue Wahl sonst überstimmen.
     overrides = saved.get("process_overrides")
     if isinstance(overrides, dict) and "curr_bed_type" in overrides:
@@ -261,7 +263,10 @@ async def note_print_finished(session_factory, printer_id: int, archive_id: int 
             archive = await _archive(db, archive_id)
             bed_type = await archive_bed_type(archive) if archive is not None else None
             if bed_type:
+                from backend.app.services.build_plates import forget_if_different
+
                 await set_loaded_bed_type(db, printer_id, bed_type)
+                forget_if_different(printer_id, bed_type)
     except Exception as exc:  # reine Merkhilfe, darf den Abschluss nie stören
         logger.warning("Could not remember the build plate of printer %s: %s", printer_id, exc)
 

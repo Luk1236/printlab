@@ -3,6 +3,7 @@ import {
   applyUiProfile,
   getHiddenSidebarSystemItemIds,
   getUiProfile,
+  showsBusiness,
   SIDEBAR_LAYOUT_CHANGED_EVENT,
   UI_PROFILES,
 } from '../../utils/sidebarLayout';
@@ -22,9 +23,10 @@ describe('sidebarLayout UI profiles', () => {
     });
   });
 
-  it('defaults to commercial and applies hobby/workshop/commercial profiles with event dispatch', () => {
+  it('defaults to hobby and applies hobby/workshop/commercial profiles with event dispatch', () => {
     localStorage.clear();
-    expect(getUiProfile()).toBe('commercial');
+    expect(getUiProfile()).toBe('hobby');
+    expect([getUiProfile(), 'workshop' as const, 'commercial' as const].map(showsBusiness)).toEqual([false, false, true]);
 
     const listener = vi.fn();
     window.addEventListener(SIDEBAR_LAYOUT_CHANGED_EVENT, listener);

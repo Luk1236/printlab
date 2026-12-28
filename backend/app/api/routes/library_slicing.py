@@ -59,7 +59,14 @@ from backend.app.schemas.slicer import (
     SliceRequest,
     SliceResponse,
 )
-from backend.app.services import low_prime_tower, manual_layout, slice_calibration, slice_plates, support_interface
+from backend.app.services import (
+    build_plates,
+    low_prime_tower,
+    manual_layout,
+    slice_calibration,
+    slice_plates,
+    support_interface,
+)
 from backend.app.services.archive import ThreeMFParser
 from backend.app.services.design_settings import (
     DesignOverride,
@@ -475,6 +482,14 @@ async def _run_slicer_with_fallback(
     # support filament 1" — the reporter's exact scenario.
     if request.bed_type:
         presets["process"] = _patch_process_bed_type(presets["process"], request.bed_type)
+    if request.build_plate_id:
+        plate = build_plates.build_plates.get(request.build_plate_id)
+        if plate is None:
+            raise HTTPException(
+                status_code=400, detail="Diese eigene Druckplatte gibt es nicht mehr. Bitte neu wählen."
+            )
+        presets["process"] = _patch_process_bed_type(presets["process"], plate["base"])
+        filament_jsons = build_plates.apply_temperature(filament_jsons, plate)
 
     # Eigene Kalibrierwerte (Temperatur, erste Schicht, Rückzug, Glätten) über die Profile legen. Vor den Werten
     # aus der Datei und denen aus dem Slice-Fenster: Was jemand ausdrücklich wählt, gewinnt.

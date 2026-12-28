@@ -9417,4 +9417,18 @@ export default {
     saturated: "Il profilo non rileva più nulla: qui le immagini normali sono già caotiche come gli spaghetti. Regola l'area di ispezione o reimposta il profilo.",
     actionLearning: 'Apprendimento',
   },
+  buildPlates: {
+    title: 'I miei piatti di stampa',
+    subtitle: 'Aggiungi qui anche i piatti di altre marche. Scegli il piatto durante lo slicing. PrintLab ignora i suoi errori solo finché risulta inserito; avviene automaticamente all\'avvio di una stampa elaborata per quel piatto.',
+    add: 'Aggiungi piatto',
+    name: 'Nome',
+    base: 'Corrisponde al piatto Bambu',
+    bedTemp: 'Temperatura del piatto in °C (vuoto: quella del filamento)',
+    materials: 'Materiali adatti (nessuno: tutti)',
+    ignore: 'Ignora senza chiedere con questo piatto',
+    loaded: 'inserito',
+    loadedIn: 'Inserito in {{printer}}',
+    confirmDelete: 'Eliminare il piatto “{{name}}”?',
+    unsuitable: '{{plate}} non è previsto per {{materials}}.',
+  },
 };

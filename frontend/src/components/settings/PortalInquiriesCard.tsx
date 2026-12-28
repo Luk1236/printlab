@@ -6,6 +6,8 @@ import { request } from '../../api/core';
 import { Button } from '../Button';
 import { Card, CardContent, CardHeader } from '../Card';
 import { useToast } from '../../contexts/ToastContext';
+import { useUiProfile } from '../../hooks/useUiProfile';
+import { showsBusiness } from '../../utils/sidebarLayout';
 
 interface PortalInquiry {
   inquiry_id: string;
@@ -17,7 +19,12 @@ interface PortalInquiry {
   status: 'received' | 'contacted' | 'quoted' | 'done';
 }
 
+/** Anfragen aus dem Kundenportal; nur im Profil „Gewerbe / Vollumfang“. */
 export function PortalInquiriesCard() {
+  return showsBusiness(useUiProfile()) ? <InquiriesCard /> : null;
+}
+
+function InquiriesCard() {
   const { i18n } = useTranslation();
   const isDe = i18n.language.startsWith('de');
   const { showToast } = useToast();

@@ -13,7 +13,7 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
 from backend.app.models.printer import Printer
 from backend.app.models.user import User
-from backend.app.services import plate_type
+from backend.app.services import build_plates, plate_type
 from backend.app.services.printer_manager import printer_manager, resolve_plate_id
 
 router = APIRouter(prefix="/printers", tags=["printers"])
@@ -120,4 +120,5 @@ async def set_loaded_plate(
     """Welche Platte im Drucker liegt. Nur ein Merker in PrintLab, an den Drucker geht nichts."""
     if not await plate_type.set_loaded_bed_type(db, printer_id, data.bed_type):
         raise HTTPException(404, "Printer not found")
+    build_plates.forget_if_different(printer_id, data.bed_type)
     return {"loaded_bed_type": data.bed_type}

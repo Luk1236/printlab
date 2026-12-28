@@ -9415,4 +9415,18 @@ export default {
     saturated: '档案已无法检测任何问题：此处的正常图像已和拉丝一样杂乱。请调整检测区域或重置档案。',
     actionLearning: '学习中',
   },
+  buildPlates: {
+    title: '我的打印板',
+    subtitle: '第三方打印板也可以添加到这里。切片时选择打印板。只有当它被视为已装入时，PrintLab 才会忽略其错误；为它切片的打印开始后会自动视为已装入。',
+    add: '添加打印板',
+    name: '名称',
+    base: '对应的 Bambu 打印板',
+    bedTemp: '热床温度 °C（留空：按耗材）',
+    materials: '适用材料（未选择：全部）',
+    ignore: '使用此打印板时直接忽略',
+    loaded: '已装入',
+    loadedIn: '已装入 {{printer}}',
+    confirmDelete: '删除打印板“{{name}}”？',
+    unsuitable: '{{plate}} 不适用于 {{materials}}。',
+  },
 };

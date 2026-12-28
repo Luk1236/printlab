@@ -9485,4 +9485,18 @@ export default {
     saturated: 'Profile no longer detects anything: normal frames here already look as busy as spaghetti. Adjust the inspection area or reset the profile.',
     actionLearning: 'Learning',
   },
+  buildPlates: {
+    title: 'My build plates',
+    subtitle: 'Third-party plates belong here too. Pick the plate when slicing. PrintLab only ignores its errors while it counts as loaded, which happens automatically as soon as a print sliced for it starts.',
+    add: 'Add plate',
+    name: 'Name',
+    base: 'Matches Bambu plate',
+    bedTemp: 'Bed temperature in °C (empty: as in the filament)',
+    materials: 'Suitable materials (none selected: all)',
+    ignore: 'Ignore without asking on this plate',
+    loaded: 'loaded',
+    loadedIn: 'Loaded in {{printer}}',
+    confirmDelete: 'Delete build plate “{{name}}”?',
+    unsuitable: '{{plate}} is not meant for {{materials}}.',
+  },
 };

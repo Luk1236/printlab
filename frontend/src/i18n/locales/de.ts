@@ -9434,4 +9434,18 @@ export default {
     saturated: 'Profil erkennt nichts mehr: normale Bilder sind hier schon so unruhig wie Filament-Salat. Prüfrahmen anpassen oder Profil zurücksetzen.',
     actionLearning: 'Lernphase',
   },
+  buildPlates: {
+    title: 'Eigene Druckplatten',
+    subtitle: 'Lege hier auch Nachbauten an. Beim Slicen wählst du die Platte aus. Ihre Fehler übergeht PrintLab nur, solange sie als eingelegt gilt; das passiert automatisch, sobald ein dafür geslicter Druck startet.',
+    add: 'Platte anlegen',
+    name: 'Name',
+    base: 'Entspricht der Bambu-Platte',
+    bedTemp: 'Betttemperatur in °C (leer: wie im Filament)',
+    materials: 'Geeignete Materialien (nichts gewählt: alle)',
+    ignore: 'Bei dieser Platte ohne Nachfrage übergehen',
+    loaded: 'eingelegt',
+    loadedIn: 'Liegt in {{printer}}',
+    confirmDelete: 'Druckplatte „{{name}}“ löschen?',
+    unsuitable: '{{plate}} ist nicht für {{materials}} vorgesehen.',
+  },
 };

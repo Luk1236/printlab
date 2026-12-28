@@ -9441,4 +9441,18 @@ export default {
     saturated: 'El perfil ya no detecta nada: aquí las imágenes normales ya parecen tan caóticas como el espagueti. Ajusta el área de inspección o restablece el perfil.',
     actionLearning: 'Aprendizaje',
   },
+  buildPlates: {
+    title: 'Mis placas de impresión',
+    subtitle: 'Aquí también van las placas de otras marcas. Elige la placa al laminar. PrintLab solo ignora sus errores mientras figure como colocada; eso ocurre automáticamente al iniciar una impresión laminada para ella.',
+    add: 'Añadir placa',
+    name: 'Nombre',
+    base: 'Equivale a la placa Bambu',
+    bedTemp: 'Temperatura de la cama en °C (vacío: la del filamento)',
+    materials: 'Materiales adecuados (ninguno: todos)',
+    ignore: 'Ignorar sin preguntar con esta placa',
+    loaded: 'colocada',
+    loadedIn: 'Colocada en {{printer}}',
+    confirmDelete: '¿Eliminar la placa «{{name}}»?',
+    unsuitable: '{{plate}} no está pensada para {{materials}}.',
+  },
 };

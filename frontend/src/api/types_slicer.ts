@@ -531,6 +531,8 @@ export interface SliceRequest {
   }[];
   /** Nur 3MF: so oft die Platte auf ein Druckbett; der Slicer ordnet die Kopien an. */
   copies?: number;
+  /** Eigene Druckplatte (Einstellungen → Fehlererkennung); ihre Betttemperatur gilt statt der des Filaments. */
+  build_plate_id?: string;
   /** Mit plate 0: je Platte eine eigene Datei. */
   one_file_per_plate?: boolean;
 }

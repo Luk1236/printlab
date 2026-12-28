@@ -46,7 +46,7 @@ import { LdapUserPicker } from '../components/LdapUserPicker';
 import { VirtualPrinterList } from '../components/VirtualPrinterList';
 import { SpoolBuddySettings } from '../components/SpoolBuddySettings';
 import { AiChecksCard } from '../components/AiChecksCard';
-import { FaultAutoIgnoreCard } from '../components/FaultAutoIgnoreCard';
+import { FaultAndPlateCards } from '../components/plate/FaultAndPlateCards';
 import { FailureDetectionSettings } from '../components/FailureDetectionSettings';
 import { EmailSettings } from '../components/EmailSettings';
 import { LDAPSettings } from '../components/LDAPSettings';
@@ -4100,7 +4100,7 @@ export function SettingsPage() {
       {activeTab === 'failure-detection' && (
         <div id="card-failure-detection" className="space-y-6">
           <AiChecksCard />
-          <FaultAutoIgnoreCard />
+          <FaultAndPlateCards />
           <FailureDetectionSettings />
         </div>
       )}

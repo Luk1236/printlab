@@ -9052,4 +9052,18 @@ export default {
     saturated: '프로필이 더 이상 아무것도 감지하지 못합니다: 정상 이미지가 이미 스파게티처럼 복잡합니다. 검사 영역을 조정하거나 프로필을 초기화하세요.',
     actionLearning: '학습 중',
   },
+  buildPlates: {
+    title: '내 빌드 플레이트',
+    subtitle: '타사 플레이트도 여기에 추가하세요. 슬라이싱할 때 플레이트를 선택합니다. PrintLab은 장착된 것으로 간주되는 동안에만 해당 오류를 무시하며, 그 플레이트용으로 슬라이싱한 출력이 시작되면 자동으로 장착 상태가 됩니다.',
+    add: '플레이트 추가',
+    name: '이름',
+    base: '해당하는 Bambu 플레이트',
+    bedTemp: '베드 온도 °C(비우면 필라멘트 값)',
+    materials: '적합한 재료(선택 없음: 전체)',
+    ignore: '이 플레이트에서는 묻지 않고 무시',
+    loaded: '장착됨',
+    loadedIn: '{{printer}}에 장착됨',
+    confirmDelete: '플레이트 “{{name}}”을(를) 삭제할까요?',
+    unsuitable: '{{plate}}은(는) {{materials}}용이 아닙니다.',
+  },
 };

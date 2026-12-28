@@ -224,6 +224,14 @@ class SliceRequest(BaseModel):
             "instead of one multi-plate 3MF."
         ),
     )
+    build_plate_id: str | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "One of the user's own build plates. Its bed temperature, if it has one, replaces the filament's. Send its "
+            "base plate as bed_type."
+        ),
+    )
     auto_orient: bool = Field(
         default=False,
         description=(

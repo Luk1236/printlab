@@ -47,7 +47,7 @@ import {
   statesDifferentMaterial,
   type Slot,
 } from '../utils/slicePresetPicker';
-import { BED_TYPE_OPTIONS } from '../utils/bedType';
+import { BedTypeDropdown } from './plate/BedTypeDropdown';
 import { LoadedPlateHint } from './plate/LoadedPlateHint';
 
 export type SliceSource =
@@ -278,6 +278,11 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
   // incompatible with high-temp filaments like ABS / ASA / PC, and the
   // user had no way to switch plates without cloning the preset.
   const [bedType, setBedType] = useState<string | null>(initialBedType);
+  const [buildPlateId, setBuildPlateId] = useState<string | null>(null);
+  const chooseBed = (bed: string | null, plateId: string | null = null) => {
+    setBedType(bed);
+    setBuildPlateId(plateId);
+  };
 
   // "Slice as designed" (#2611). When on, the backend honours the source
   // 3MF's embedded project_settings.config (the designer's own wall count,
@@ -997,6 +1002,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
         : {}),
       ...(plate != null ? { plate } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
+      ...(buildPlateId && !(useEmbedded && canUseEmbedded) ? { build_plate_id: buildPlateId } : {}),
       // The preset refs above are still sent (the backend validator requires
       // them) but go unused when this flag is set — the slicer falls back on
       // the file's embedded project_settings.config instead.
@@ -1362,14 +1368,19 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                   does. */}
               <BedTypeDropdown
                 value={bedType}
-                onChange={setBedType}
+                plateId={buildPlateId}
+                onChange={chooseBed}
+                ownPlates={!isBrowserEngine}
+                materials={filamentPresets.map((ref) =>
+                  presetsQuery.data && ref ? findPreset(presetsQuery.data, ref, 'filament')?.filament_type : null,
+                )}
                 disabled={isEnqueuing || useEmbedded}
               />
               <LoadedPlateHint
                 printerPresetName={selectedPrinterName}
                 modelNames={compatIndex.bambuModelByShortCode}
                 value={bedType}
-                onApply={setBedType}
+                onApply={chooseBed}
                 disabled={isEnqueuing || useEmbedded}
               />
               {/* Layout passes (#2548) — the GUI's "Auto orient" / "Auto
@@ -1918,38 +1929,6 @@ function CloudStatusBanner({
       <Icon className="w-4 h-4 flex-shrink-0 mt-0.5" />
       <span>{t(key, fallback)}</span>
     </div>
-  );
-}
-
-function BedTypeDropdown({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: string | null;
-  onChange: (value: string | null) => void;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <label className="block">
-      <span className="block text-xs text-bambu-gray mb-1">
-        {t('slice.bedType.label')}
-      </span>
-      <select
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
-        disabled={disabled}
-        className="flex-1 min-w-0 px-3 py-2 rounded-md bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm focus:outline-none focus:border-bambu-gray disabled:opacity-50"
-      >
-        <option value="">{t('slice.bedType.auto')}</option>
-        {BED_TYPE_OPTIONS.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {t(opt.labelKey, opt.fallback)}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 

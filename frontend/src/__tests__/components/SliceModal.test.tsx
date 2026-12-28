@@ -37,6 +37,7 @@ vi.mock('../../api/client', () => ({
     getSlicerPresetValues: vi.fn(),
     getSlicerStatus: vi.fn(),
     getSliceAdvice: vi.fn(),
+    getBuildPlates: vi.fn().mockResolvedValue({ plates: [], loaded: {} }),
   },
 }));
 
@@ -55,6 +56,7 @@ const mockApi = api as unknown as {
   getSlicerPresetValues: ReturnType<typeof vi.fn>;
   getSlicerStatus: ReturnType<typeof vi.fn>;
   getSliceAdvice: ReturnType<typeof vi.fn>;
+  getBuildPlates: ReturnType<typeof vi.fn>;
 };
 
 function makeUnified(overrides: Partial<UnifiedPresetsResponse> = {}): UnifiedPresetsResponse {
@@ -825,6 +827,26 @@ describe('SliceModal', () => {
         expect.objectContaining({ bed_type: 'Textured PEI Plate' }),
       );
     });
+  });
+
+  it('schickt die eigene Platte mit ihrem Grundtyp mit', async () => {
+    mockApi.getBuildPlates.mockResolvedValueOnce({
+      plates: [{ id: 'p1', name: 'Clone PEI', base: 'Textured PEI Plate', bed_temp: 60, materials: [], ignore: [] }],
+      loaded: {},
+    });
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42, status: 'pending', status_url: '/api/v1/slice-jobs/42' });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' }, onClose: vi.fn() });
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+    const user = userEvent.setup();
+    const own = await screen.findByRole('option', { name: 'Clone PEI' });
+    await user.selectOptions(own.closest('select')!, own);
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() =>
+      expect(mockApi.sliceLibraryFile).toHaveBeenCalledWith(
+        100,
+        expect.objectContaining({ bed_type: 'Textured PEI Plate', build_plate_id: 'p1' }),
+      ),
+    );
   });
 
   it('omits bed_type when the user leaves it on Auto (no override)', async () => {

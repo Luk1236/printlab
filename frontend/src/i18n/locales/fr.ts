@@ -9418,4 +9418,18 @@ export default {
     saturated: "Le profil ne détecte plus rien : ici, les images normales sont déjà aussi chaotiques que des spaghettis. Ajustez la zone d'inspection ou réinitialisez le profil.",
     actionLearning: 'Apprentissage',
   },
+  buildPlates: {
+    title: 'Mes plateaux d\'impression',
+    subtitle: 'Ajoutez ici aussi les plateaux d\'autres marques. Choisissez le plateau lors du tranchage. PrintLab n\'ignore ses erreurs que tant qu\'il est considéré comme installé, ce qui se fait automatiquement au lancement d\'une impression tranchée pour lui.',
+    add: 'Ajouter un plateau',
+    name: 'Nom',
+    base: 'Équivaut au plateau Bambu',
+    bedTemp: 'Température du plateau en °C (vide : celle du filament)',
+    materials: 'Matériaux adaptés (aucun : tous)',
+    ignore: 'Ignorer sans demander avec ce plateau',
+    loaded: 'installé',
+    loadedIn: 'Installé dans {{printer}}',
+    confirmDelete: 'Supprimer le plateau « {{name}} » ?',
+    unsuitable: '{{plate}} n\'est pas prévu pour {{materials}}.',
+  },
 };

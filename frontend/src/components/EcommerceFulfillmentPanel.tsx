@@ -17,6 +17,8 @@ import { request, API_BASE, getAuthToken } from '../api/core';
 import { Button } from './Button';
 import { Card, CardContent } from './Card';
 import { useToast } from '../contexts/ToastContext';
+import { useUiProfile } from '../hooks/useUiProfile';
+import { showsBusiness } from '../utils/sidebarLayout';
 
 interface FinishedGoodItem {
   sku: string;
@@ -61,7 +63,12 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   shipped: { label: 'Versendet', cls: 'bg-bambu-dark-tertiary text-bambu-gray-light border-bambu-dark-tertiary' },
 };
 
+/** Shop-Aufträge; nur im Profil „Gewerbe / Vollumfang“. */
 export function EcommerceFulfillmentPanel() {
+  return showsBusiness(useUiProfile()) ? <FulfillmentPanel /> : null;
+}
+
+function FulfillmentPanel() {
   const { i18n } = useTranslation();
   const isDe = i18n.language.startsWith('de');
   const { showToast } = useToast();

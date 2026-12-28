@@ -9358,4 +9358,18 @@ export default {
     saturated: 'Profil artık hiçbir şey algılamıyor: normal görüntüler burada zaten spagetti kadar karmaşık. İnceleme alanını ayarlayın veya profili sıfırlayın.',
     actionLearning: 'Öğrenme',
   },
+  buildPlates: {
+    title: 'Baskı plakalarım',
+    subtitle: 'Başka markaların plakalarını da buraya ekleyin. Plakayı dilimlerken seçin. PrintLab hatalarını yalnızca plaka takılı sayıldığı sürece yok sayar; bu, o plaka için dilimlenmiş bir baskı başladığında otomatik olur.',
+    add: 'Plaka ekle',
+    name: 'Ad',
+    base: 'Karşılık gelen Bambu plakası',
+    bedTemp: 'Tabla sıcaklığı °C (boş: filamentteki gibi)',
+    materials: 'Uygun malzemeler (seçim yoksa: tümü)',
+    ignore: 'Bu plakada sormadan yok say',
+    loaded: 'takılı',
+    loadedIn: '{{printer}} içinde takılı',
+    confirmDelete: '“{{name}}” plakası silinsin mi?',
+    unsuitable: '{{plate}}, {{materials}} için uygun değil.',
+  },
 };

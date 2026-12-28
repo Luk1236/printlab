@@ -9484,4 +9484,18 @@ export default {
     saturated: 'Profiel detecteert niets meer: normale beelden zijn hier al zo onrustig als spaghetti. Pas het inspectiegebied aan of reset het profiel.',
     actionLearning: 'Leerfase',
   },
+  buildPlates: {
+    title: 'Mijn printplaten',
+    subtitle: 'Voeg hier ook platen van andere merken toe. Kies de plaat bij het slicen. PrintLab negeert de fouten alleen zolang de plaat als geplaatst geldt; dat gebeurt automatisch zodra een daarvoor geslicete print start.',
+    add: 'Plaat toevoegen',
+    name: 'Naam',
+    base: 'Komt overeen met Bambu-plaat',
+    bedTemp: 'Bedtemperatuur in °C (leeg: zoals in het filament)',
+    materials: 'Geschikte materialen (niets gekozen: alle)',
+    ignore: 'Bij deze plaat zonder vragen negeren',
+    loaded: 'geplaatst',
+    loadedIn: 'Geplaatst in {{printer}}',
+    confirmDelete: 'Printplaat “{{name}}” verwijderen?',
+    unsuitable: '{{plate}} is niet bedoeld voor {{materials}}.',
+  },
 };

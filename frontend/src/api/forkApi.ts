@@ -95,6 +95,27 @@ export interface FaultAutoIgnoreStatus {
   history: { at: string; code: string; description: string | null }[];
 }
 
+/** Eigene Druckplatte, auch ein Nachbau; `base` ist die Platte von Bambu, für die der Slicer rechnet. */
+export interface BuildPlateValues {
+  name: string;
+  base: string;
+  bed_temp: number | null;
+  /** Leer heißt: alle. */
+  materials: string[];
+  /** Fehlergruppen, die PrintLab übergeht, solange die Platte eingelegt ist. */
+  ignore: string[];
+}
+
+export interface BuildPlate extends BuildPlateValues {
+  id: string;
+}
+
+export interface BuildPlateOverview {
+  plates: BuildPlate[];
+  /** Drucker-id → id der eingelegten eigenen Platte. */
+  loaded: Record<string, string>;
+}
+
 export interface PlateReslice {
   name: string | null;
   sliced_for: string | null;
@@ -1190,6 +1211,18 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
     request<{ loaded_bed_type: string | null }>(`/printers/${printerId}/loaded-plate`, {
       method: 'PUT',
       body: JSON.stringify({ bed_type: bedType }),
+    }),
+  getBuildPlates: () => request<BuildPlateOverview>('/build-plates'),
+  saveBuildPlate: (values: BuildPlateValues, id?: string) =>
+    request<BuildPlate>(id ? `/build-plates/${encodeURIComponent(id)}` : '/build-plates', {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(values),
+    }),
+  deleteBuildPlate: (id: string) => request<void>(`/build-plates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  setLoadedBuildPlate: (printerId: number, plateId: string | null) =>
+    request<BuildPlateOverview>(`/build-plates/loaded/${printerId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ plate_id: plateId }),
     }),
   getSpoolBackup: (printerId: number) => request<SpoolBackupOverview>(`/printers/${printerId}/spool-backup`),
   setSpoolBackup: (printerId: number, primary: SpoolSlotRef, backup: SpoolSlotRef) => {
