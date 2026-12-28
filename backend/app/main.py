@@ -60,6 +60,7 @@ from backend.app.api.routes import (
     pipeline_runs,
     print_log,
     print_queue,
+    print_queue_batches,
     printer_sensor_history,
     printer_wled_route,
     printers,
@@ -2013,6 +2014,8 @@ app.include_router(ha_sensors.router, prefix=app_settings.api_prefix)
 app.include_router(location_ha_sensors.router, prefix=app_settings.api_prefix)
 app.include_router(print_log.router, prefix=app_settings.api_prefix)
 app.include_router(queue_extras.router, prefix=app_settings.api_prefix)  # vor print_queue (Pfad /queue/todo)
+# vor print_queue, sonst fängt dessen Pfad /queue/{item_id} auch /queue/batches ab
+app.include_router(print_queue_batches.router, prefix=app_settings.api_prefix)
 app.include_router(print_queue.router, prefix=app_settings.api_prefix)
 app.include_router(scheduled_dryings.router, prefix=app_settings.api_prefix)
 app.include_router(kprofiles.router, prefix=app_settings.api_prefix)
