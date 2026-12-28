@@ -31,6 +31,9 @@ vi.mock('react-i18next', () => ({
         const { printer, filename } = options as { printer: string; filename: string };
         return `Billing failed for ${filename} on ${printer}. The budget reservation was retained; check the server logs.`;
       }
+      if (key.startsWith('printers.toast.spoolSwitched') && options) {
+        return `${key} ${JSON.stringify(options)}`;
+      }
       return key;
     },
     i18n: {},
@@ -627,6 +630,33 @@ describe('useWebSocket hook', () => {
       }).not.toThrow();
 
       vi.unstubAllGlobals();
+    });
+
+    it.each([
+      [640, 'spoolSwitchedGrams'],
+      [null, 'spoolSwitched'],
+    ])('says which spool took over (%s g left)', async (remaining_grams, key) => {
+      const { useWebSocket } = await import('../../hooks/useWebSocket');
+
+      renderHook(() => useWebSocket(), {
+        wrapper: createWrapper(queryClient),
+      });
+
+      const ws = await waitForWs();
+      act(() => {
+        ws.open();
+        ws.simulateMessage({
+          type: 'spool_switched',
+          printer_id: 7,
+          printer_name: 'Printer B',
+          slot: 'A1',
+          backup_slot: 'A2',
+          remaining_grams,
+        });
+      });
+
+      const values = { printer: 'Printer B', slot: 'A1', backup: 'A2', grams: remaining_grams };
+      expect(screen.getByText(`printers.toast.${key} ${JSON.stringify(values)}`)).toBeInTheDocument();
     });
 
     it('shows an error toast when the billing kill switch stops a print', async () => {

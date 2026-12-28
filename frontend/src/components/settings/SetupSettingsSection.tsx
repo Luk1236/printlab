@@ -18,6 +18,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { Card, CardHeader, CardContent } from '../Card';
 import { Button } from '../Button';
 import { QuickSetupHubCard } from '../QuickSetupHubCard';
+import { AcceptanceCard } from './AcceptanceCard';
 import { SetupChecklistCard } from '../SetupChecklistCard';
 import { AutoSetupCard } from '../AutoSetupCard';
 import { AssistantPanel } from '../AssistantPanel';
@@ -36,6 +37,7 @@ export type SetupSubTab = 'checklist' | 'assistant' | 'connections' | 'maintenan
 const ANCHOR_SUBTAB_MAP: Record<string, SetupSubTab> = {
   'setup-checklist': 'checklist',
   'card-setup-hub': 'checklist',
+  'card-acceptance': 'checklist',
   'setup-assistant': 'assistant',
   'auto-setup': 'assistant',
   'setup-wizard': 'assistant',
@@ -258,6 +260,7 @@ export function SetupSettingsSection({
               onEnableBilling={canControl ? () => enableBillingMutation.mutate() : undefined}
             />
           </div>
+          <AcceptanceCard canControl={!isAuthEnabled || hasPermission('printers:control')} />
         </div>
       )}
 

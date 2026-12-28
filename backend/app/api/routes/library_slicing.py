@@ -59,7 +59,14 @@ from backend.app.schemas.slicer import (
     SliceRequest,
     SliceResponse,
 )
-from backend.app.services import low_prime_tower, slice_calibration, support_interface
+from backend.app.services import (
+    build_plates,
+    low_prime_tower,
+    manual_layout,
+    slice_calibration,
+    slice_plates,
+    support_interface,
+)
 from backend.app.services.archive import ThreeMFParser
 from backend.app.services.design_settings import (
     DesignOverride,
@@ -408,6 +415,8 @@ async def _run_slicer_with_fallback(
     request: SliceRequest,
     current_user_id: int | None = None,
     job_id: int | None = None,
+    # (Platte, Anzahl), wenn je Platte eine Datei entsteht: für die Fortschrittsmeldung
+    plate_of: tuple[int, int] | None = None,
 ):
     """Validate presets, dispatch to the right sidecar, run the slicer with
     the auto-fallback for 3MF inputs whose `--load-settings` path crashes the
@@ -473,6 +482,14 @@ async def _run_slicer_with_fallback(
     # support filament 1" — the reporter's exact scenario.
     if request.bed_type:
         presets["process"] = _patch_process_bed_type(presets["process"], request.bed_type)
+    if request.build_plate_id:
+        plate = build_plates.build_plates.get(request.build_plate_id)
+        if plate is None:
+            raise HTTPException(
+                status_code=400, detail="Diese eigene Druckplatte gibt es nicht mehr. Bitte neu wählen."
+            )
+        presets["process"] = _patch_process_bed_type(presets["process"], plate["base"])
+        filament_jsons = build_plates.apply_temperature(filament_jsons, plate)
 
     # Eigene Kalibrierwerte (Temperatur, erste Schicht, Rückzug, Glätten) über die Profile legen. Vor den Werten
     # aus der Datei und denen aus dem Slice-Fenster: Was jemand ausdrücklich wählt, gewinnt.
@@ -525,7 +542,8 @@ async def _run_slicer_with_fallback(
     # specific fields the user changed (printer/process/filament) while
     # the embedded plate / model definitions remain intact.
     is_3mf = model_filename.lower().endswith(".3mf")
-    primary_bytes = model_bytes
+    layout = await manual_layout.apply(request, model_bytes, model_filename)
+    primary_bytes = layout.model_bytes
     if is_3mf:
         # Strip inherit/unset sentinels from Metadata/project_settings.config
         # so the CLI's StaticPrintConfig range validator accepts the file
@@ -616,7 +634,7 @@ async def _run_slicer_with_fallback(
     # user's deliberate layout. The bed-type and arrange flags are
     # orthogonal so this decision doesn't interact with the #1337 build-
     # plate override.
-    cross_class_arrange = False
+    cross_class_arrange = other_model = False
     if is_3mf:
         from backend.app.services.slicer_3mf_convert import (
             extract_source_printer_model,
@@ -625,6 +643,7 @@ async def _run_slicer_with_fallback(
 
         source_model = extract_source_printer_model(primary_bytes)
         target_model = await _resolve_target_printer_model(db, user, request)
+        other_model = bool(source_model and target_model and source_model != target_model)
         if source_model and target_model and is_dual_nozzle_model(source_model) != is_dual_nozzle_model(target_model):
             logger.info(
                 "Cross-nozzle-class re-slice (%s -> %s): enabling --arrange so BS reconciles "
@@ -638,8 +657,30 @@ async def _run_slicer_with_fallback(
     # is a union with the cross-class decision above — a user opt-out must
     # not be able to switch off the flag that keeps a class-crossing slice
     # from crashing — while orient is user-driven only.
-    arrange_flag = cross_class_arrange or request.auto_arrange
+    # Kopien liegen übereinander, bis der Slicer sie anordnet
+    arrange_flag = cross_class_arrange or request.auto_arrange or request.copies > 1
     orient_flag = request.auto_orient
+    if layout.edited and not arrange_flag:
+
+        async def _resolved_printer(profile: str) -> dict:
+            return (await service.resolve_profile(profile, "machine")).values
+
+        try:
+            await manual_layout.check(
+                layout,
+                primary_bytes,
+                model_filename,
+                plate=request.plate,
+                printer_json=None if embedded_mode else presets["printer"],
+                resolve_printer=_resolved_printer,
+                other_model=other_model and not embedded_mode,
+            )
+        except SlicerApiUnavailableError as exc:
+            await service.close()
+            raise SliceJobHttpError(502, str(exc), "sidecar_unreachable") from exc
+        except BaseException:
+            await service.close()
+            raise
     # When this slice is dispatcher-tracked, generate a request_id so
     # the sidecar publishes progress under it, and wire a callback that
     # forwards each frame onto SliceDispatchService.set_progress for the
@@ -654,6 +695,8 @@ async def _run_slicer_with_fallback(
         progress_request_id = str(uuid4())
 
         def _on_progress(snapshot: dict) -> None:
+            if plate_of is not None:
+                snapshot = {**snapshot, "multi_plate_index": plate_of[0], "multi_plate_count": plate_of[1]}
             _dispatch.set_progress(job_id, snapshot)
 
         progress_callback = _on_progress
@@ -876,6 +919,10 @@ async def _run_slicer_with_fallback(
         except SlicerApiServerError as exc:
             rejection = _slicer_rejection_message(str(exc))
             if rejection:
+                if request.copies > 1 and "arrang" in rejection.lower():
+                    rejection = (
+                        f"{request.copies} Kopien passen nicht auf die Platte. Bitte weniger wählen. ({rejection})"
+                    )
                 # The slicer ran and rejected the job for a content reason —
                 # the chosen printer/process/filament *were* applied. Falling
                 # back to embedded settings would silently re-slice for the
@@ -1067,6 +1114,8 @@ async def slice_and_persist(
     request: SliceRequest | None,
     current_user_id: int | None,
     job_id: int | None = None,
+    # (Platte, Anzahl), wenn je Platte eine Datei entsteht: für die Fortschrittsmeldung
+    plate_of: tuple[int, int] | None = None,
     # T10-Follow-up, in-Browser-Kern: ein vom Aufrufer vorgefertigtes Ergebnis
     # (Container bereits gebaut), statt über den Slice-Service zu laufen. Der
     # Persistenzteil ab hier ist für beide Wege identisch; ``request`` bleibt
@@ -1097,6 +1146,7 @@ async def slice_and_persist(
             request=library_request,
             current_user_id=current_user_id,
             job_id=job_id,
+            plate_of=plate_of,
         )
 
     # Same reduction as the archive sink: ``model_filename`` may be built from
@@ -1132,7 +1182,11 @@ async def slice_and_persist(
     # falls through to the unmodified bytes on any render error. In a thread:
     # a large plate renders for seconds, and on the event loop that stalled
     # every request and printer connection for as long (#3135).
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    # Gedrehte oder vervielfachte Objekte: Das Bild aus der Vorlage zeigt die alte Lage
+    relaid = request is not None and (bool(request.object_rotations) or request.copies > 1)
+    result = result._replace(
+        content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, replace_existing=relaid)
+    )
     out_path.write_bytes(result.content)
 
     # Extract thumbnail from the produced 3MF so the library card shows a
@@ -1232,6 +1286,8 @@ async def slice_and_persist_as_archive(
     source_archive,  # PrintArchive — hint kept loose to avoid cyclic import
     current_user_id: int | None,
     job_id: int | None = None,
+    # (Platte, Anzahl), wenn je Platte eine Datei entsteht: für die Fortschrittsmeldung
+    plate_of: tuple[int, int] | None = None,
     # T9/T10-Vertiefung, in-Browser-Kern: vom Aufrufer vorgefertigtes Ergebnis
     # (Container gebaut) statt dem Sidecar laufen lassen.
     prefetched_result: SliceResult | None = None,
@@ -1268,6 +1324,7 @@ async def slice_and_persist_as_archive(
             model_filename=model_filename,
             request=archive_request,
             job_id=job_id,
+            plate_of=plate_of,
             current_user_id=current_user_id,
         )
 
@@ -1303,7 +1360,11 @@ async def slice_and_persist_as_archive(
     # at all. Server-side render fills the gap; no-op when the slicer did
     # embed (desktop Studio path) and best-effort on any render error. Off the
     # event loop, like the library-slice path (#3135).
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    # Gedrehte oder vervielfachte Objekte: Das Bild aus der Vorlage zeigt die alte Lage
+    relaid = request is not None and (bool(request.object_rotations) or request.copies > 1)
+    result = result._replace(
+        content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, replace_existing=relaid)
+    )
     out_path.write_bytes(result.content)
 
     # Extract a thumbnail for the new archive card. Priority order:
@@ -1329,7 +1390,7 @@ async def slice_and_persist_as_archive(
 
     src_3mf_path = app_settings.base_dir / source_archive.file_path
     source_plate_bytes = _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
-    if source_plate_bytes:
+    if source_plate_bytes and not relaid:
         thumb_dest = archive_dir / "thumbnail.png"
         thumb_dest.write_bytes(source_plate_bytes)
         thumbnail_path = thumb_dest.relative_to(app_settings.base_dir).as_posix()
@@ -1406,7 +1467,9 @@ async def slice_and_persist_as_archive(
         thumbnail_path=thumbnail_path,
         # Inherit identity from the source archive so the new entry shows
         # up alongside its sibling in the archives list.
-        print_name=(source_archive.print_name or base_name) + " (re-sliced)",
+        print_name=(source_archive.print_name or base_name)
+        + (f" - Platte {plate_of[0]}" if plate_of and source_archive.print_name else "")
+        + " (re-sliced)",
         print_time_seconds=result.print_time_seconds,
         filament_used_grams=filament_g or None,
         filament_type=new_filament_type,
@@ -1541,18 +1604,30 @@ async def slice_library_file(
     async def _run(job_id: int):
         async with async_session() as task_db:
             try:
-                response = await slice_and_persist(
-                    task_db,
-                    model_bytes=model_bytes,
-                    model_filename=model_filename,
-                    folder_id=folder_id,
-                    extra_metadata={"sliced_from_library_file_id": source_lib_file_id},
-                    request=request,
-                    current_user_id=user_id,
-                    job_id=job_id,
+                responses = await slice_plates.run_each(
+                    lambda name, part, plate_of: slice_and_persist(
+                        task_db,
+                        model_bytes=model_bytes,
+                        model_filename=name,
+                        folder_id=folder_id,
+                        extra_metadata={"sliced_from_library_file_id": source_lib_file_id},
+                        request=part,
+                        current_user_id=user_id,
+                        job_id=job_id,
+                        plate_of=plate_of,
+                    ),
+                    model_bytes,
+                    model_filename,
+                    request,
                 )
             except HTTPException as exc:
                 raise http_exception_to_job_error(exc) from exc
+        response = responses[0]
+        if len(responses) > 1:
+            fallback = next((r.external_write_fallback for r in responses if r.external_write_fallback), None)
+            response = response.model_copy(
+                update={"library_file_ids": [r.library_file_id for r in responses], "external_write_fallback": fallback}
+            )
         return response.model_dump()
 
     job = await slice_dispatch.enqueue(

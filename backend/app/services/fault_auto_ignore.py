@@ -22,6 +22,7 @@ from typing import Any
 
 from backend.app.core.config import settings
 from backend.app.core.tasks import spawn_background_task
+from backend.app.services.build_plates import build_plates
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.printer_manager import printer_manager
 
@@ -159,6 +160,11 @@ class FaultAutoIgnore:
             chosen = self._entry(printer_id).get("groups") or []
             return [name for name in GROUPS if name in chosen]
 
+    def _active_groups(self, printer_id: int) -> list[str]:
+        """Freigegebene Gruppen des Druckers und die der eingelegten eigenen Druckplatte."""
+        chosen = {*self.enabled(printer_id), *build_plates.ignored_groups(printer_id)}
+        return [name for name in GROUPS if name in chosen]
+
     def status(self, printer_id: int) -> dict[str, Any]:
         with self._lock:
             enabled = self.enabled(printer_id)
@@ -193,7 +199,7 @@ class FaultAutoIgnore:
 
     def _released(self, printer_id: int, state: Any) -> tuple[list[Any], set[str]]:
         """Freigegebene Störungen, die gerade übergangen werden dürfen, und die Codes ihrer Begleithinweise."""
-        enabled = self.enabled(printer_id)
+        enabled = self._active_groups(printer_id)
         if not enabled or getattr(state, "state", None) not in _ACTIVE_STATES:
             return [], set()
         codes = frozenset().union(*(GROUPS[name].codes for name in enabled))
@@ -227,7 +233,7 @@ class FaultAutoIgnore:
 
     def note_status(self, printer_id: int, state: Any) -> None:
         """Bei jeder Druckermeldung aufrufen. Startet das Übergehen, sobald der Druck an einer Freigabe hängt."""
-        if not self.enabled(printer_id):
+        if not self._active_groups(printer_id):
             self._runs.pop(printer_id, None)
             return
         run = self._runs.setdefault(printer_id, _Run())

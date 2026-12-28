@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader } from './Card';
 import { Toggle } from './Toggle';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import { TrialBadge } from './TrialBadge';
 import { useFaultTexts } from '../hooks/useFaultTexts';
 import { formatDateTime } from '../utils/date';
 
@@ -46,7 +47,7 @@ export function FaultAutoIgnoreCard() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-bambu-green" />
-            <h2 className="text-lg font-semibold text-white">{t('faultAutoIgnore.title')}</h2>
+            <h2 className="text-lg font-semibold text-white">{t('faultAutoIgnore.title')}<TrialBadge feature="fault_ignore" /></h2>
           </div>
           {printers && printers.length > 1 && (
             <select

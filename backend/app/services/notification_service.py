@@ -2095,6 +2095,33 @@ class NotificationService:
             variables=variables,
         )
 
+    async def on_print_paused(
+        self,
+        printer_id: int,
+        printer_name: str,
+        filename: str,
+        reason: str,
+        db: AsyncSession,
+        image_data: bytes | None = None,
+    ):
+        """Gewollte Pause (in der Datei oder am Drucker), statt einer Fehlermeldung (#2986)."""
+        providers = await self._get_providers_for_event(db, "on_print_paused", printer_id)
+        if not providers:
+            return
+        variables = {"printer": printer_name, "filename": self._clean_filename(filename), "reason": reason}
+        title, message = await self._build_message_from_template(db, "print_paused", variables)
+        await self._send_to_providers(
+            providers,
+            title,
+            message,
+            db,
+            "print_paused",
+            printer_id,
+            printer_name,
+            image_data=image_data,
+            variables=variables,
+        )
+
     async def on_plate_clear_required(
         self,
         printer_id: int,
@@ -2152,6 +2179,32 @@ class NotificationService:
         title, message = await self._build_message_from_template(db, "filament_low", variables)
         await self._send_to_providers(
             providers, title, message, db, "filament_low", printer_id, printer_name, variables=variables
+        )
+
+    async def on_spool_switched(
+        self,
+        printer_id: int,
+        printer_name: str,
+        slot: str,
+        backup_slot: str,
+        remaining_grams: int | None,
+        db: AsyncSession,
+    ):
+        """Handle a backup spool taking over mid-print. Shares the switch for low filament: an empty spool is one."""
+        providers = await self._get_providers_for_event(db, "on_filament_low", printer_id)
+        if not providers:
+            return
+
+        variables = {
+            "printer": printer_name,
+            "slot": slot,
+            "backup_slot": backup_slot,
+            "remaining": "–" if remaining_grams is None else f"{remaining_grams} g",
+        }
+
+        title, message = await self._build_message_from_template(db, "spool_switched", variables)
+        await self._send_to_providers(
+            providers, title, message, db, "spool_switched", printer_id, printer_name, variables=variables
         )
 
     async def on_maintenance_due(

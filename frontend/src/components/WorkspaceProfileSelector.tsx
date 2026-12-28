@@ -18,24 +18,24 @@ const PROFILE_OPTIONS: Array<{
     icon: Home,
     deTitle: 'Basis / Hobby',
     enTitle: 'Basic / Hobby',
-    deDesc: 'Fokus auf Drucker, Warteschlange, Archiv, Dateien, Inventar und Wartung.',
-    enDesc: 'Focused on printers, queue, archives, files, inventory, and maintenance.',
+    deDesc: 'Alles für den eigenen Drucker, ohne Finanzen, Shop, Kundenportal und Farm-Automatik. Voreinstellung.',
+    enDesc: 'Everything for your own printer, without billing, shop, customer portal, or farm automation. Default.',
   },
   {
     id: 'workshop',
     icon: Wrench,
     deTitle: 'Werkstatt & Automation',
     enTitle: 'Workshop & Automation',
-    deDesc: 'Alle Werkstatt-, KI-, Fehlerhilfe- und Automationsfunktionen ohne Finanzen.',
-    enDesc: 'All workshop, AI, error-help, and automation features without billing.',
+    deDesc: 'Wie Hobby, dazu die Farm-Automatik mit Plattenwechsler.',
+    enDesc: 'Like Hobby, plus farm automation with a plate changer.',
   },
   {
     id: 'commercial',
     icon: Building2,
     deTitle: 'Gewerbe / Vollumfang',
     enTitle: 'Commercial / Full',
-    deDesc: 'Vollständige Oberfläche inklusive Angebote, Rechnungen und XRechnung/DATEV.',
-    enDesc: 'Full workspace including quotes, invoices, and accounting exports.',
+    deDesc: 'Vollständige Oberfläche inklusive Shop, Kundenportal, Angebote, Rechnungen und XRechnung/DATEV.',
+    enDesc: 'Full workspace including shop, customer portal, quotes, invoices, and accounting exports.',
   },
 ];
 
@@ -59,14 +59,14 @@ export function WorkspaceProfileSelector() {
       <CardHeader>
         <h2 className="text-lg font-semibold text-white flex items-center gap-2">
           <Layers className="w-5 h-5 text-bambu-green" />
-          {isDe ? 'Oberflächen-Profil (Seitenleiste)' : 'Workspace Profile (Sidebar)'}
+          {isDe ? 'Oberflächen-Profil' : 'Workspace Profile'}
         </h2>
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-sm text-bambu-gray">
           {isDe
-            ? 'Blendet nicht benötigte Bereiche in der Seitenleiste aus, ohne Funktionen abzuschalten.'
-            : 'Hides unused navigation entries in the sidebar without disabling backend features.'}
+            ? 'Blendet nicht benötigte Bereiche aus, ohne Funktionen abzuschalten.'
+            : 'Hides areas you do not need without disabling backend features.'}
         </p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {PROFILE_OPTIONS.map((opt) => {

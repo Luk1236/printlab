@@ -80,6 +80,8 @@ import { QueueItemFlags, QueuePriorityFilter } from '../components/QueuePriority
 import { QueueForecastPanel } from '../components/QueueForecastPanel';
 import QueueTimelineGantt from '../components/QueueTimelineGantt';
 import { EcommerceFulfillmentPanel } from '../components/EcommerceFulfillmentPanel';
+import { QueueLoadedFirstToggle } from '../components/QueueLoadedFirstToggle';
+import { QueueTodoList } from '../components/QueueTodoList';
 import { QueueMaterialPrecheckBanner } from '../components/QueueMaterialPrecheckBanner';
 import { QueueStaggerButton } from '../components/QueueStaggerButton';
 import { BulkEditModal } from '../components/QueueBulkEditModal';
@@ -1209,6 +1211,17 @@ export function QueuePage() {
     onError: () => showToast(t('queue.toast.cancelFailed'), 'error'),
   });
 
+  // „Erneut einreihen“ im Verlauf: Kopie mit allen Einstellungen, ohne Dialog (#4018).
+  const requeueMutation = useMutation({
+    mutationFn: (item: PrintQueueItem) => api.requeueItem(item.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['queue'] });
+      queryClient.invalidateQueries({ queryKey: ['batches'] });
+      showToast(t('queue.toast.requeued'));
+    },
+    onError: () => showToast(t('queue.toast.requeueFailed'), 'error'),
+  });
+
   const removeMutation = useMutation({
     mutationFn: (id: number) => api.removeFromQueue(id),
     onSuccess: (result) => {
@@ -2151,9 +2164,11 @@ export function QueuePage() {
             <span className="hidden sm:inline">{t('queue.sjf.label', 'SJF')}</span>
             <span className={`w-1.5 h-1.5 rounded-full ${settings?.queue_shortest_first ? 'bg-bambu-green' : 'bg-bambu-gray'}`} />
           </button>
+          <QueueLoadedFirstToggle enabled={settings?.queue_loaded_filament_first ?? false} />
         </div>
       )}
 
+      {activeTab === 'queue' && <QueueTodoList onStart={(id) => startMutation.mutate({ id })} startBusy={startMutation.isPending} />}
       {activeTab === 'queue' && <QueueMaterialPrecheckBanner />}
       {activeTab === 'queue' && <QueueForecastPanel items={queue ?? []} printers={printers ?? []} statuses={printerStatusMap} sjfEnabled={settings?.queue_shortest_first ?? false} />}
       {activeTab === 'queue' && <QueueTimelineGantt timeFormat={timeFormat} />}
@@ -2202,7 +2217,8 @@ export function QueuePage() {
           onSortByChange={setHistorySortBy}
           onSortAscToggle={() => setHistorySortAsc(!historySortAsc)}
           onRemove={(item) => setConfirmAction({ type: 'remove', item })}
-          onRequeue={setRequeueItem}
+          onRequeue={requeueMutation.mutate}
+          requeueBusy={requeueMutation.isPending}
           timeFormat={timeFormat}
           batchCollapsed={batchCollapsed}
           toggleBatchCollapsed={toggleBatchCollapsed}

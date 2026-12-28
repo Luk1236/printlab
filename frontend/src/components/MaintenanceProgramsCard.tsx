@@ -20,12 +20,14 @@ import type {
 import { Button } from './Button';
 import { Card, CardContent } from './Card';
 import { useToast } from '../contexts/ToastContext';
+import { useUiProfile } from '../hooks/useUiProfile';
 
 interface MaintenanceProgramsCardProps {
   canControl: boolean;
 }
 
 export function MaintenanceProgramsCard({ canControl }: MaintenanceProgramsCardProps) {
+  const uiProfile = useUiProfile();
   const { t } = useTranslation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -572,13 +574,16 @@ export function MaintenanceProgramsCard({ canControl }: MaintenanceProgramsCardP
               {t('maintenance.programs.autoCancel')}
             </Button>
           </div>
-          <FarmLoopCockpit
-            printerId={printerId}
-            autoPlateChange={autoPlateChange as ExtendedAutoPlateChange | null}
-            canControl={canControl}
-            disabled={autoMutation.isPending}
-            onModeChange={(mode) => autoMutation.mutate({ mode } as unknown as Partial<AutoPlateChange>)}
-          />
+          {/* Läuft die Automatik schon, bleibt sie auch im Hobby-Profil bedienbar. */}
+          {(uiProfile !== 'hobby' || autoPlateChange?.enabled) && (
+            <FarmLoopCockpit
+              printerId={printerId}
+              autoPlateChange={autoPlateChange as ExtendedAutoPlateChange | null}
+              canControl={canControl}
+              disabled={autoMutation.isPending}
+              onModeChange={(mode) => autoMutation.mutate({ mode } as unknown as Partial<AutoPlateChange>)}
+            />
+          )}
           {autoPlateChange?.use_plate_station && <PlateStationPanel printerId={printerId} canControl={canControl} />}
         </div>
 

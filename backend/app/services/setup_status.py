@@ -7,7 +7,6 @@ Liest nur vorhandenen Zustand (Anmeldung, Drucker, Meldewege, Sicherung, Signatu
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import is_auth_enabled
 from backend.app.models.printer import Printer
-from backend.app.services import alert_channels, pi_health, update_guard, update_signature
+from backend.app.services import alert_channels, external_backup, pi_health, update_guard, update_signature
 
 ORDER = (
     ("auth", "required"),
@@ -37,7 +36,7 @@ async def collect(db: AsyncSession, data_dir: Path, remote: dict[str, Any] | Non
     printers = (await db.execute(select(func.count()).select_from(Printer))).scalar_one()
     alerts = alert_channels.status(data_dir)
     external = pi_health.external_backup_status(data_dir)
-    target = os.environ.get("PRINTLAB_BACKUP_TARGET", "").strip()
+    target, _source = external_backup.target(data_dir)
     storage = pi_health.storage_kind(data_dir)
     remote = remote or {}
     connected = remote.get("state") == "connected"

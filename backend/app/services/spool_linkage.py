@@ -102,6 +102,13 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                         continue
                 else:
                     current_tray = _find_tray_in_ams_data(ams_data, assignment.ams_id, assignment.tray_id)
+                    if not current_tray and not any(
+                        isinstance(unit, dict) and str(unit.get("id")) == str(assignment.ams_id)
+                        for unit in ams_data or []
+                    ):
+                        # Das ganze AMS fehlt in der Meldung, etwa kurz nach dem Einschalten (#4040). Das sagt
+                        # nichts über seine Fächer: Zuordnung behalten, die nächste vollständige Meldung entscheidet.
+                        continue
                 if not current_tray:
                     if printing_now:
                         logger.info(

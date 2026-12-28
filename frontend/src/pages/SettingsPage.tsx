@@ -46,7 +46,7 @@ import { LdapUserPicker } from '../components/LdapUserPicker';
 import { VirtualPrinterList } from '../components/VirtualPrinterList';
 import { SpoolBuddySettings } from '../components/SpoolBuddySettings';
 import { AiChecksCard } from '../components/AiChecksCard';
-import { FaultAutoIgnoreCard } from '../components/FaultAutoIgnoreCard';
+import { FaultAndPlateCards } from '../components/plate/FaultAndPlateCards';
 import { FailureDetectionSettings } from '../components/FailureDetectionSettings';
 import { EmailSettings } from '../components/EmailSettings';
 import { LDAPSettings } from '../components/LDAPSettings';
@@ -65,7 +65,7 @@ import { WLEDSettings } from '../components/WLEDSettings';
 import { SetupSettingsSection } from '../components/settings/SetupSettingsSection';
 import { SystemSettingsSection } from '../components/settings/SystemSettingsSection';
 import { UpdatesSettingsSection } from '../components/settings/UpdatesSettingsSection';
-import { BackupIntegrityCard } from '../components/settings/BackupIntegrityCard';
+import { BackupSettingsSection } from '../components/settings/BackupSettingsSection';
 import { ApiKeysSettingsSection } from '../components/settings/ApiKeysSettingsSection';
 import { FilamentSettingsSection } from '../components/settings/FilamentSettingsSection';
 import { PasskeySettingsCard } from '../components/settings/PasskeySettingsCard';
@@ -75,9 +75,6 @@ import { GeneralSettingsSection, type GeneralSubTab } from '../components/settin
 // T9-Vertiefung: Kartendielen, die nur in ihrem Reiter sichtbar sind, laden
 // nach (React.lazy) — der Einstiegs-Chunk der Einstellungen bleibt schlank und
 // die Tailscale-Ladegrenze wird geschrumpft. Das Muster wie in App.tsx.
-const LazyGitHubBackupSettings = lazy(() =>
-  import('../components/GitHubBackupSettings').then((m) => ({ default: m.GitHubBackupSettings }))
-);
 const LazySlicerPipelinesPanel = lazy(() =>
   import('../components/SlicerPipelinesPanel').then((m) => ({ default: m.SlicerPipelinesPanel }))
 );
@@ -4100,23 +4097,12 @@ export function SettingsPage() {
       {activeTab === 'failure-detection' && (
         <div id="card-failure-detection" className="space-y-6">
           <AiChecksCard />
-          <FaultAutoIgnoreCard />
+          <FaultAndPlateCards />
           <FailureDetectionSettings />
         </div>
       )}
 
-      {activeTab === 'backup' && (
-        <div id="card-backup">
-          <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 rounded-lg flex items-start gap-2">
-            <Shield className="text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" size={16} />
-            <p className="text-sm text-amber-700 dark:text-amber-400">{t('backup.includesEncryptionKey')}</p>
-          </div>
-          <BackupIntegrityCard />
-          <Suspense fallback={SECTION_FALLBACK}>
-            <LazyGitHubBackupSettings />
-          </Suspense>
-        </div>
-      )}
+      {activeTab === 'backup' && <BackupSettingsSection />}
 
       {/* Disable Authentication Confirmation Modal */}
       {showDisableAuthConfirm && (

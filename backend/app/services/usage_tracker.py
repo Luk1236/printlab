@@ -381,8 +381,13 @@ async def persist_session(
         await own_db.commit()
 
 
-async def record_tray_change(db: AsyncSession | None, printer_id: int, tray_global: int, layer_num: int) -> None:
+async def record_tray_change(
+    db: AsyncSession | None, printer_id: int, tray_global: int, layer_num: int
+) -> tuple[list, list | None] | None:
     """Append one tray change to the persisted log.
+
+    Returns the log including the new entry and the print's slot-to-tray
+    mapping, or None when nothing was added.
 
     No-op when no print-start row exists — a tray change outside a tracked
     print has nothing to attribute.
@@ -399,17 +404,19 @@ async def record_tray_change(db: AsyncSession | None, printer_id: int, tray_glob
     async with _tray_change_locks.setdefault(printer_id, asyncio.Lock()), _own_session(db)() as own_db:
         row = await own_db.get(ActivePrintSession, printer_id)
         if row is None:
-            return
+            return None
 
         log = [list(entry) for entry in (row.tray_change_log or [])]
         entry = [tray_global, layer_num]
         if log and log[-1] == entry:
             # print-start seeds the log from PrinterState, which may already
             # hold a change this callback is also reporting.
-            return
+            return None
         log.append(entry)
         row.tray_change_log = log
+        mapping = row.ams_mapping
         await own_db.commit()
+        return log, mapping
 
 
 async def get_persisted_print_name(db: AsyncSession, printer_id: int) -> str | None:
@@ -525,6 +532,18 @@ async def _charge_spool(db: AsyncSession, spool_id: int, weight_grams: float, la
         )
         .execution_options(synchronize_session="fetch")
     )
+
+
+def _backup_evidence(printer_id: int, state, used: list[dict]) -> dict:
+    """What tells a backup switch from a colour change: filaments in the trays and slicer, and the chosen backups."""
+    from backend.app.services import spool_backup
+    from backend.app.utils.tray_split import slot_filaments_from_usage, tray_filaments_from_raw
+
+    return {
+        "tray_filaments": tray_filaments_from_raw(getattr(state, "raw_data", None)),
+        "slot_filaments": slot_filaments_from_usage(used),
+        "backup_of": spool_backup.backup_trays(printer_id),
+    }
 
 
 async def _resolve_spool_id_for_tray(
@@ -1721,21 +1740,48 @@ async def _track_from_3mf(
     tray_now_override: int | None = None
     tray_changes: list[tuple[int, int]] = []  # [(global_tray_id, layer_num), ...]
     state = printer_manager.get_status(printer_id) if len(nonzero_slots) == 1 else None
-    if state is not None:
-        tray_changes = getattr(state, "tray_change_log", []) or []
-    elif len(nonzero_slots) > 1:
+    # Per-slot change lists of a multi-filament print with a backup switch.
+    slot_changes: dict[int, list[tuple[int, int]]] = {}
+    _switch_state = state if len(nonzero_slots) == 1 else printer_manager.get_status(printer_id)
+    _log = list(getattr(_switch_state, "tray_change_log", None) or [])
+    # Only a mapping from print start says which tray a slot started on: the
+    # live MQTT one may already name the backup, a colour match is a guess.
+    _start_mapping = slot_to_tray if mapping_source in ("print_cmd", "queue") else None
+    if len(nonzero_slots) == 1:
+        tray_changes = _log
+        if _log and _start_mapping:
+            from backend.app.utils.tray_split import single_slot_backup_start
+
+            tray_changes = single_slot_backup_start(
+                _log,
+                nonzero_slots[0].get("slot_id", 0),
+                _start_mapping,
+                **_backup_evidence(printer_id, _switch_state, nonzero_slots),
+            )
+    elif len(_log) > 1 or (_log and _start_mapping):
         # Multi-material print: every filament change moves tray_now, so the
-        # log can't be read as "this slot moved to that tray" and splitting
-        # would attribute worse than the mapping does. Say so rather than
-        # silently dropping the evidence — a runout mid-print on a
-        # multi-material job still lands entirely on the mapped tray.
-        _multi_state = printer_manager.get_status(printer_id)
-        if len(getattr(_multi_state, "tray_change_log", []) or []) > 1:
+        # log can't be split as a whole. A backup switch is the one entry that
+        # loads a tray outside the mapping; slot_tray_changes turns it into the
+        # change list of the slot that ran out.
+        reason: str | None = f"the mapping came from {mapping_source or 'nowhere'}, not from print start"
+        if _start_mapping:
+            from backend.app.utils.tray_split import slot_tray_changes
+
+            slot_changes, reason = slot_tray_changes(
+                _log,
+                _start_mapping,
+                [u.get("slot_id", 0) for u in nonzero_slots],
+                **_backup_evidence(printer_id, _switch_state, nonzero_slots),
+            )
+        if slot_changes:
+            logger.info("[UsageTracker] 3MF: backup switch per slot: %s (will split weight)", slot_changes)
+        elif reason:
             logger.warning(
                 "[UsageTracker] 3MF: %d tray changes observed but %d filament slots used — "
-                "splitting needs a single slot, attributing by mapping alone (printer %d, archive %s)",
-                len(_multi_state.tray_change_log),
+                "cannot tell a backup switch apart (%s), attributing by mapping alone (printer %d, archive %s)",
+                len(_log),
                 len(nonzero_slots),
+                reason,
                 printer_id,
                 archive_id,
             )
@@ -1836,7 +1882,10 @@ async def _track_from_3mf(
         # ``utils.tray_split.compute_tray_split_grams`` (#1793) — both
         # inventory backends must attribute segments identically or a
         # user running dual-mode sees divergent totals.
-        if len(tray_changes) > 1:
+        # A single-filament print splits on the whole log, a multi-filament
+        # one only the slots a backup switch moved, on their own lists.
+        split_changes = tray_changes if len(tray_changes) > 1 else slot_changes.get(slot_id, [])
+        if len(split_changes) > 1:
             # Compute total weight for this slot (same logic as normal path)
             if layer_grams and slot_id in layer_grams:
                 total_weight = layer_grams[slot_id]
@@ -1873,17 +1922,25 @@ async def _track_from_3mf(
 
             from backend.app.utils.tray_split import compute_tray_split_grams
 
+            # An aborted print has only the grams up to its last layer, so the
+            # linear split must run over those layers, not the whole print's.
+            split_layers = getattr(_switch_state, "total_layers", 0) or 0
+            if status != "completed" and last_layer_num > 0:
+                split_layers = max([last_layer_num] + [layer for _, layer in split_changes])
+
             segments = compute_tray_split_grams(
-                tray_changes=tray_changes,
+                tray_changes=split_changes,
                 total_weight=total_weight,
                 slot_id=slot_id,
                 layer_usage=split_layer_usage,
                 density=split_props.get("density", 1.24),
                 diameter=split_props.get("diameter", 1.75),
-                total_layers=(state.total_layers if state else 0) or 0,
+                total_layers=split_layers,
                 last_layer_num=last_layer_num,
             )
 
+            # A tray refilled and loaded again has two segments of its own.
+            covered_before = set(handled_trays)
             for seg_idx, tray_global, segment_grams in segments:
                 if segment_grams <= 0:
                     continue
@@ -1900,11 +1957,11 @@ async def _track_from_3mf(
                     seg_tray_id = tray_global % 4
 
                 seg_key = (seg_ams_id, seg_tray_id)
-                if seg_key in handled_trays:
+                if seg_key in covered_before:
                     continue
 
-                seg_start_layer = tray_changes[seg_idx][1]
-                is_last = seg_idx + 1 >= len(tray_changes)
+                seg_start_layer = split_changes[seg_idx][1]
+                is_last = seg_idx + 1 >= len(split_changes)
                 # DEBUG (T7a-10): one line per split segment — a long runout
                 # print otherwise writes this per print onto the Pi's SD card
                 # after the issues it hunted (#1607, #1820, #2812) closed.
@@ -1915,7 +1972,7 @@ async def _track_from_3mf(
                     seg_ams_id,
                     seg_tray_id,
                     seg_start_layer,
-                    tray_changes[seg_idx + 1][1] if not is_last else "end",
+                    split_changes[seg_idx + 1][1] if not is_last else "end",
                     segment_grams,
                 )
 

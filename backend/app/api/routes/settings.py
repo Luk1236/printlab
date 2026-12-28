@@ -205,6 +205,7 @@ _BOOL_SETTING_KEYS = frozenset(
         "print_drying_enabled",
         "require_plate_clear",
         "queue_shortest_first",
+        "queue_loaded_filament_first",
         # default_bed_levelling / default_flow_cali / default_nozzle_offset_cali
         # are tri-state strings (off/on/auto) — parsed via the raw-string else
         # branch; the TriState validator coerces legacy "true"/"false" rows.

@@ -118,6 +118,7 @@ from backend.app.services.scheduler.filament import (  # noqa: F401 — Namensra
     _sliced_nozzle,
     _used_global_tray_ids,
 )
+from backend.app.services.scheduler.loaded_first import LoadedFilamentMixin
 from backend.app.services.scheduler.nozzles import (  # noqa: F401 — Namensraum bleibt hier
     _EMPTY_NOZZLE_SERIAL,
     _describe_filament,
@@ -201,7 +202,15 @@ def _terminal_queue_status(state) -> str | None:
     return _TERMINAL_STATE_QUEUE_STATUS.get(getattr(state, "state", None))
 
 
-class PrintScheduler(AvailabilityMixin, PreheatMixin, DryingMixin, WatchdogMixin, PlateHoldMixin, StockAlertsMixin):
+class PrintScheduler(
+    AvailabilityMixin,
+    PreheatMixin,
+    DryingMixin,
+    WatchdogMixin,
+    PlateHoldMixin,
+    StockAlertsMixin,
+    LoadedFilamentMixin,
+):
     """Background scheduler that processes the print queue."""
 
     # Built-in drying presets per filament type (from BambuStudio filament profiles)
@@ -3585,6 +3594,7 @@ class PrintScheduler(AvailabilityMixin, PreheatMixin, DryingMixin, WatchdogMixin
                         pre_subtask_id,
                         pre_gcode_file,
                         created_by_id=toast_uid,
+                        pre_fault_codes=plan.pre_fault_codes,
                     ),
                     name=f"watchdog-print-start-{item.id}",
                 )

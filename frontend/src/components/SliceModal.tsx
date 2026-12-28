@@ -20,6 +20,8 @@ import { useToast } from '../contexts/ToastContext';
 import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { resolveEngine } from '../lib/sliceEngines';
 import { DEFAULT_MODEL_TRANSFORM, type ModelTransform } from '../lib/browserSlice';
+import { objectEdits, type ObjectPositionMap, type ObjectRotationMap } from '../utils/objectPlacement';
+import { SliceOrientationSection } from './SliceOrientationSection';
 import { headClearanceFromProfile } from '../lib/nonplanarPreview';
 import type { QuickPresetId } from '../lib/slicerQuickPresets';
 import { PlatePickerModal } from './PlatePickerModal';
@@ -45,8 +47,9 @@ import {
   statesDifferentMaterial,
   type Slot,
 } from '../utils/slicePresetPicker';
-import { BED_TYPE_OPTIONS } from '../utils/bedType';
+import { BedTypeDropdown } from './plate/BedTypeDropdown';
 import { LoadedPlateHint } from './plate/LoadedPlateHint';
+import { TrialBadge } from './TrialBadge';
 
 export type SliceSource =
   | { kind: 'libraryFile'; id: number; filename: string }
@@ -276,6 +279,11 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
   // incompatible with high-temp filaments like ABS / ASA / PC, and the
   // user had no way to switch plates without cloning the preset.
   const [bedType, setBedType] = useState<string | null>(initialBedType);
+  const [buildPlateId, setBuildPlateId] = useState<string | null>(null);
+  const chooseBed = (bed: string | null, plateId: string | null = null) => {
+    setBedType(bed);
+    setBuildPlateId(plateId);
+  };
 
   // "Slice as designed" (#2611). When on, the backend honours the source
   // 3MF's embedded project_settings.config (the designer's own wall count,
@@ -298,6 +306,17 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
   const [interfaceColour, setInterfaceColour] = useState('#FFFFFF');
   const [smallTower, setSmallTower] = useState(false);
   const [autoArrange, setAutoArrange] = useState(defaultAutoArrange);
+  // Drehung und Verschiebung je Objekt; bleibt beim Wechsel der Platte erhalten, damit „Alle Platten“ alles mitnimmt
+  const [rotationEdits, setRotationEdits] = useState<ObjectRotationMap>({});
+  const [positionEdits, setPositionEdits] = useState<ObjectPositionMap>({});
+  useEffect(() => {
+    setRotationEdits({});
+    setPositionEdits({});
+  }, [source.kind, source.id]);
+  // Kopien der Platte, nur 3MF. Als Text gehalten, damit sich das Feld beim Tippen leeren lässt.
+  const [copiesText, setCopiesText] = useState('1');
+  const copies = Math.min(100, Math.max(1, Math.floor(Number(copiesText)) || 1));
+  const [onePerPlate, setOnePerPlate] = useState(false);
 
   // #2622: process settings the designer changed away from the stock preset,
   // carried onto the picked process profile so a cross-printer re-slice keeps
@@ -965,6 +984,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
     ) {
       throw new Error(t('slice.allPresetsRequired'));
     }
+    const objectRotations = objectEdits(rotationEdits, positionEdits, autoArrange || copiesActive);
     return {
       printer_preset: printerPreset,
       process_preset: processPreset,
@@ -983,6 +1003,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
         : {}),
       ...(plate != null ? { plate } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
+      ...(buildPlateId && !(useEmbedded && canUseEmbedded) ? { build_plate_id: buildPlateId } : {}),
       // The preset refs above are still sent (the backend validator requires
       // them) but go unused when this flag is set — the slicer falls back on
       // the file's embedded project_settings.config instead.
@@ -1012,6 +1033,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
       // them keeps the request identical to what older clients send.
       ...(autoOrient ? { auto_orient: true } : {}),
       ...(autoArrange ? { auto_arrange: true } : {}),
+      ...(objectRotations.length > 0 ? { object_rotations: objectRotations } : {}),
+      ...(copiesActive ? { copies } : {}),
+      ...(plate === 0 && onePerPlate ? { one_file_per_plate: true } : {}),
     };
   }
 
@@ -1029,6 +1053,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
     filamentPresets.every((r) => r != null) &&
     (!useSupportInterface || interfacePreset != null);
   const isEnqueuing = enqueueMutation.isPending || browserSliceMutation.isPending;
+  const canCopy = !isBrowserEngine && /\.3mf$/i.test(source.filename);
+  const copiesActive = canCopy && copies > 1 && !sliceAllPlates;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
 
@@ -1343,14 +1369,19 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                   does. */}
               <BedTypeDropdown
                 value={bedType}
-                onChange={setBedType}
+                plateId={buildPlateId}
+                onChange={chooseBed}
+                ownPlates={!isBrowserEngine}
+                materials={filamentPresets.map((ref) =>
+                  presetsQuery.data && ref ? findPreset(presetsQuery.data, ref, 'filament')?.filament_type : null,
+                )}
                 disabled={isEnqueuing || useEmbedded}
               />
               <LoadedPlateHint
                 printerPresetName={selectedPrinterName}
                 modelNames={compatIndex.bambuModelByShortCode}
                 value={bedType}
-                onApply={setBedType}
+                onApply={chooseBed}
                 disabled={isEnqueuing || useEmbedded}
               />
               {/* Layout passes (#2548) — the GUI's "Auto orient" / "Auto
@@ -1376,9 +1407,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                 <label className="flex items-start gap-2 text-sm text-bambu-gray cursor-pointer select-none">
                   <input
                     type="checkbox"
-                    checked={autoArrange}
+                    checked={autoArrange || copiesActive}
                     onChange={(e) => setAutoArrange(e.target.checked)}
-                    disabled={isEnqueuing}
+                    disabled={isEnqueuing || copiesActive}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>
@@ -1388,7 +1419,41 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                     </span>
                   </span>
                 </label>
+                {canCopy && (
+                  <label className="flex items-start gap-2 text-sm text-bambu-gray select-none">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      value={copiesText}
+                      onChange={(e) => setCopiesText(e.target.value)}
+                      onBlur={() => setCopiesText(String(copies))}
+                      disabled={isEnqueuing || sliceAllPlates}
+                      className="w-16 px-2 py-0.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm disabled:opacity-50"
+                    />
+                    <span>
+                      {t('slice.copies')}
+                      <span className="block text-xs text-bambu-gray/70">{t('slice.copiesHint')}</span>
+                    </span>
+                  </label>
+                )}
               </div>
+              {!isBrowserEngine && (
+                <SliceOrientationSection
+                  source={source}
+                  selectedPlateId={selectedPlate}
+                  sliceAllPlates={sliceAllPlates}
+                  rotations={rotationEdits}
+                  positions={positionEdits}
+                  autoOrient={autoOrient}
+                  autoArrange={autoArrange || copiesActive}
+                  copiesPlacement={copiesActive && !autoArrange}
+                  disabled={isEnqueuing}
+                  onRotationsChange={setRotationEdits}
+                  onPositionsChange={setPositionEdits}
+                />
+              )}
               {/* Filament reqs may need a server-side preview-slice for
                   unsliced project files (single-pass, then cached). Show a
                   scoped spinner so the user sees the printer/process
@@ -1469,6 +1534,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                     />
                     <span>
                       {t('slice.supportInterface')}
+                      <TrialBadge feature="support_interface" />
                       <span className="block text-xs text-bambu-gray/70">
                         {t('slice.supportInterfaceHint')}
                       </span>
@@ -1501,6 +1567,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                       />
                       <span>
                         {t('slice.smallTower')}
+                        <TrialBadge feature="small_tower" />
                         <span className="block text-xs text-bambu-gray/70">{t('slice.smallTowerHint')}</span>
                       </span>
                     </label>
@@ -1752,6 +1819,21 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
               {t('slice.allPlatesToggle', { count: totalPlateCount })}
             </label>
           )}
+          {canSliceAll && !isBrowserEngine && sliceAllPlates && (
+            <label
+              className="flex items-center gap-2 mr-auto text-sm text-bambu-gray cursor-pointer select-none"
+              title={t('slice.onePerPlateTitle')}
+            >
+              <input
+                type="checkbox"
+                checked={onePerPlate}
+                onChange={(e) => setOnePerPlate(e.target.checked)}
+                disabled={isEnqueuing}
+                className="cursor-pointer"
+              />
+              {t('slice.onePerPlateToggle')}
+            </label>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1780,7 +1862,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                   : t('slice.enqueuing')}
               </>
             ) : sliceAllPlates ? (
-              t('slice.actionAll', { count: totalPlateCount })
+              t(onePerPlate ? 'slice.actionAllSeparate' : 'slice.actionAll', { count: totalPlateCount })
             ) : (
               t('slice.action')
             )}
@@ -1850,38 +1932,6 @@ function CloudStatusBanner({
       <Icon className="w-4 h-4 flex-shrink-0 mt-0.5" />
       <span>{t(key, fallback)}</span>
     </div>
-  );
-}
-
-function BedTypeDropdown({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: string | null;
-  onChange: (value: string | null) => void;
-  disabled?: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <label className="block">
-      <span className="block text-xs text-bambu-gray mb-1">
-        {t('slice.bedType.label')}
-      </span>
-      <select
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
-        disabled={disabled}
-        className="flex-1 min-w-0 px-3 py-2 rounded-md bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm focus:outline-none focus:border-bambu-gray disabled:opacity-50"
-      >
-        <option value="">{t('slice.bedType.auto')}</option>
-        {BED_TYPE_OPTIONS.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {t(opt.labelKey, opt.fallback)}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 

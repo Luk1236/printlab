@@ -9,12 +9,14 @@ bindet alle Router einmalig in der bisherigen Reihenfolge ein — die Endpunkte
 from fastapi import FastAPI
 
 from backend.app.api.routes import (
+    acceptance_route,
     accounting,
     assistant,
     auto_ejector_route,
     auto_requeue,
     auto_setup,
     auto_slice,
+    build_plates_route,
     customer_portal_route,
     customer_tracking_route,
     customers,
@@ -22,6 +24,7 @@ from backend.app.api.routes import (
     edge_vision_route,
     energy_tariff_route,
     error_help,
+    external_backup_route,
     external_printers_route,
     failure_images,
     farm_mesh_route,
@@ -75,6 +78,11 @@ def register_fork_routers(app: FastAPI, prefix: str) -> None:
     app.include_router(spool_auto_fallback.router, prefix=prefix)
     # Störungen, die ein Drucker von selbst übergehen darf.
     app.include_router(fault_auto_ignore_route.router, prefix=prefix)
+    # Abnahme am eigenen Drucker und Sicherung auf USB-Stick oder NAS.
+    app.include_router(acceptance_route.router, prefix=prefix)
+    app.include_router(external_backup_route.router, prefix=prefix)
+    # Eigene Druckplatten, auch Nachbauten.
+    app.include_router(build_plates_route.router, prefix=prefix)
     # Ersatzrolle: welches Fach übernimmt, wenn eine Rolle leer wird.
     app.include_router(spool_backup_route.router, prefix=prefix)
     app.include_router(plate_tuning.router, prefix=prefix)

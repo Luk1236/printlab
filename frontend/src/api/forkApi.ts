@@ -95,6 +95,45 @@ export interface FaultAutoIgnoreStatus {
   history: { at: string; code: string; description: string | null }[];
 }
 
+/** Ergebnis der Abnahme am eigenen Drucker; `null` heißt: dort noch nicht bestätigt. */
+export interface AcceptanceFeature {
+  key: string;
+  result: 'ok' | 'failed' | null;
+  note?: string;
+  at?: string;
+  version?: string;
+}
+
+export interface ExternalBackupStatus {
+  target: string | null;
+  /** `env`: fest in printlab.env eingetragen, hier nicht änderbar. */
+  source: 'env' | 'app' | null;
+  reachable: boolean;
+  drives: { path: string; free_bytes: number; total_bytes: number }[];
+  last: { ok: boolean; detail: string; at: string } | null;
+}
+
+/** Eigene Druckplatte, auch ein Nachbau; `base` ist die Platte von Bambu, für die der Slicer rechnet. */
+export interface BuildPlateValues {
+  name: string;
+  base: string;
+  bed_temp: number | null;
+  /** Leer heißt: alle. */
+  materials: string[];
+  /** Fehlergruppen, die PrintLab übergeht, solange die Platte eingelegt ist. */
+  ignore: string[];
+}
+
+export interface BuildPlate extends BuildPlateValues {
+  id: string;
+}
+
+export interface BuildPlateOverview {
+  plates: BuildPlate[];
+  /** Drucker-id → id der eingelegten eigenen Platte. */
+  loaded: Record<string, string>;
+}
+
 export interface PlateReslice {
   name: string | null;
   sliced_for: string | null;
@@ -680,6 +719,38 @@ export interface ReorderProposal {
   reason: string;
 }
 
+/** Spülabfall der Mehrfarbdrucke (GET /archives/stats/waste). */
+export interface WasteBalance {
+  total_grams: number;
+  total_cost: number;
+  share_percent: number;
+  prints: number;
+  measuring: boolean;
+  months: { month: string; grams: number; cost: number; prints: number }[];
+  top: {
+    archive_id: number;
+    name: string;
+    date: string;
+    changes: number;
+    grams: number;
+    cost: number;
+    share_percent: number | null;
+    order_saving_grams: number;
+    worst_change: string | null;
+    worst_change_grams: number;
+  }[];
+}
+
+/** Ein Eintrag der To-do-Liste der Warteschlange (GET /queue/todo). */
+export interface QueueTodoEntry {
+  kind: 'plate_clear' | 'no_sd_card' | 'sensor' | 'load_filament' | 'spool_short' | 'start';
+  printer_id: number | null;
+  printer_name: string | null;
+  detail: string | null;
+  filaments: { type: string; color: string }[];
+  jobs: { id: number; name: string }[];
+}
+
 export interface AutoRequeueConfig {
   enabled: boolean;
   max_retries: number;
@@ -1067,6 +1138,15 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
   saveTimelapseExportConfig: (update: Record<string, unknown>) =>
     request('/archives/timelapse-export/config', { method: 'PUT', body: JSON.stringify(update) }),
   // Automatische Umverteilung gescheiterter Aufträge.
+  getWasteBalance: (options: { dateFrom?: string; dateTo?: string; createdById?: number }) => {
+    const params = new URLSearchParams();
+    if (options.dateFrom) params.set('date_from', options.dateFrom);
+    if (options.dateTo) params.set('date_to', options.dateTo);
+    if (options.createdById !== undefined) params.set('created_by_id', String(options.createdById));
+    const qs = params.toString();
+    return request<WasteBalance>(`/archives/stats/waste${qs ? `?${qs}` : ''}`);
+  },
+  getQueueTodo: () => request<QueueTodoEntry[]>('/queue/todo'),
   getAutoRequeue: () => request<AutoRequeueConfig>('/auto-requeue/config'),
   saveAutoRequeue: (update: Partial<AutoRequeueConfig>) =>
     request<AutoRequeueConfig>('/auto-requeue/config', { method: 'PUT', body: JSON.stringify(update) }),
@@ -1149,6 +1229,28 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
     request<{ loaded_bed_type: string | null }>(`/printers/${printerId}/loaded-plate`, {
       method: 'PUT',
       body: JSON.stringify({ bed_type: bedType }),
+    }),
+  getAcceptance: () => request<{ features: AcceptanceFeature[] }>('/acceptance'),
+  setAcceptance: (feature: string, result: AcceptanceFeature['result'], note = '') =>
+    request<{ features: AcceptanceFeature[] }>(`/acceptance/${feature}`, {
+      method: 'PUT',
+      body: JSON.stringify({ result, note }),
+    }),
+  getExternalBackup: () => request<ExternalBackupStatus>('/external-backup'),
+  setExternalBackup: (drive: string | null) =>
+    request<ExternalBackupStatus>('/external-backup', { method: 'PUT', body: JSON.stringify({ drive }) }),
+  runExternalBackup: () => request<ExternalBackupStatus>('/external-backup/run', { method: 'POST' }),
+  getBuildPlates: () => request<BuildPlateOverview>('/build-plates'),
+  saveBuildPlate: (values: BuildPlateValues, id?: string) =>
+    request<BuildPlate>(id ? `/build-plates/${encodeURIComponent(id)}` : '/build-plates', {
+      method: id ? 'PUT' : 'POST',
+      body: JSON.stringify(values),
+    }),
+  deleteBuildPlate: (id: string) => request<void>(`/build-plates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  setLoadedBuildPlate: (printerId: number, plateId: string | null) =>
+    request<BuildPlateOverview>(`/build-plates/loaded/${printerId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ plate_id: plateId }),
     }),
   getSpoolBackup: (printerId: number) => request<SpoolBackupOverview>(`/printers/${printerId}/spool-backup`),
   setSpoolBackup: (printerId: number, primary: SpoolSlotRef, backup: SpoolSlotRef) => {

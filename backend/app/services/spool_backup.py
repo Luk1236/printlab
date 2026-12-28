@@ -31,6 +31,7 @@ from backend.app.services.printer_manager import printer_manager
 from backend.app.utils.filament_ids import filament_id_to_setting_id
 from backend.app.utils.filament_types import printer_filament_type
 from backend.app.utils.printer_models import is_dual_nozzle_model
+from backend.app.utils.tray_split import global_tray_id
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +168,17 @@ def overview(printer_id: int) -> dict[str, Any]:
             if tray.get("tray_type")
         ],
     }
+
+
+def backup_trays(printer_id: int) -> dict[int, int]:
+    """``{Fachnummer der Ersatzrolle: Fachnummer, für die sie einspringt}``.
+
+    Auch nicht mehr aktive Paare zählen: Ein leeres Fach meldet kein Filament mehr, der Wechsel ist trotzdem passiert.
+    """
+    state = printer_manager.get_status(printer_id)
+    pairs = ams_refill.manual_links(state)
+    pairs += [(_slot(link["primary"]), _slot(link["backup"])) for link in store.links(printer_id)]
+    return {global_tray_id(*backup): global_tray_id(*primary) for primary, backup in pairs}
 
 
 def linked_slots(printer_id: int | None) -> list[tuple[Slot, Slot]]:

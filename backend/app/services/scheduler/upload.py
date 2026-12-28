@@ -27,6 +27,7 @@ from backend.app.services.bambu_ftp import (
     describe_upload_failure,
     with_ftp_retry,
 )
+from backend.app.services.print_storage import no_card_upload_message
 from backend.app.services.scheduler.dispatch import _UPLOAD_REQUEUE_KINDS
 from backend.app.utils.filename import derive_remote_filename
 
@@ -195,7 +196,8 @@ async def deliver_file(
     # got named even for a TLS handshake that never reached the printer's
     # filesystem (#2899).
     failure = upload_failure.failure
-    error_message = upload_error or describe_upload_failure(failure)
+    no_card = no_card_upload_message(failure, rt.printer_manager.get_status(printer.id), printer.model)
+    error_message = upload_error or no_card or describe_upload_failure(failure)
     refused = upload_error is None and failure is not None and failure.kind in _UPLOAD_REQUEUE_KINDS
     return UploadOutcome(
         remote_filename=remote_filename,

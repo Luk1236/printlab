@@ -103,6 +103,8 @@ class NotificationProvider(Base):
 
     # Event triggers - Build plate detection
     on_plate_not_empty = Column(Boolean, default=True)  # Objects detected on plate before print
+    # Gewollte Pause, früher als Druckerfehler gemeldet (#2986). Ab Werk aus.
+    on_print_paused = Column(Boolean, default=False)
     # Off by default: fires after every print, alongside the print-complete alert (#2525)
     on_plate_clear_required = Column(Boolean, default=False)  # Print ended, queue gated until plate is confirmed clear
 

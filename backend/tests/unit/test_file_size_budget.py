@@ -19,6 +19,8 @@ LIMITS = {
     "backend/app/api/routes/library.py": 4200,
     "backend/app/api/routes/inventory.py": 2850,
     "backend/app/services/notification_service.py": 3000,
+    "backend/app/services/bambu_ftp.py": 2500,
+    "backend/app/api/routes/print_queue.py": 2050,
     "frontend/src/pages/PrintersPage.tsx": 1650,
     "frontend/src/pages/PrinterToolbar.tsx": 520,
     "frontend/src/pages/PrinterCard.tsx": 4550,

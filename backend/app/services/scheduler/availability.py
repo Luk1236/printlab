@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.smart_plug import SmartPlug
+from backend.app.services.print_storage import reports_no_card
 from backend.app.services.queue_priority import MODEL_DISPATCH_ORDERS, order_printers
 from backend.app.services.scheduler.filament import (
     _filament_constraints,
@@ -244,6 +245,17 @@ class AvailabilityMixin:
                 return printer.id, printer.id
         return None, None
 
+    @staticmethod
+    def _has_no_card(printer_id: int, model: str | None) -> bool:
+        """Meldet der verbundene Drucker ein leeres Kartenfach? Dann nimmt er keine Datei an (#3993)."""
+        manager = _rt().printer_manager
+        return bool(manager.is_connected(printer_id)) and reports_no_card(manager.get_status(printer_id), model)
+
+    async def _load_no_card_printers(self, db: AsyncSession) -> dict[int, str]:
+        """Verbundene Drucker ohne SD-Karte: Kennung -> Name, einmal je Durchlauf."""
+        rows = (await db.execute(select(Printer.id, Printer.name, Printer.model))).all()
+        return {pid: name or f"printer {pid}" for pid, name, model in rows if self._has_no_card(pid, model)}
+
     async def _find_idle_printer_for_model(
         self,
         db: AsyncSession,
@@ -297,6 +309,7 @@ class AvailabilityMixin:
         printers_offline_no_plug = []
         printers_missing_filament: list[tuple[str, list[str]]] = []
         printers_wrong_nozzle: list[str] = []
+        printers_no_card: list[str] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
 
         for printer in printers:
@@ -308,6 +321,10 @@ class AvailabilityMixin:
             )
             if wrong_nozzle:
                 printers_wrong_nozzle.append(wrong_nozzle)
+                continue
+            # Leeres Kartenfach (#3993): vor "Busy" geprüft, denn hier muss jemand am Drucker etwas tun.
+            if self._has_no_card(printer.id, printer.model):
+                printers_no_card.append(printer.name)
                 continue
             if printer.id in exclude_ids:
                 # Printer is already claimed by another job in this scheduling run.
@@ -418,7 +435,11 @@ class AvailabilityMixin:
         # #3536: steht sonst nichts im Weg, ist die Düse der ganze Grund. Wartet noch etwas anderes, bleiben die
         # unpassenden Drucker draußen, damit dieser Grund (etwa "Busy") nicht untergeht.
         if printers_wrong_nozzle and not (
-            printers_busy or printers_offline or printers_offline_no_plug or printers_missing_filament
+            printers_busy
+            or printers_offline
+            or printers_offline_no_plug
+            or printers_missing_filament
+            or printers_no_card
         ):
             return None, (
                 f"No {normalized_model}{location_suffix} has a {sliced_nozzle:g}mm nozzle: "
@@ -447,6 +468,8 @@ class AvailabilityMixin:
                     f"{name} (needs {', '.join(missing)})" for name, missing in printers_missing_filament
                 ]
                 reasons.append(f"Waiting for filament: {'; '.join(names_and_missing)}")
+        if printers_no_card:
+            reasons.append(f"No SD card: {', '.join(printers_no_card)}")
         if printers_busy:
             reasons.append(f"Busy: {', '.join(printers_busy)}")
         if printers_offline:

@@ -142,8 +142,8 @@ OnUnitActiveSec=1min
 [Install]
 WantedBy=timers.target
 EOF
-# Tägliche Sicherung auf einen Datenträger außerhalb der SD-Karte (nur aktiv, wenn PRINTLAB_BACKUP_TARGET in
-# ~/.config/printlab.env gesetzt ist, siehe werkzeuge/sicherung_extern.py)
+# Tägliche Sicherung auf einen Datenträger außerhalb der SD-Karte (nur aktiv, wenn in PrintLab unter
+# Einstellungen → Sicherung ein Datenträger gewählt ist, siehe werkzeuge/sicherung_extern.py)
 cat > "$HOME/.config/systemd/user/printlab-backup.service" <<'EOF'
 [Unit]
 Description=PrintLab Sicherung nach außen

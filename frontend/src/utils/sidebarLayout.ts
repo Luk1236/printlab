@@ -7,16 +7,7 @@ export type UiProfileId = 'hobby' | 'workshop' | 'commercial';
 
 export const UI_PROFILES: Record<UiProfileId, { hiddenIds: string[] }> = {
   hobby: {
-    hiddenIds: [
-      'projects',
-      'makerworld',
-      'profiles',
-      'assistant',
-      'stats',
-      'error-help',
-      'finance',
-      'notifications',
-    ],
+    hiddenIds: ['finance'],
   },
   workshop: {
     hiddenIds: ['finance'],
@@ -31,7 +22,12 @@ export function getUiProfile(): UiProfileId {
   if (stored === 'hobby' || stored === 'workshop' || stored === 'commercial') {
     return stored;
   }
-  return 'commercial';
+  return 'hobby';
+}
+
+/** Shop und Kundenportal gehören nur zum vollen Umfang. Die Finanzen hängen am Schalter „Abrechnung“. */
+export function showsBusiness(profile: UiProfileId): boolean {
+  return profile === 'commercial';
 }
 
 export function applyUiProfile(profile: UiProfileId): void {

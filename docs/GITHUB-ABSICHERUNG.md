@@ -34,7 +34,7 @@ was nötig ist. Dauer gesamt: etwa 15 Minuten.
 
 ## 4. Branch schützen (Settings → Rules → Rulesets)
 
-Regelsatz **„main line"**:
+Regelsatz **„main line"** (eingerichtet am 28.12.2026, ohne Status-Checks):
 
 - **Target:** Branch `bambu-monitor-port`
 - **Restrict deletions:** an (Branch kann nicht gelöscht werden)
@@ -54,8 +54,9 @@ Regelsatz **„release tags"**:
 
 ## 5. Secret-Scanning einschalten (Settings → Code security)
 
-- **Secret scanning + Push protection:** an (kostenlos für öffentliche Repos; verhindert, dass versehentlich
+- **Secret scanning + Push protection:** an, eingeschaltet am 28.12.2026 (kostenlos für öffentliche Repos; verhindert, dass versehentlich
   committete Schlüssel gepusht werden).
+- **Dependabot-Sicherheitsupdates:** an, eingeschaltet am 28.12.2026.
 - **Dependabot alerts / CodeQL / Security Audit:** sind an (läuft bereits für die v2.0.9).
 
 ## 6. Inventur prüfen (Settings → Repository)

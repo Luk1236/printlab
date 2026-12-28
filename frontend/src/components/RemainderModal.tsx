@@ -12,6 +12,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import { Button } from './Button';
 import { ModelViewer } from './ModelViewer';
 import { SliceModal } from './SliceModal';
+import { TrialBadge } from './TrialBadge';
 
 const BUILD_DELAY_MS = 500;
 /** Fehlercode des Backends → Text. */
@@ -141,6 +142,7 @@ export function RemainderModal({ archiveId, name, onClose }: RemainderModalProps
           <div className="min-w-0">
             <h3 id="remainder-title" className="text-white font-semibold">
               {t('remainder.title')}
+              <TrialBadge feature="print_rest" />
             </h3>
             <p className="text-xs text-bambu-gray truncate">{name}</p>
           </div>

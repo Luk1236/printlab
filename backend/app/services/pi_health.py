@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import shutil
 import subprocess
 import time
 from pathlib import Path
 from typing import Any
+
+from backend.app.services import external_backup
 
 logger = logging.getLogger(__name__)
 
@@ -249,10 +250,10 @@ def warnings_for(info: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def backup_dirs() -> list[Path]:
+def backup_dirs(data_dir: Path | str) -> list[Path]:
     """Weitere Orte, an denen Sicherungen liegen: Neuaufspielen (~/printlab-backups) und das externe Ziel."""
     dirs = [Path.home() / "printlab-backups"]
-    target = os.environ.get("PRINTLAB_BACKUP_TARGET", "").strip()
+    target, _source = external_backup.target(data_dir)
     if target:
         dirs.append(Path(target))
     return dirs
@@ -270,7 +271,7 @@ def external_backup_status(data_dir: Path | str) -> dict[str, Any] | None:
 
 def snapshot(data_dir: Path | str, extra_backup_dirs: list[Path] | None = None) -> dict[str, Any]:
     if extra_backup_dirs is None:
-        extra_backup_dirs = backup_dirs()
+        extra_backup_dirs = backup_dirs(data_dir)
     crash_report = None
     try:
         from backend.app.services import crash_diagnostics

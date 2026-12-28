@@ -1385,6 +1385,42 @@ describe('QueuePage', () => {
       const requeueButtons = screen.getAllByTitle('Re-queue');
       expect(requeueButtons.length).toBeGreaterThan(0);
     });
+
+    it('re-queues the job as a copy with its own settings, without a dialog (#4018)', async () => {
+      const requests: string[] = [];
+      server.use(
+        http.post('/api/v1/queue/:id/requeue', ({ params }) => {
+          requests.push(String(params.id));
+          return HttpResponse.json({ ...mockQueueItems[0], id: 100 });
+        }),
+      );
+      const user = userEvent.setup();
+      render(<QueuePage />);
+
+      await user.click(await screen.findByRole('button', { name: /^History/ }));
+      await screen.findByText('Completed Print');
+      await user.click(screen.getAllByTitle('Re-queue')[0]);
+
+      await waitFor(() => expect(requests).toHaveLength(1));
+      expect(await screen.findByText('Re-queued with its original settings')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('says when a job cannot be re-queued (#4018)', async () => {
+      server.use(
+        http.post('/api/v1/queue/:id/requeue', () => HttpResponse.json({ detail: 'gone' }, { status: 409 })),
+      );
+      const user = userEvent.setup();
+      render(<QueuePage />);
+
+      await user.click(await screen.findByRole('button', { name: /^History/ }));
+      await screen.findByText('Completed Print');
+      await user.click(screen.getAllByTitle('Re-queue')[0]);
+
+      expect(
+        await screen.findByText("This job can't be re-queued: its file is gone or you may not queue it"),
+      ).toBeInTheDocument();
+    });
   });
 
   describe('clear history', () => {

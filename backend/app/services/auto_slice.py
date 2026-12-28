@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.library import LibraryFile
 from backend.app.services import assistant_llm, slice_advisor
+from backend.app.services.build_plates import build_plates
 from backend.app.services.plate_type import SLICE_REQUEST_KEY
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,11 @@ def _reusable(metadata: dict) -> dict | None:
 
 def clean_base(saved: dict) -> dict:
     """Gespeicherte Anfrage ohne dateibezogene Teile; die Platte als Profiländerung bleibt (sie liegt ja noch)."""
-    return {key: value for key, value in saved.items() if key not in _FILE_SPECIFIC}
+    base = {key: value for key, value in saved.items() if key not in _FILE_SPECIFIC}
+    # Eine inzwischen gelöschte eigene Platte ließe das Slicen scheitern; ihr Grundtyp steht weiter in bed_type.
+    if build_plates.get(base.get("build_plate_id")) is None:
+        base.pop("build_plate_id", None)
+    return base
 
 
 async def find_base_request(db: AsyncSession, model: str | None, *, owner_id: int | None = None) -> dict | None:

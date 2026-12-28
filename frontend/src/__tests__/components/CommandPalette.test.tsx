@@ -1,10 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { screen, fireEvent } from '@testing-library/react';
+import { act, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { server } from '../mocks/server';
 import { render } from '../utils';
 import { CommandPalette } from '../../components/CommandPalette';
+import { SIDEBAR_LAYOUT_CHANGED_EVENT, UI_PROFILE_KEY } from '../../utils/sidebarLayout';
 
 function mockSearch(results: Array<Record<string, unknown>>) {
   server.use(
@@ -33,6 +34,29 @@ describe('CommandPalette', () => {
 
     await userEvent.keyboard('{Enter}');
     expect(window.location.pathname).toBe('/archives');
+  });
+
+  it('zeigt die Finanzen erst mit eingeschalteter Abrechnung', async () => {
+    mockSearch([]);
+    server.use(http.get('/api/v1/settings/ui-flags', () => HttpResponse.json({ billing_enabled: true })));
+    render(<CommandPalette />);
+    await openPalette();
+    expect(await screen.findByRole('button', { name: 'Finance' })).toBeInTheDocument();
+  });
+
+  it('zeigt das Kundenportal nur im vollen Umfang', async () => {
+    mockSearch([]);
+    render(<CommandPalette />);
+    await openPalette();
+    expect(screen.queryByRole('button', { name: 'Customer Portal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finance' })).not.toBeInTheDocument();
+
+    vi.mocked(localStorage.getItem).mockImplementation((key) => (key === UI_PROFILE_KEY ? 'commercial' : null));
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SIDEBAR_LAYOUT_CHANGED_EVENT));
+    });
+    expect(screen.getByRole('button', { name: 'Customer Portal' })).toBeInTheDocument();
+    vi.mocked(localStorage.getItem).mockReset();
   });
 
   it('shows server hits and opens the filtered archive list', async () => {

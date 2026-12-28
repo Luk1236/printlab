@@ -106,6 +106,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer}: Objects detected on build plate. Print has been paused. Clear plate and resume.",
     },
     {
+        "event_type": "print_paused",
+        "name": "Print Paused",
+        "title_template": "Print Paused",
+        "body_template": "{printer}: {filename}\n{reason}",
+    },
+    {
         "event_type": "plate_clear_required",
         "name": "Plate Clear Required",
         "title_template": "Plate Clear Required",
@@ -116,6 +122,12 @@ DEFAULT_TEMPLATES = [
         "name": "Filament Low",
         "title_template": "Filament Low",
         "body_template": "{printer}: Slot {slot} at {remaining_percent}%",
+    },
+    {
+        "event_type": "spool_switched",
+        "name": "Backup Spool Took Over",
+        "title_template": "Backup Spool Took Over",
+        "body_template": "{printer}: Slot {slot} is empty, slot {backup_slot} keeps printing.\nLeft on it: {remaining}",
     },
     {
         "event_type": "maintenance_due",

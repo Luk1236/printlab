@@ -40,6 +40,7 @@ import { api, type ArchiveSlim } from '../api/client';
 import { PrintCalendar } from '../components/PrintCalendar';
 import { FilamentTrends } from '../components/FilamentTrends';
 import { SupplierStats } from '../components/SupplierStats';
+import { WasteBalanceStats } from '../components/WasteBalanceStats';
 import { MaterialNumberStats } from '../components/MaterialNumberStats';
 import { Dashboard, type DashboardWidget } from '../components/Dashboard';
 import { getCurrencySymbol } from '../utils/currency';
@@ -993,6 +994,7 @@ const PRINT_WIDGET_IDS = new Set([
   'records',
   'printer-stats',
   'filament-trends',
+  'waste',
 ]);
 
 export function StatsPage() {
@@ -1266,6 +1268,12 @@ export function StatsPage() {
       title: t('stats.filamentTrends'),
       component: <FilamentTrendsWidget archives={archives || []} currency={currency} dateFrom={effectiveDateRange.dateFrom} dateTo={effectiveDateRange.dateTo} />,
       defaultSize: 4,
+    },
+    {
+      id: 'waste',
+      title: t('stats.waste.title'),
+      component: <WasteBalanceStats currency={currency} dateFrom={effectiveDateRange.dateFrom} dateTo={effectiveDateRange.dateTo} createdById={createdByIdParam} />,
+      defaultSize: 2,
     },
     ...(!spoolmanModeReady || spoolmanMode ? [] : ([{
       id: 'suppliers',

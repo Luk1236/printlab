@@ -8,6 +8,8 @@ import { api } from '../api/client';
 import type { GlobalSearchHit, Permission } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { setGlobalExperienceMode } from '../hooks/useExperienceMode';
+import { useUiProfile } from '../hooks/useUiProfile';
+import { showsBusiness } from '../utils/sidebarLayout';
 
 interface PageEntry {
   to: string;
@@ -55,6 +57,9 @@ export function CommandPalette() {
   const isDe = i18n.language?.toLowerCase().startsWith('de');
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
+  const business = showsBusiness(useUiProfile());
+  const { data: uiFlags } = useQuery({ queryKey: ['ui-flags'], queryFn: api.getUiFlags, staleTime: 5 * 60 * 1000 });
+  const billing = uiFlags?.billing_enabled === true;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -63,10 +68,10 @@ export function CommandPalette() {
 
   const pages = useMemo(
     () =>
-      PAGES.filter((page) => !page.permission || hasPermission(page.permission)).filter((page) =>
-        t(page.labelKey).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-      ),
-    [hasPermission, query, t],
+      PAGES.filter((page) => !page.permission || hasPermission(page.permission))
+        .filter((page) => billing || page.to !== '/finance')
+        .filter((page) => t(page.labelKey).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+    [billing, hasPermission, query, t],
   );
 
   const { data } = useQuery({
@@ -83,11 +88,13 @@ export function CommandPalette() {
       { key: 'mode:standard', label: isDe ? 'Ansicht: Standard-Modus' : 'UI Mode: Standard', run: () => setGlobalExperienceMode('standard') },
       { key: 'mode:expert', label: isDe ? 'Ansicht: Pro / Admin-Modus' : 'UI Mode: Expert', run: () => setGlobalExperienceMode('expert') },
       { key: 'page:/camwall', label: 'CamWall', run: () => navigate('/camwall') },
-      { key: 'page:/portal', label: isDe ? 'Kundenportal' : 'Customer Portal', run: () => navigate('/portal') },
+      ...(business
+        ? [{ key: 'page:/portal', label: isDe ? 'Kundenportal' : 'Customer Portal', run: () => navigate('/portal') }]
+        : []),
       { key: 'page:/kiosk', label: isDe ? 'Kiosk-Modus' : 'Kiosk Mode', run: () => navigate('/kiosk') },
     ];
     return q ? candidates.filter((c) => c.label.toLocaleLowerCase().includes(q)) : candidates;
-  }, [isDe, navigate, query]);
+  }, [business, isDe, navigate, query]);
 
   const items = useMemo(() => {
     const hits = query.trim().length >= 2 ? (data?.results ?? []) : [];

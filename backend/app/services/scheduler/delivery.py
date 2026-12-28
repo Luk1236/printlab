@@ -29,6 +29,7 @@ from backend.app.services.scheduler.filament import (
     _is_external_tray,
     _might_be_dual_nozzle,
 )
+from backend.app.services.scheduler.start_refusal import fault_codes
 from backend.app.utils.printer_models import is_nozzle_rack_model
 from backend.app.utils.threemf_tools import (
     extract_rack_plan_from_3mf,
@@ -63,6 +64,7 @@ class StartPlan:
     pre_state: object
     pre_subtask_id: object
     pre_gcode_file: object
+    pre_fault_codes: frozenset[str]
 
     def print_kwargs(self) -> dict[str, object]:
         """Die Schlüsselwortargumente für ``printer_manager.start_print``.
@@ -286,4 +288,5 @@ def prepare_start(
         pre_state=pre_state,
         pre_subtask_id=pre_subtask_id,
         pre_gcode_file=pre_gcode_file,
+        pre_fault_codes=fault_codes(pre_status),
     )

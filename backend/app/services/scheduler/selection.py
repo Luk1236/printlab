@@ -344,7 +344,7 @@ class SelectionMixin:
                 # Sensor-held printers are unavailable to the
                 # matcher but stay out of busy_printers itself
                 # (#1148) — see where `interlocked` is built.
-                self.busy_printers | self.interlocked.keys(),
+                self.busy_printers | self.interlocked.keys() | self.filament_lacking,
                 effective_types,
                 item.target_location,
                 filament_overrides=filament_overrides,

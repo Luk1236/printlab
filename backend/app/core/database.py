@@ -367,6 +367,7 @@ def import_all_models() -> None:
         print_batch,
         print_log,
         print_queue,
+        print_waste,
         printer,
         printer_ha_sensor,
         printer_sensor_history,

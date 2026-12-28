@@ -489,6 +489,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     prev_connected = _printer_last_connected.get(printer_id)
     _printer_last_connected[printer_id] = state.connected
     if prev_connected is True and not state.connected:
+        slot_unlink_grace.forget_printer(printer_id)  # Fächer nach dem Verbinden neu beurteilen (#4040)
         existing = _printer_offline_notify_tasks.get(printer_id)
         if existing is None or existing.done():
             logger.info(
@@ -786,6 +787,10 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         "0500_400E",  # Printing was cancelled (user action, not an error)
     }
 
+    # Eine gewollte Pause (in der Datei oder am Drucker gedrückt) meldet der Drucker als Fehler. Welcher der beiden
+    # Codes was bedeutet, hängt vom Modell ab; Bambus eigener Text sagt es. Eigene Meldung statt Fehler (#2986).
+    _HMS_PAUSE_CODES = {"0300_8001", "0300_8013"}
+
     # Check for new HMS errors and send notifications
     current_hms_errors = [e for e in getattr(state, "hms_errors", []) or [] if _hms_notify_key(e) not in auto_ignored]
     if current_hms_errors:
@@ -822,6 +827,18 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                         # short_code is still needed for the suppression set below.
                         description = error.description
                         if not description or short_code in _HMS_NOTIFICATION_SUPPRESS:
+                            continue
+
+                        if short_code in _HMS_PAUSE_CODES:
+                            await _rt().notification_service.on_print_paused(
+                                printer_id,
+                                printer_name,
+                                getattr(state, "subtask_name", None) or getattr(state, "gcode_file", None) or "",
+                                description,
+                                db,
+                                image_data=error_image_data,
+                            )
+                            sent_count += 1
                             continue
 
                         error_type, error_detail = await fault_texts(

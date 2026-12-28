@@ -223,7 +223,12 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
           queryClient.invalidateQueries({ queryKey: ['library-files'] });
           return;
         }
-        const offer: PrintOffer | null = result
+        // Mehrere Dateien: kein „Jetzt drucken“, die id im Ergebnis gehört nur zur ersten Platte
+        const files =
+          (result && 'library_file_ids' in result ? result.library_file_ids?.length : undefined) ??
+          (result && 'archive_ids' in result ? result.archive_ids?.length : undefined) ??
+          1;
+        const offer: PrintOffer | null = result && files === 1
           ? 'library_file_id' in result
             ? { kind: 'libraryFile', id: result.library_file_id, name: result.name || job.sourceName }
             : 'archive_id' in result
@@ -234,7 +239,9 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
         // wer den Slice im Hintergrund laufen ließ, kommt nicht in drei
         // Sekunden zurück.
         showToast(
-          t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) }),
+          files > 1
+            ? t('slice.completedPlatesToast', { name: prettifyFilename(job.sourceName), count: files })
+            : t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) }),
           'success',
           offer
             ? {

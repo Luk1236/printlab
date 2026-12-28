@@ -30,6 +30,22 @@ class PresetRef(BaseModel):
     )
 
 
+class ObjectRotation(BaseModel):
+    """Zusätzliche Drehung und Verschiebung eines Objekts auf der Platte.
+
+    ``instance_index`` ist die Stelle in der ``<build>``-Liste der 3MF (ab 0), nicht die Objekt-id: Kopien teilen sich
+    eine id. Eine STL hat genau ein Objekt, Index 0. Winkel in Grad um die Druckerachsen, Reihenfolge X, Y, Z.
+    """
+
+    instance_index: int = Field(ge=0)
+    x: float = Field(default=0, allow_inf_nan=False)
+    y: float = Field(default=0, allow_inf_nan=False)
+    z: float = Field(default=0, allow_inf_nan=False)
+    # Verschiebung in mm gegenüber der Lage in der Datei. Z bleibt gesperrt: Das Objekt steht immer auf der Platte.
+    translate_x_mm: float = Field(default=0, allow_inf_nan=False)
+    translate_y_mm: float = Field(default=0, allow_inf_nan=False)
+
+
 class SliceRequest(BaseModel):
     """Body for `POST /library/files/{file_id}/slice`.
 
@@ -183,6 +199,39 @@ class SliceRequest(BaseModel):
             "process preset unchanged (#1337)."
         ),
     )
+    object_rotations: list[ObjectRotation] = Field(
+        default_factory=list,
+        max_length=1000,
+        description=(
+            "Per-object rotations (degrees) and X/Y moves (mm), applied to a copy of the model before slicing. "
+            "auto_orient takes precedence over the angles, auto_arrange over the moves."
+        ),
+    )
+    copies: int = Field(
+        default=1,
+        ge=1,
+        le=100,
+        description=(
+            "3MF only. How many copies of the plate to print on one bed. Above 1 every object on the plate is repeated "
+            "and the slicer arranges them, whatever auto_arrange says; the slice fails when they do not fit. Needs one "
+            "plate, so not plate=0."
+        ),
+    )
+    one_file_per_plate: bool = Field(
+        default=False,
+        description=(
+            "Only with plate=0 on a 3MF with several plates: slice each plate on its own and save it as its own file "
+            "instead of one multi-plate 3MF."
+        ),
+    )
+    build_plate_id: str | None = Field(
+        default=None,
+        max_length=32,
+        description=(
+            "One of the user's own build plates. Its bed temperature, if it has one, replaces the filament's. Send its "
+            "base plate as bed_type."
+        ),
+    )
     auto_orient: bool = Field(
         default=False,
         description=(
@@ -265,6 +314,12 @@ class SliceRequest(BaseModel):
                 raise ValueError(f"filament_colours[{i}] must be '#RRGGBB' or '#RRGGBBAA', got {colour!r}")
             normalised.append("#" + value[1:].upper())
         self.filament_colours = normalised
+
+        edited = [rotation.instance_index for rotation in self.object_rotations]
+        if len(set(edited)) != len(edited):
+            raise ValueError("object_rotations must contain at most one entry per object instance")
+        if self.copies > 1 and self.plate == 0:
+            raise ValueError("copies need one plate: pick a plate instead of slicing all of them")
         return self
 
 
@@ -290,6 +345,8 @@ class SliceResponse(BaseModel):
     # somewhere the user isn't looking, with no signal, is what made #2810
     # impossible to reproduce from the UI.
     external_write_fallback: str | None = None
+    # Alle entstandenen Dateien in Plattenreihenfolge, wenn je Platte eine entstand; oben steht die erste davon.
+    library_file_ids: list[int] | None = None
 
 
 class BrowserFilamentEntry(BaseModel):
@@ -335,6 +392,8 @@ class SliceArchiveResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # Wie library_file_ids: jedes entstandene Archiv, eines je Platte.
+    archive_ids: list[int] | None = None
     # Was aus dem gewünschten niedrigen Spülturm wurde: ``kind`` low, slim oder normal, ``reason`` der Grund.
     prime_tower: dict[str, str] | None = None
     # Platte, für die der Slicer wirklich gerechnet hat (aus der fertigen Datei), None wenn sie nicht drinsteht.

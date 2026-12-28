@@ -9,8 +9,8 @@ import {
   Lightbulb,
   Loader2,
   Lock,
+  OctagonX,
   RefreshCw,
-  ShieldAlert,
   Unlock,
 } from 'lucide-react';
 import { request } from '../api/core';
@@ -22,8 +22,8 @@ interface KioskPrinterStatus {
   model: string | null;
   state: string;
   progress_percent: number;
-  nozzle_temp: number;
-  bed_temp: number;
+  nozzle_temp: number | null;
+  bed_temp: number | null;
   current_layer: number;
   total_layers: number;
   current_job: string | null;
@@ -41,11 +41,24 @@ interface KioskStatusResponse {
 }
 
 interface QuickActionResponse {
-  status: string;
+  success: boolean;
   printer_id: number;
   action: string;
   message: string;
 }
+
+const STATE_LABELS: Record<string, [string, string]> = {
+  IDLE: ['Bereit', 'Idle'],
+  PREPARE: ['Bereitet vor', 'Preparing'],
+  SLICING: ['Bereitet vor', 'Preparing'],
+  RUNNING: ['Druckt', 'Printing'],
+  PAUSE: ['Pausiert', 'Paused'],
+  FINISH: ['Fertig', 'Finished'],
+  FAILED: ['Abgebrochen', 'Failed'],
+  OFFLINE: ['Nicht verbunden', 'Offline'],
+};
+
+const degrees = (value: number | null) => (value == null ? '–' : `${Math.round(value)}°C`);
 
 export function KioskModePage() {
   const { i18n } = useTranslation();
@@ -106,11 +119,12 @@ export function KioskModePage() {
     }
   };
 
-  const stateBadgeClass = (state: string) => {
-    const s = state.toUpperCase();
-    if (s === 'RUNNING' || s === 'PRINTING') return 'bg-emerald-500/20 text-emerald-400';
-    if (s === 'PAUSED' || s === 'ERROR' || s === 'FAILED') return 'bg-rose-500/20 text-rose-400';
-    if (s === 'FINISHED' || s === 'FINISH') return 'bg-sky-500/20 text-sky-400';
+  const stateLabel = (state: string) => STATE_LABELS[state]?.[isDe ? 0 : 1] ?? state;
+
+  const stateBadgeClass = (s: string) => {
+    if (s === 'RUNNING') return 'bg-emerald-500/20 text-emerald-400';
+    if (s === 'PAUSE' || s === 'FAILED' || s === 'OFFLINE') return 'bg-rose-500/20 text-rose-400';
+    if (s === 'FINISH') return 'bg-sky-500/20 text-sky-400';
     return 'bg-white/10 text-gray-300';
   };
 
@@ -187,7 +201,7 @@ export function KioskModePage() {
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <span className="text-2xl md:text-3xl font-extrabold truncate">{active.name}</span>
                   <span className={`px-3 py-1 rounded-full text-xs font-bold ${stateBadgeClass(active.state)}`}>
-                    {active.state}
+                    {stateLabel(active.state)}
                   </span>
                 </div>
                 <p className="text-base md:text-lg text-gray-400 mt-1 truncate">
@@ -217,12 +231,12 @@ export function KioskModePage() {
               <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
                 <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Düse' : 'Nozzle'}</div>
                 <div className="text-2xl md:text-3xl font-bold mt-1 text-orange-400">
-                  {Math.round(active.nozzle_temp)}°C
+                  {degrees(active.nozzle_temp)}
                 </div>
               </div>
               <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
                 <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Heizbett' : 'Bed'}</div>
-                <div className="text-2xl md:text-3xl font-bold mt-1 text-sky-400">{Math.round(active.bed_temp)}°C</div>
+                <div className="text-2xl md:text-3xl font-bold mt-1 text-sky-400">{degrees(active.bed_temp)}</div>
               </div>
               <div className="bg-black/30 rounded-2xl p-4 border border-white/5 col-span-2 sm:col-span-1">
                 <div className="text-xs uppercase tracking-wider text-gray-400">{isDe ? 'Modell' : 'Model'}</div>
@@ -247,7 +261,7 @@ export function KioskModePage() {
                   >
                     <div className="text-xs font-semibold truncate">{p.name}</div>
                     <div className="text-[11px] text-gray-400 mt-0.5 flex items-center justify-between">
-                      <span>{p.state}</span>
+                      <span>{stateLabel(p.state)}</span>
                       <span>{Math.round(p.progress_percent)}%</span>
                     </div>
                   </button>
@@ -261,8 +275,13 @@ export function KioskModePage() {
               <div className="bg-red-950/80 border-2 border-red-500 rounded-2xl p-4 flex flex-col gap-3">
                 <p className="text-sm font-bold text-red-200 text-center">
                   {isDe
-                    ? `NOT-HALT für ${active.name} wirklich auslösen?`
-                    : `Trigger E-STOP for ${active.name}?`}
+                    ? `Druck auf ${active.name} wirklich stoppen?`
+                    : `Really stop the print on ${active.name}?`}
+                </p>
+                <p className="text-xs text-red-200/80 text-center">
+                  {isDe
+                    ? 'Er lässt sich nicht fortsetzen. Das ist kein Not-Halt: Der Drucker bleibt eingeschaltet.'
+                    : 'It cannot be resumed. This is not an emergency stop: the printer stays powered on.'}
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
@@ -271,14 +290,14 @@ export function KioskModePage() {
                     onClick={() => actionMutation.mutate({ printerId: active.id, action: 'e_stop', confirmed: true })}
                     className="py-3 rounded-xl bg-red-600 hover:bg-red-500 font-black text-white disabled:opacity-50"
                   >
-                    {isDe ? 'JA, STOPPEN' : 'YES, STOP'}
+                    {isDe ? 'Ja, stoppen' : 'Yes, stop'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setEStopConfirm(false)}
                     className="py-3 rounded-xl bg-white/10 hover:bg-white/20 font-semibold text-gray-100"
                   >
-                    {isDe ? 'Abbrechen' : 'Cancel'}
+                    {isDe ? 'Zurück' : 'Back'}
                   </button>
                 </div>
               </div>
@@ -289,8 +308,8 @@ export function KioskModePage() {
                 onClick={() => setEStopConfirm(true)}
                 className="flex-1 min-h-[76px] rounded-2xl bg-red-600 hover:bg-red-500 active:scale-95 disabled:opacity-40 transition flex items-center justify-center gap-3 font-black text-xl tracking-wide shadow-lg shadow-red-900/30"
               >
-                <ShieldAlert className="w-7 h-7" />
-                {isDe ? 'NOT-HALT (E-STOP)' : 'EMERGENCY STOP'}
+                <OctagonX className="w-7 h-7" />
+                {isDe ? 'Druck stoppen' : 'Stop print'}
               </button>
             )}
 
@@ -312,7 +331,7 @@ export function KioskModePage() {
                 className="min-h-[64px] rounded-2xl bg-amber-600/80 hover:bg-amber-600 active:scale-95 disabled:opacity-40 transition flex flex-col items-center justify-center gap-1 font-bold text-sm"
               >
                 <Flame className="w-5 h-5" />
-                PLA 220/60
+                PLA 220/55
               </button>
               <button
                 type="button"
@@ -321,7 +340,7 @@ export function KioskModePage() {
                 className="min-h-[64px] rounded-2xl bg-orange-600/80 hover:bg-orange-600 active:scale-95 disabled:opacity-40 transition flex flex-col items-center justify-center gap-1 font-bold text-sm"
               >
                 <Flame className="w-5 h-5" />
-                PETG 250/80
+                PETG 250/70
               </button>
             </div>
 
@@ -342,7 +361,7 @@ export function KioskModePage() {
                 className="min-h-[64px] rounded-2xl bg-[#1f2430] hover:bg-[#2a3040] border border-white/10 active:scale-95 disabled:opacity-40 transition flex items-center justify-center gap-2 font-semibold text-sm"
               >
                 <RefreshCw className="w-5 h-5 text-sky-400" />
-                {isDe ? 'AMS Sync' : 'AMS Sync'}
+                {isDe ? 'AMS abrufen' : 'Refresh AMS'}
               </button>
             </div>
           </div>

@@ -24,7 +24,8 @@ from pathlib import Path
 from sqlalchemy import or_, select
 
 from backend.app.core.config import settings as app_settings
-from backend.app.services import print_dispatch_context
+from backend.app.core.tasks import spawn_background_task
+from backend.app.services import build_plates, print_dispatch_context
 from backend.app.services.archive import swap_plate_suffix
 from backend.app.services.bambu_ftp import FileNotOnPrinterError, normalize_3mf_name
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
@@ -580,6 +581,11 @@ async def on_print_start(printer_id: int, data: dict):
     # Unconditional, so a print PrintLab didn't dispatch drops the previous
     # print's flag instead of inheriting it.
     print_dispatch_context.adopt(printer_id)
+    # Für eine eigene Druckplatte geslicet: Ab jetzt gilt sie als eingelegt.
+    spawn_background_task(
+        build_plates.note_print_started(_rt().async_session, printer_id, _rt().printer_manager.get_status),
+        name=f"build-plate-{printer_id}",
+    )
 
     # Cancel any active bed cooldown waiter for this printer
     if _rt()._bed_cool_waiters.pop(printer_id, None):

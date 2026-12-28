@@ -20,6 +20,7 @@ class EventType(StrEnum):
     PRINTER_OFFLINE = "printer_offline"
     PRINTER_ERROR = "printer_error"
     FILAMENT_LOW = "filament_low"
+    SPOOL_SWITCHED = "spool_switched"
     MAINTENANCE_DUE = "maintenance_due"
     AMS_HUMIDITY_HIGH = "ams_humidity_high"
     AMS_TEMPERATURE_HIGH = "ams_temperature_high"
@@ -78,8 +79,10 @@ EVENT_VARIABLES: dict[str, list[str]] = {
     "printer_error": ["printer", "error_type", "error_detail", "timestamp", "app_name"],
     "ai_failure_detection": ["printer", "task_name", "confidence", "action", "timestamp", "app_name"],
     "plate_not_empty": ["printer", "difference_percent", "timestamp", "app_name"],
+    "print_paused": ["printer", "filename", "reason", "timestamp", "app_name"],
     "plate_clear_required": ["printer", "timestamp", "app_name"],
     "filament_low": ["printer", "slot", "remaining_percent", "color", "timestamp", "app_name"],
+    "spool_switched": ["printer", "slot", "backup_slot", "remaining", "timestamp", "app_name"],
     "maintenance_due": ["printer", "items", "timestamp", "app_name"],
     "ams_humidity_high": ["printer", "ams_label", "humidity", "threshold", "timestamp", "app_name"],
     "ams_temperature_high": ["printer", "ams_label", "temperature", "threshold", "timestamp", "app_name"],
@@ -150,6 +153,7 @@ PHOTO_CAPABLE_EVENTS: set[str] = {
     "printer_error",
     "ai_failure_detection",
     "plate_not_empty",
+    "print_paused",
     "first_layer_complete",
     "user_print_complete",
     "user_print_failed",
@@ -244,6 +248,13 @@ SAMPLE_DATA: dict[str, dict[str, str]] = {
         "timestamp": "2024-01-15 15:10",
         "app_name": "PrintLab",
     },
+    "print_paused": {
+        "printer": "Bambu X1C",
+        "filename": "Benchy.3mf",
+        "reason": "Printing was paused by the user.",
+        "timestamp": "2024-01-15 14:30",
+        "app_name": "PrintLab",
+    },
     "plate_not_empty": {
         "printer": "Bambu X1C",
         "difference_percent": "12.4",
@@ -260,6 +271,14 @@ SAMPLE_DATA: dict[str, dict[str, str]] = {
         "slot": "1",
         "remaining_percent": "15",
         "color": "Black PLA",
+        "timestamp": "2024-01-15 14:30",
+        "app_name": "PrintLab",
+    },
+    "spool_switched": {
+        "printer": "Bambu X1C",
+        "slot": "A1",
+        "backup_slot": "A2",
+        "remaining": "640 g",
         "timestamp": "2024-01-15 14:30",
         "app_name": "PrintLab",
     },

@@ -40,6 +40,9 @@ FILAMENT = {
 COMMANDS = {
     "pause": lambda c: c.pause_print(),
     "resume": lambda c: c.resume_print(),
+    "stop": lambda c: c.stop_print(),
+    "motors_off": lambda c: c.disable_motors(),
+    "motors_on": lambda c: c.enable_motors(),
     "clear_hms": lambda c: c.clear_hms_errors(),
     "skip": lambda c: c.skip_objects([1]),
     "gcode": lambda c: c.send_gcode("G28"),
@@ -147,6 +150,31 @@ class TestInvalidInput:
     def test_fan_speed_is_clamped(self, client, speed, expected):
         client.set_left_aux_fan(speed)
         assert only(client)["print"]["param"] == f"M106 P10 S{expected}"
+
+
+def test_stop_is_the_plain_stop_command(client):
+    assert client.stop_print() is True
+    assert only(client) == {"print": {"command": "stop", "sequence_id": "0"}}
+
+
+@pytest.mark.parametrize(
+    ("call", "index"),
+    [
+        (lambda c: c.set_part_fan(255), 1),
+        (lambda c: c.set_aux_fan(255), 2),
+        (lambda c: c.set_chamber_fan(255), 3),
+        (lambda c: c.set_left_aux_fan(255), 10),
+    ],
+)
+def test_each_fan_has_its_own_index(client, call, index):
+    call(client)
+    assert only(client)["print"]["param"].strip() == f"M106 P{index} S255"
+
+
+def test_motors_are_switched_with_the_matching_gcode(client):
+    client.disable_motors()
+    client.enable_motors()
+    assert [message["print"]["param"].strip() for message in sent(client)] == ["M18", "M17"]
 
 
 def test_home_always_runs_the_full_safe_sequence(client):

@@ -479,6 +479,10 @@ class AppSettings(BaseModel):
         default=False,
         description="Shortest Job First — scheduler prioritizes shorter print jobs over longer ones",
     )
+    queue_loaded_filament_first: bool = Field(
+        default=False,
+        description="Start queued jobs whose filament is loaded first; a job with missing filament waits for it",
+    )
     model_dispatch_order: Literal["fewest_hours", "most_hours", "least_recently_used", "priority"] = Field(
         default="fewest_hours",
         description=(
@@ -805,6 +809,7 @@ class AppSettingsUpdate(BaseModel):
     finance_budget_reset_timezone: str | None = None
     require_plate_clear: bool | None = None
     queue_shortest_first: bool | None = None
+    queue_loaded_filament_first: bool | None = None
     queue_max_concurrent_uploads: int | None = Field(default=None, ge=1, le=16)
     model_dispatch_order: Literal["fewest_hours", "most_hours", "least_recently_used", "priority"] | None = None
     preheat_enabled: bool | None = None

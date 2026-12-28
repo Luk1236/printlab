@@ -39,6 +39,7 @@ function normalizeFilamentColor(raw: string | null | undefined): string | null {
 export function CompactHistoryRow({
   item,
   onRequeue,
+  requeueBusy = false,
   onRemove,
   timeFormat = 'system',
   hasPermission,
@@ -47,6 +48,7 @@ export function CompactHistoryRow({
 }: {
   item: PrintQueueItem;
   onRequeue: () => void;
+  requeueBusy?: boolean;
   onRemove: () => void;
   timeFormat?: TimeFormat;
   hasPermission: (permission: Permission) => boolean;
@@ -118,7 +120,7 @@ export function CompactHistoryRow({
             variant="ghost"
             size="sm"
             onClick={onRequeue}
-            disabled={!hasPermission('queue:create')}
+            disabled={requeueBusy || !hasPermission('queue:create')}
             title={!hasPermission('queue:create') ? t('queue.permissions.noRequeue') : t('queue.actions.requeue')}
             className="text-bambu-green hover:text-bambu-green/80 hover:bg-bambu-green/10 p-1.5"
           >
