@@ -11,6 +11,7 @@ import { BED_TYPE_OPTIONS, bedTypeLabel } from '../../utils/bedType';
 import { Button } from '../Button';
 import { Card, CardContent, CardHeader } from '../Card';
 import { ConfirmModal } from '../ConfirmModal';
+import { TrialBadge } from '../TrialBadge';
 
 const MATERIALS = ['PLA', 'PETG', 'TPU', 'ABS', 'ASA', 'PC', 'PA', 'PVA'];
 const IGNORABLE = ['plate_marker', 'plate_type', 'plate_missing'];
@@ -67,7 +68,7 @@ export function BuildPlatesCard() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Layers2 className="w-5 h-5 text-bambu-green" />
-            <h2 className="text-lg font-semibold text-white">{t('buildPlates.title')}</h2>
+            <h2 className="text-lg font-semibold text-white">{t('buildPlates.title')}<TrialBadge feature="build_plates" /></h2>
           </div>
           {canEdit && !draft && (
             <Button size="sm" onClick={() => setDraft(EMPTY)}>

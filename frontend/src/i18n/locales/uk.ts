@@ -431,7 +431,7 @@ export default {
       auth: 'Завершіть налаштування на /setup (адміністратор із паролем).',
       printer: 'Додайте в розділі «Принтери»: IP-адреса, серійний номер, код доступу.',
       alerts: 'Обслуговування → Сповіщення про збої.',
-      external_backup: 'Задайте «PRINTLAB_BACKUP_TARGET», див. docs/INSTALLATION-PI.md.',
+      external_backup: 'Виберіть USB-накопичувач або NAS у «Налаштування → Резервне копіювання».',
       guard: 'Запустіть інсталятор pi_neu_installieren.sh ще раз.',
       signature: 'Створіть і збережіть ключ, див. docs/UPDATE-SIGNATUR.md.',
       storage: 'Підключіть SSD через USB або NVMe і знову запустіть інсталятор.',
@@ -9487,5 +9487,9 @@ export default {
     loadedIn: 'Встановлена в {{printer}}',
     confirmDelete: 'Видалити пластину «{{name}}»?',
     unsuitable: '{{plate}} не призначена для {{materials}}.',
+  },
+  trial: {
+    label: 'Випробування',
+    hint: 'На вашому принтері ще не підтверджено. Першого разу будьте поруч. Позначити можна в «Налаштування → Налаштування та асистент».',
   },
 };

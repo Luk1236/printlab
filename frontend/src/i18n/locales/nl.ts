@@ -431,7 +431,7 @@ export default {
       auth: 'Rond de installatie af op /setup (beheerder met wachtwoord).',
       printer: 'Voeg toe onder "Printers": IP-adres, serienummer, toegangscode.',
       alerts: 'Onderhoud → Melding bij uitval.',
-      external_backup: 'Stel "PRINTLAB_BACKUP_TARGET" in, zie docs/INSTALLATION-PI.md.',
+      external_backup: 'Kies een USB-stick of NAS onder Instellingen → Back-up.',
       guard: 'Voer het installatieprogramma pi_neu_installieren.sh opnieuw uit.',
       signature: 'Maak een sleutel en sla die op, zie docs/UPDATE-SIGNATUR.md.',
       storage: 'Sluit een SSD aan via USB of NVMe en voer het installatieprogramma opnieuw uit.',
@@ -9497,5 +9497,9 @@ export default {
     loadedIn: 'Geplaatst in {{printer}}',
     confirmDelete: 'Printplaat “{{name}}” verwijderen?',
     unsuitable: '{{plate}} is niet bedoeld voor {{materials}}.',
+  },
+  trial: {
+    label: 'Proef',
+    hint: 'Nog niet bevestigd op je eigen printer. Blijf er de eerste keer bij. Afvinken onder Instellingen → Installatie en assistent.',
   },
 };

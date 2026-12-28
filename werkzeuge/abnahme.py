@@ -30,7 +30,7 @@ APP_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(APP_DIR))
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # backup_pruefen.py und gpio_mechanik.py liegen daneben
 
-from backend.app.services import einvoice, pi_health  # noqa: E402
+from backend.app.services import einvoice, external_backup, pi_health  # noqa: E402
 
 HOME = Path.home()
 DATA_DIR = Path(os.environ.get("DATA_DIR") or APP_DIR / "data")
@@ -175,7 +175,7 @@ def check_signature():
 
 def check_backups():
     extra = [HOME / "printlab-backups"]
-    target = os.environ.get("PRINTLAB_BACKUP_TARGET", "").strip()
+    target, _source = external_backup.target(DATA_DIR)
     if target:
         extra.append(Path(target))
     latest = pi_health.latest_backup(DATA_DIR, extra)
@@ -196,9 +196,9 @@ def check_backups():
 
 
 def check_external_backup():
-    target = os.environ.get("PRINTLAB_BACKUP_TARGET", "").strip()
+    target, _source = external_backup.target(DATA_DIR)
     if not target:
-        return WARN, "Keine Sicherung außerhalb der SD-Karte", "docs/INSTALLATION-PI.md → Sicherung nach außen"
+        return WARN, "Keine Sicherung außerhalb der SD-Karte", "Einstellungen → Sicherung → Datenträger wählen"
     if not Path(target).is_dir():
         return FAIL, "Sicherungsziel nicht erreichbar", target
     return OK, "Sicherungsziel erreichbar", target
@@ -546,7 +546,9 @@ def run_durchstich() -> list[dict]:
                 ((1, 0, 0), (10, 0, 0), (10, 10, 0), (10, 10, 10)),
                 ((1, 0, 0), (10, 0, 0), (10, 10, 10), (0, 10, 10)),
             ]
-            import io, struct
+            import io
+            import struct
+
             buf = io.BytesIO()
             buf.write(b"PrintLab STL Cube".ljust(80, b"\x00"))
             buf.write(struct.pack("<I", len(triangles)))

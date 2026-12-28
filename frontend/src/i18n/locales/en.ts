@@ -431,7 +431,7 @@ export default {
       auth: 'Finish the setup at /setup (administrator with a password).',
       printer: 'Add it under "Printers": IP address, serial number, access code.',
       alerts: 'Maintenance → Outage alerts.',
-      external_backup: 'Set "PRINTLAB_BACKUP_TARGET", see docs/INSTALLATION-PI.md.',
+      external_backup: 'Choose a USB drive or NAS under Settings → Backup.',
       guard: 'Run the installer pi_neu_installieren.sh again.',
       signature: 'Create and store a key, see docs/UPDATE-SIGNATUR.md.',
       storage: 'Attach an SSD via USB or NVMe, then run the installer again.',
@@ -9498,5 +9498,9 @@ export default {
     loadedIn: 'Loaded in {{printer}}',
     confirmDelete: 'Delete build plate “{{name}}”?',
     unsuitable: '{{plate}} is not meant for {{materials}}.',
+  },
+  trial: {
+    label: 'Trial',
+    hint: 'Not yet confirmed on your own printer. Stay nearby the first time. Tick it off under Settings → Setup & Assistant.',
   },
 };

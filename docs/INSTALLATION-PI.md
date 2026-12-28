@@ -116,14 +116,20 @@ Ohne `TZ` (oder mit einem unbekannten Wert) rechnet PrintLab in UTC: Zeiten ersc
 
 Sicherungen nur auf der SD-Karte schützen nicht vor einem Ausfall der Karte. Der Installer richtet deshalb einen
 Tages-Timer ein (`printlab-backup.timer`, 03:30 Uhr), der eine **geprüfte** Sicherung auf einen anderen Datenträger legt.
-Er tut nichts, solange kein Ziel eingestellt ist. In `~/.config/printlab.env` eintragen (Rechte 600):
+Er tut nichts, solange kein Ziel eingestellt ist.
+
+**Am einfachsten in der Oberfläche:** Datenträger einhängen, dann **Einstellungen → Sicherung → Sicherung auf USB-Stick
+oder NAS**. PrintLab legt dort den Ordner `printlab-sicherung` an; „Jetzt sichern“ prüft sofort, ob es klappt. Angeboten
+wird, was unter `/media`, `/run/media` oder `/mnt` eingehängt und beschreibbar ist.
+
+Fest vorgeben geht weiterhin in `~/.config/printlab.env` (Rechte 600), das hat Vorrang:
 
 ```
 PRINTLAB_BACKUP_TARGET=/media/usb/printlab-sicherung
 PRINTLAB_BACKUP_KEEP=7
 ```
 
-Der Ordner muss auf dem Datenträger **schon existieren** (zum Beispiel `mkdir /media/usb/printlab-sicherung`). PrintLab legt
+Dieser Ordner muss auf dem Datenträger **schon existieren** (zum Beispiel `mkdir /media/usb/printlab-sicherung`). PrintLab legt
 ihn nie selbst an, damit bei nicht eingestecktem Stick nichts auf der SD-Karte landet. Liegt das Ziel auf demselben
 Datenträger wie die Daten, lehnt das Skript ab (`PRINTLAB_BACKUP_ALLOW_SAME_DISK=1` erlaubt es trotzdem). Jede Sicherung wird
 nach dem Schreiben geprüft (Datenbank-Integrität, gültiges JSON); eine beschädigte wird gelöscht und über den

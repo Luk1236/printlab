@@ -5,6 +5,7 @@ import { Box, ChevronDown, Loader2 } from 'lucide-react';
 import { api } from '../api/client';
 import type { ObjectPositionMap, ObjectRotationMap } from '../utils/objectPlacement';
 import type { SliceSource } from './SliceModal';
+import { TrialBadge } from './TrialBadge';
 
 // Three.js erst laden, wenn der Bereich wirklich geöffnet wird
 const SliceObjectOrientation = lazy(() =>
@@ -53,6 +54,7 @@ export function SliceOrientationSection({ source, disabled, ...editor }: SliceOr
       >
         <Box className="h-4 w-4 shrink-0" aria-hidden />
         <span className="text-white">{t('slice.orientation.disclosure')}</span>
+        <TrialBadge feature="object_layout" />
         <span className="ml-auto shrink-0 text-xs text-bambu-gray/70">
           {t('slice.orientation.editCount', { count: edited })}
         </span>

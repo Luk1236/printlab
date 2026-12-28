@@ -431,7 +431,7 @@ export default {
       auth: 'Terminez la configuration sur /setup (administrateur avec mot de passe).',
       printer: 'Ajoutez-la sous « Imprimantes » : IP, numéro de série, code d\'accès.',
       alerts: 'Maintenance → Alerte en cas de panne.',
-      external_backup: 'Définissez « PRINTLAB_BACKUP_TARGET », voir docs/INSTALLATION-PI.md.',
+      external_backup: 'Choisissez une clé USB ou un NAS dans Paramètres → Sauvegarde.',
       guard: 'Relancez l\'installateur pi_neu_installieren.sh.',
       signature: 'Créez et enregistrez une clé, voir docs/UPDATE-SIGNATUR.md.',
       storage: 'Branchez un SSD en USB ou NVMe, puis relancez l\'installateur.',
@@ -9431,5 +9431,9 @@ export default {
     loadedIn: 'Installé dans {{printer}}',
     confirmDelete: 'Supprimer le plateau « {{name}} » ?',
     unsuitable: '{{plate}} n\'est pas prévu pour {{materials}}.',
+  },
+  trial: {
+    label: 'À l\'essai',
+    hint: 'Pas encore confirmé sur votre imprimante. Restez à côté la première fois. À cocher dans Paramètres → Configuration et assistant.',
   },
 };

@@ -431,7 +431,7 @@ export default {
       auth: '/setupで設定を完了してください（パスワード付き管理者）。',
       printer: '「プリンター」で追加：IPアドレス、シリアル番号、アクセスコード。',
       alerts: 'メンテナンス → 障害の通知。',
-      external_backup: '「PRINTLAB_BACKUP_TARGET」を設定（docs/INSTALLATION-PI.md参照）。',
+      external_backup: '設定 → バックアップでUSBメモリまたはNASを選択してください。',
       guard: 'インストーラー pi_neu_installieren.sh をもう一度実行してください。',
       signature: 'キーを作成して登録（docs/UPDATE-SIGNATUR.md参照）。',
       storage: 'USBまたはNVMeでSSDを接続し、インストーラーを再実行してください。',
@@ -9444,5 +9444,9 @@ export default {
     loadedIn: '{{printer}}に装着中',
     confirmDelete: 'プレート「{{name}}」を削除しますか？',
     unsuitable: '{{plate}}は{{materials}}向けではありません。',
+  },
+  trial: {
+    label: '試用中',
+    hint: 'お使いのプリンターではまだ未確認です。初回はそばで見守ってください。設定 → セットアップとアシスタントで確認済みにできます。',
   },
 };

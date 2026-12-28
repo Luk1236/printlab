@@ -3,6 +3,7 @@ import { Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
+import { TrialBadge } from './TrialBadge';
 
 /** Schalter „Eingelegtes zuerst“: Aufträge, deren Filament fehlt, lassen den nächsten vor. */
 export function QueueLoadedFirstToggle({ enabled }: { enabled: boolean }) {
@@ -28,6 +29,7 @@ export function QueueLoadedFirstToggle({ enabled }: { enabled: boolean }) {
     >
       <Layers className="w-4 h-4" />
       <span>{t('queue.loadedFirst.label')}</span>
+      <TrialBadge feature="loaded_first" />
       <span className={`w-1.5 h-1.5 rounded-full ${enabled ? 'bg-bambu-green' : 'bg-bambu-gray'}`} />
     </button>
   );

@@ -431,7 +431,7 @@ export default {
       auth: '在 /setup 完成设置（带密码的管理员）。',
       printer: '在“打印机”中添加：IP 地址、序列号、访问码。',
       alerts: '维护 → 故障通知。',
-      external_backup: '设置“PRINTLAB_BACKUP_TARGET”，见 docs/INSTALLATION-PI.md。',
+      external_backup: '在“设置 → 备份”中选择 U 盘或 NAS。',
       guard: '再次运行安装程序 pi_neu_installieren.sh。',
       signature: '创建并保存密钥，见 docs/UPDATE-SIGNATUR.md。',
       storage: '通过 USB 或 NVMe 连接 SSD，然后再次运行安装程序。',
@@ -9428,5 +9428,9 @@ export default {
     loadedIn: '已装入 {{printer}}',
     confirmDelete: '删除打印板“{{name}}”？',
     unsuitable: '{{plate}} 不适用于 {{materials}}。',
+  },
+  trial: {
+    label: '试用',
+    hint: '尚未在您的打印机上确认。第一次使用时请在旁边看着。可在“设置 → 设置与助手”中勾选。',
   },
 };

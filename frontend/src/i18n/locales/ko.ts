@@ -428,7 +428,7 @@ export default {
       auth: '/setup에서 설정을 마치세요(비밀번호가 있는 관리자).',
       printer: '"프린터"에서 추가: IP 주소, 시리얼 번호, 접속 코드.',
       alerts: '유지보수 → 장애 알림.',
-      external_backup: '"PRINTLAB_BACKUP_TARGET" 설정, docs/INSTALLATION-PI.md 참고.',
+      external_backup: '설정 → 백업에서 USB 드라이브나 NAS를 선택하세요.',
       guard: '설치 프로그램 pi_neu_installieren.sh를 다시 실행하세요.',
       signature: '키를 만들어 등록하세요. docs/UPDATE-SIGNATUR.md 참고.',
       storage: 'USB 또는 NVMe로 SSD를 연결한 뒤 설치 프로그램을 다시 실행하세요.',
@@ -9065,5 +9065,9 @@ export default {
     loadedIn: '{{printer}}에 장착됨',
     confirmDelete: '플레이트 “{{name}}”을(를) 삭제할까요?',
     unsuitable: '{{plate}}은(는) {{materials}}용이 아닙니다.',
+  },
+  trial: {
+    label: '시험 중',
+    hint: '내 프린터에서 아직 확인되지 않았습니다. 처음에는 옆에서 지켜보세요. 설정 → 설정 및 어시스턴트에서 확인 표시할 수 있습니다.',
   },
 };

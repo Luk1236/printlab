@@ -431,7 +431,7 @@ export default {
       auth: 'Slutför inställningen på /setup (administratör med lösenord).',
       printer: 'Lägg till under "Skrivare": IP-adress, serienummer, åtkomstkod.',
       alerts: 'Underhåll → Avisering vid avbrott.',
-      external_backup: 'Ange "PRINTLAB_BACKUP_TARGET", se docs/INSTALLATION-PI.md.',
+      external_backup: 'Välj ett USB-minne eller en NAS under Inställningar → Säkerhetskopia.',
       guard: 'Kör installationsprogrammet pi_neu_installieren.sh igen.',
       signature: 'Skapa och spara en nyckel, se docs/UPDATE-SIGNATUR.md.',
       storage: 'Anslut en SSD via USB eller NVMe och kör installationsprogrammet igen.',
@@ -9528,5 +9528,9 @@ errors: {
     loadedIn: 'Ilagd i {{printer}}',
     confirmDelete: 'Ta bort plattan ”{{name}}”?',
     unsuitable: '{{plate}} är inte avsedd för {{materials}}.',
+  },
+  trial: {
+    label: 'Test',
+    hint: 'Ännu inte bekräftat på din egen skrivare. Stanna i närheten första gången. Bocka av under Inställningar → Installation och assistent.',
   },
 };

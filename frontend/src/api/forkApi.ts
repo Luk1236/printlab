@@ -95,6 +95,24 @@ export interface FaultAutoIgnoreStatus {
   history: { at: string; code: string; description: string | null }[];
 }
 
+/** Ergebnis der Abnahme am eigenen Drucker; `null` heißt: dort noch nicht bestätigt. */
+export interface AcceptanceFeature {
+  key: string;
+  result: 'ok' | 'failed' | null;
+  note?: string;
+  at?: string;
+  version?: string;
+}
+
+export interface ExternalBackupStatus {
+  target: string | null;
+  /** `env`: fest in printlab.env eingetragen, hier nicht änderbar. */
+  source: 'env' | 'app' | null;
+  reachable: boolean;
+  drives: { path: string; free_bytes: number; total_bytes: number }[];
+  last: { ok: boolean; detail: string; at: string } | null;
+}
+
 /** Eigene Druckplatte, auch ein Nachbau; `base` ist die Platte von Bambu, für die der Slicer rechnet. */
 export interface BuildPlateValues {
   name: string;
@@ -1212,6 +1230,16 @@ export function createForkApi({ request, apiBase, getAuthToken }: ForkApiDeps) {
       method: 'PUT',
       body: JSON.stringify({ bed_type: bedType }),
     }),
+  getAcceptance: () => request<{ features: AcceptanceFeature[] }>('/acceptance'),
+  setAcceptance: (feature: string, result: AcceptanceFeature['result'], note = '') =>
+    request<{ features: AcceptanceFeature[] }>(`/acceptance/${feature}`, {
+      method: 'PUT',
+      body: JSON.stringify({ result, note }),
+    }),
+  getExternalBackup: () => request<ExternalBackupStatus>('/external-backup'),
+  setExternalBackup: (drive: string | null) =>
+    request<ExternalBackupStatus>('/external-backup', { method: 'PUT', body: JSON.stringify({ drive }) }),
+  runExternalBackup: () => request<ExternalBackupStatus>('/external-backup/run', { method: 'POST' }),
   getBuildPlates: () => request<BuildPlateOverview>('/build-plates'),
   saveBuildPlate: (values: BuildPlateValues, id?: string) =>
     request<BuildPlate>(id ? `/build-plates/${encodeURIComponent(id)}` : '/build-plates', {

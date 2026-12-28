@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tägliche Sicherung auf einen Datenträger außerhalb der SD-Karte (USB-Stick/-Platte, NAS-Freigabe), mit Prüfung.
 
-Einstellung in ~/.config/printlab.env (Rechte 600):
+Das Ziel wählt man in PrintLab unter Einstellungen → Sicherung, oder fest in ~/.config/printlab.env (Rechte 600):
   PRINTLAB_BACKUP_TARGET=/media/usb/printlab-sicherung   vorhandener Ordner auf dem Datenträger (wird NICHT angelegt,
                                                           damit bei nicht eingehängtem Stick nichts auf der SD-Karte landet)
   PRINTLAB_BACKUP_KEEP=7                                  so viele Sicherungen bleiben (Standard 7)
@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backup_pruefen  # noqa: E402
 import ueberwachung  # noqa: E402
 
-from backend.app.services import update_guard  # noqa: E402
+from backend.app.services import external_backup, update_guard  # noqa: E402
 
 DATA_DIR = Path(os.environ.get("DATA_DIR") or APP_DIR / "data")
 PREFIX = "printlab-"
@@ -115,9 +115,9 @@ def write_status(data_dir: Path, ok: bool, detail: str) -> None:
 
 
 def main() -> int:
-    target_text = os.environ.get("PRINTLAB_BACKUP_TARGET", "").strip()
+    target_text, _source = external_backup.target(DATA_DIR)
     if not target_text:
-        print("Keine externe Sicherung eingestellt (PRINTLAB_BACKUP_TARGET fehlt), nichts zu tun.")
+        print("Keine externe Sicherung eingestellt, nichts zu tun.")
         return 0
     try:
         keep = max(1, int(os.environ.get("PRINTLAB_BACKUP_KEEP", "7")))

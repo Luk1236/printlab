@@ -431,7 +431,7 @@ export default {
       auth: 'Kurulumu /setup sayfasında tamamlayın (parolalı yönetici).',
       printer: '"Yazıcılar" bölümünden ekleyin: IP adresi, seri numarası, erişim kodu.',
       alerts: 'Bakım → Kesinti bildirimi.',
-      external_backup: '"PRINTLAB_BACKUP_TARGET" ayarlayın, bkz. docs/INSTALLATION-PI.md.',
+      external_backup: 'Ayarlar → Yedekleme altında bir USB bellek veya NAS seçin.',
       guard: 'pi_neu_installieren.sh yükleyicisini yeniden çalıştırın.',
       signature: 'Bir anahtar oluşturup kaydedin, bkz. docs/UPDATE-SIGNATUR.md.',
       storage: 'USB veya NVMe ile bir SSD bağlayın, sonra yükleyiciyi yeniden çalıştırın.',
@@ -9371,5 +9371,9 @@ export default {
     loadedIn: '{{printer}} içinde takılı',
     confirmDelete: '“{{name}}” plakası silinsin mi?',
     unsuitable: '{{plate}}, {{materials}} için uygun değil.',
+  },
+  trial: {
+    label: 'Deneme',
+    hint: 'Kendi yazıcınızda henüz doğrulanmadı. İlk seferde yanında kalın. Ayarlar → Kurulum ve asistan altında işaretleyin.',
   },
 };

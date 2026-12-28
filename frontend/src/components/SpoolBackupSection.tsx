@@ -5,6 +5,7 @@ import { ApiError } from '../api/core';
 import type { SpoolBackupLink, SpoolBackupSlot, SpoolSlotRef } from '../api/forkApi';
 import { useToast } from '../contexts/ToastContext';
 import { getAmsLabel, normalizeColor, normalizeColorForId } from '../utils/amsHelpers';
+import { TrialBadge } from './TrialBadge';
 
 const sameSlot = (a: SpoolSlotRef, b: SpoolSlotRef) => a.ams_id === b.ams_id && a.tray_id === b.tray_id;
 const slotKey = (slot: SpoolSlotRef) => `${slot.ams_id}-${slot.tray_id}`;
@@ -71,6 +72,7 @@ export function SpoolBackupSection({ printerId, canEdit }: { printerId: number; 
     <section className="mt-6 pt-5 border-t" style={{ borderColor: 'var(--border-color)' }} data-testid="spool-backup">
       <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
         {t('printers.spoolBackup.title')}
+        <TrialBadge feature="spool_backup" />
       </h3>
       <p className="text-xs mt-1 mb-3" style={{ color: 'var(--text-secondary)' }}>
         {t(freeChoice ? 'printers.spoolBackup.hintFree' : 'printers.spoolBackup.hintMatched')}

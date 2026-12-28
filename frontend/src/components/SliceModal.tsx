@@ -49,6 +49,7 @@ import {
 } from '../utils/slicePresetPicker';
 import { BedTypeDropdown } from './plate/BedTypeDropdown';
 import { LoadedPlateHint } from './plate/LoadedPlateHint';
+import { TrialBadge } from './TrialBadge';
 
 export type SliceSource =
   | { kind: 'libraryFile'; id: number; filename: string }
@@ -1533,6 +1534,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                     />
                     <span>
                       {t('slice.supportInterface')}
+                      <TrialBadge feature="support_interface" />
                       <span className="block text-xs text-bambu-gray/70">
                         {t('slice.supportInterfaceHint')}
                       </span>
@@ -1565,6 +1567,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false, initia
                       />
                       <span>
                         {t('slice.smallTower')}
+                        <TrialBadge feature="small_tower" />
                         <span className="block text-xs text-bambu-gray/70">{t('slice.smallTowerHint')}</span>
                       </span>
                     </label>
