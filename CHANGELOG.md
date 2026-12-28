@@ -3,7 +3,27 @@
 Alle nennenswerten Änderungen an PrintLab. Versionsschema: siehe `docs/VERSIONING.md`.
 PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 
-## v2.12.1 (27.12.2026) — Rollenwechsel richtig abgerechnet und gemeldet
+## v2.13.0 (28.12.2026) — Abnahme am Drucker, eigene Druckplatten, Abfallbilanz
+
+Die vorbereitete v2.12.1 ist nie erschienen, ihr Inhalt steckt hier mit drin.
+
+**Bitte nach dem Update beachten:**
+
+- **Shop, Kundenportal und Farm-Automatik sind ausgeblendet**, solange kein Profil gewählt ist: PrintLab startet jetzt im Hobby-Profil. Eine schon getroffene Wahl bleibt. Umstellen unter Einstellungen, es wird nichts gelöscht.
+- **PETG-CF, PLA-CF und andere Fasermaterialien im AMS** wurden als PETG oder PLA eingetragen. Betroffene Fächer bitte einmal neu einrichten.
+
+### Neu
+
+- **Abnahme am Drucker** ([`AcceptanceCard.tsx`](frontend/src/components/settings/AcceptanceCard.tsx)): Unter Einstellungen → Einrichtung & Assistent steht eine feste Liste, was am eigenen Drucker einmal auszuprobieren ist, jeweils mit erwartetem Ergebnis. Funktionen, die dort noch nicht bestätigt sind, tragen das Kennzeichen „Erprobung“.
+- **Sicherung auf USB-Stick oder NAS** ([`external_backup.py`](backend/app/services/external_backup.py)): Das Ziel lässt sich unter Einstellungen → Sicherung auswählen und mit „Jetzt sichern“ gleich prüfen. Der Datenträger muss unter `/media`, `/run/media` oder `/mnt` eingehängt sein. `PRINTLAB_BACKUP_TARGET` hat weiterhin Vorrang.
+- **Eigene Druckplatten** ([`build_plates.py`](backend/app/services/build_plates.py)): Unter Einstellungen → Fehlererkennung lassen sich Platten anlegen, auch Nachbauten, mit eigener Betttemperatur, geeigneten Materialien und Fehlern, die PrintLab übergeht, solange die Platte als eingelegt gilt. Der Drucker meldet nicht, welche Platte liegt; PrintLab richtet sich nach dem zuletzt gestarteten Druck.
+- **Objekte drehen, verschieben und kopieren** ([`SliceOrientationSection.tsx`](frontend/src/components/SliceOrientationSection.tsx)): Vor dem Slicen lassen sich einzelne Objekte drehen und verschieben. Bei 3MF-Dateien geht auch die Anzahl der Kopien und eine eigene Datei je Platte. Eine einzelne STL lässt sich drehen, aber nicht verschieben.
+- **To-do-Liste der Warteschlange** ([`queue_todo.py`](backend/app/services/queue_todo.py)): zeigt auf einen Blick, worauf der Drucker wartet, etwa Platte räumen, Rolle einlegen oder Auftrag freigeben.
+- **Eingelegtes zuerst** ([`loaded_first.py`](backend/app/services/scheduler/loaded_first.py)): Auf Wunsch druckt die Warteschlange zuerst, wofür das Filament schon eingelegt ist. Ab Werk aus.
+- **Abfallbilanz** ([`print_waste.py`](backend/app/services/print_waste.py)): Die Statistik zeigt, wie viel Filament Farbwechsel und Spülturm gekostet haben, gemessen am G-Code. Ältere Drucke kommen nach dem Update nach und nach dazu.
+- **Meldung „Druck pausiert“**: Neue Meldewege haben sie ab Werk aus, bestehende übernehmen die Einstellung von „Druckerfehler“.
+
+### Behoben
 
 - **Verbrauch bei Rollenwechsel** ([`tray_split.py`](backend/app/utils/tray_split.py), [`usage_tracker.py`](backend/app/services/usage_tracker.py)): Übernahm in einem mehrfarbigen Druck die Ersatzrolle, wurde der ganze Verbrauch dieser Farbe der ersten Rolle abgezogen. Jetzt bekommt jede Rolle ihren Anteil, auch wenn die Ersatzrolle eine andere Farbe hat. Das gilt für das eigene Lager und für Spoolman.
   - Bei abgebrochenen Drucken mit Spoolman bleibt es bei der bisherigen Abrechnung ohne Aufteilung.
@@ -11,7 +31,13 @@ PrintLab baut auf Bambuddy 1.2.5.7 auf (Herkunft und Lizenz: `NOTICE`).
 - **Kiosk-Tasten** ([`kiosk.py`](backend/app/api/routes/kiosk.py), [`KioskModePage.tsx`](frontend/src/pages/KioskModePage.tsx)): Der „Not-Halt“ meldete Erfolg, ohne dass das sicher war, und andere Tasten blieben ohne Wirkung. Die Tasten führen jetzt aus, was sie melden, sonst erscheint ein Fehler. Die rote Taste heißt „Druck stoppen“, weil sie genau das tut.
 - **Kiosk-Anzeige**: Zustand, Fortschritt, Temperaturen und Schichten stammen jetzt vom Drucker. Vorher standen dort feste Ersatzwerte.
 - **PETG-CF, PLA-CF und andere Fasermaterialien** ([`printerFilamentTypes.ts`](frontend/src/utils/printerFilamentTypes.ts)): Beim Einrichten eines AMS-Fachs wurden sie als PETG oder PLA eingetragen. **Betroffene Fächer bitte einmal neu einrichten.**
-- Geprüft mit Tests und nachgestellten Druckerdaten, nicht an einem echten P2S.
+- **Warteschlange**: Fehlt die SD-Karte oder lehnt der Drucker einen Auftrag ab, steht das jetzt am Auftrag. Erneutes Einreihen übernimmt alle Einstellungen. Meldet sich das AMS kurz nicht, geht die Fachzuordnung nicht mehr verloren.
+- **3D-Ansicht**: Gedrehte Teile erscheinen richtig herum.
+
+### Technik
+
+- Tests für die Druckbefehle Stopp, Motoren und Lüfter. Stapel-Routen, FTP-Typen und der Sicherungsbereich der Einstellungen liegen in eigenen Dateien.
+- Geprüft mit Tests und nachgestellten Druckerdaten, **nicht an einem echten P2S**. Dafür ist die Abnahmeliste da.
 
 ## v2.12.0 (27.12.2026) — Ersatzrolle und Fehler vorab ignorieren
 

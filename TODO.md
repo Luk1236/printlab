@@ -171,8 +171,9 @@ Am Gerät in einer Sitzung abarbeiten: [`docs/ABNAHME-PI.md`](docs/ABNAHME-PI.md
 dieser Reihenfolge, mit Erwartungen, Abbruchkriterien und Protokoll.
 
 - [x] **Signaturschlüssel erzeugen** und Tags signieren (`~/.ssh/printlab_signing.pub`, `data/update_allowed_signers`, Tag `v1.23.0` signiert).
-- [ ] **GitHub-Konto absichern:** Passkey/2FA, alte Tokens widerrufen, Regelsatz für Branch und Tags.
-- [ ] **Sicherung nach außen:** USB-Stick oder NAS als `PRINTLAB_BACKUP_TARGET` eintragen (`docs/INSTALLATION-PI.md`).
+- [ ] **GitHub-Konto absichern:** Passkey/2FA, alte Tokens widerrufen, Regelsatz für Tags. Erledigt: Regelsatz für den
+      Branch (kein Force-Push, kein Löschen), Secret Scanning mit Push Protection, Dependabot-Sicherheitsupdates.
+- [ ] **Sicherung nach außen:** USB-Stick oder NAS unter Einstellungen → Sicherung auswählen (`docs/INSTALLATION-PI.md`).
 - [ ] **Meldeweg** für Ausfälle (Telegram oder ntfy) in `~/.config/printlab.env` eintragen.
 - [ ] **HTTPS-Zertifikate** in der Tailscale-Verwaltung einschalten, dann „HTTPS einschalten" in PrintLab.
 - [ ] **SSD** statt SD-Karte für den Pi (Warnung erscheint unter Wartung → Zustand des Geräts).
